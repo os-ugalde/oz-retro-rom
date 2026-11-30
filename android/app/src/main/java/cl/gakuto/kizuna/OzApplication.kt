@@ -14,6 +14,7 @@ import coil3.disk.directory
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
 import coil3.memory.MemoryCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import java.io.File
 import cl.gakuto.kizuna.data.AppPreferences
@@ -21,6 +22,7 @@ import cl.gakuto.kizuna.data.AppThemeMode
 import cl.gakuto.kizuna.data.LegacyDataMigrator
 import cl.gakuto.kizuna.data.OzDatabase
 import cl.gakuto.kizuna.data.SeedLoader
+import cl.gakuto.kizuna.hub.GameVaultHubClient
 import cl.gakuto.kizuna.launch.SessionCleanupWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +36,7 @@ class OzApplication : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)
         .components {
+            add(OkHttpNetworkFetcherFactory(callFactory = { GameVaultHubClient.coilImageHttpClient }))
             if (Build.VERSION.SDK_INT >= 28) {
                 add(AnimatedImageDecoder.Factory())
             } else {
@@ -56,7 +59,10 @@ class OzApplication : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
-        val themeMode = AppPreferences(this).appThemeMode
+        val prefs = AppPreferences(this)
+        GameVaultHubClient.pairingToken = prefs.pcHubPairingToken
+        GameVaultHubClient.configuredHubBaseUrl = prefs.pcHubUrl
+        val themeMode = prefs.appThemeMode
         AppCompatDelegate.setDefaultNightMode(
             when (themeMode) {
                 AppThemeMode.SYSTEM -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM

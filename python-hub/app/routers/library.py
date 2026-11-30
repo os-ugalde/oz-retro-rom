@@ -20,6 +20,7 @@ from ..descriptions import resolve_game_description
 from ..ia_client import ia_auth_headers
 from ..patcher import apply_patch_to_rom_file, search_spanish_patches
 from ..recommendations import test_ai_provider
+from ..security import drop_masked_secrets, redact_settings, resolve_masked
 from .schemas import (
     AiTestRequest,
     ApplyPatchRequest,
@@ -425,11 +426,11 @@ def build_library_router(ctx: HubContext) -> APIRouter:
 
     @router.get("/api/v1/settings")
     async def get_settings() -> dict[str, Any]:
-        return ctx.db.get_settings()
+        return redact_settings(ctx.db.get_settings())
 
     @router.put("/api/v1/settings")
     async def put_settings(patch: SettingsPatch) -> dict[str, Any]:
-        updates = {k: v for k, v in patch.model_dump().items() if v is not None}
+        updates = drop_masked_secrets({k: v for k, v in patch.model_dump().items() if v is not None})
         updated = ctx.db.update_settings(updates)
         if "roms_dir" in updates and updated.get("roms_dir"):
             try:
@@ -447,14 +448,16 @@ def build_library_router(ctx: HubContext) -> APIRouter:
                 updated.get("console_paths"),
                 arcade_lookup=ctx.minerva_index.get_arcade_romset_lookup(),
             )
-        return updated
+        return redact_settings(updated)
 
     @router.post("/api/v1/settings/test-steamgriddb")
     async def test_sgdb(body: SteamGridTestRequest) -> dict[str, Any]:
-        return await test_steamgriddb_key(body.apiKey)
+        stored = ctx.db.get_settings().get("steamgriddb_api_key")
+        return await test_steamgriddb_key(resolve_masked(body.apiKey, stored))
 
     @router.post("/api/v1/settings/test-ai")
     async def test_ai(body: AiTestRequest) -> dict[str, Any]:
-        return await test_ai_provider(body.provider, body.apiKey, body.model, body.baseUrl)
+        stored = ctx.db.get_settings().get("ai_api_key")
+        return await test_ai_provider(body.provider, resolve_masked(body.apiKey, stored), body.model, body.baseUrl)
 
     return router

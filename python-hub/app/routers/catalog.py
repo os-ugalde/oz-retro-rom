@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 
 from ..ia_client import list_ia_files, search_ia_extended_multi, search_ia_roms, test_ia_credentials
 from ..minerva import search_minerva_remote
+from ..security import resolve_masked
 from .schemas import HubContext, IaDownloadRequest, IaTestRequest
 
 
@@ -110,7 +111,12 @@ def build_catalog_router(ctx: HubContext) -> APIRouter:
 
     @router.post("/api/v1/settings/test-ia")
     async def test_ia(req: IaTestRequest) -> dict[str, Any]:
-        return await test_ia_credentials(req.accessKey, req.secretKey, req.cookie)
+        stored = ctx.db.get_settings()
+        return await test_ia_credentials(
+            resolve_masked(req.accessKey, stored.get("ia_access_key")),
+            resolve_masked(req.secretKey, stored.get("ia_secret_key")),
+            resolve_masked(req.cookie, stored.get("ia_cookie")),
+        )
 
     @router.api_route("/oz/v1/minerva/{path:path}", methods=["GET", "POST"])
     async def proxy_minerva(request: Request, path: str) -> Response:

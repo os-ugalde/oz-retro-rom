@@ -542,6 +542,7 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
     val pcHubSseConnected: StateFlow<Boolean> = hubSyncDomain.pcHubSseConnected
     val latestHubEvent = hubSyncDomain.latestHubEvent
     val pcHubUrl: StateFlow<String> = hubSyncDomain.pcHubUrl
+    val pcHubToken: StateFlow<String> = hubSyncDomain.pcHubToken
     val pcHubStatus: StateFlow<String> = hubSyncDomain.pcHubStatus
     val pcHubGames: StateFlow<List<HubRemoteGame>> = hubSyncDomain.pcHubGames
 
@@ -549,6 +550,7 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
     fun saveFtpTargets(targets: List<FtpTargetConfig>) = hubSyncDomain.saveFtpTargets(targets)
     fun testFtpTarget(target: FtpTargetConfig) = hubSyncDomain.testFtpTarget(target)
     fun savePcHubUrl(url: String) = hubSyncDomain.savePcHubUrl(url)
+    fun savePcHubToken(token: String) = hubSyncDomain.savePcHubToken(token)
     fun startLanHubDiscovery() = hubSyncDomain.startLanHubDiscovery()
     fun stopLanHubDiscovery() = hubSyncDomain.stopLanHubDiscovery()
     fun pairDiscoveredHub(hub: DiscoveredLanHub) = hubSyncDomain.pairDiscoveredHub(hub)

@@ -163,6 +163,8 @@ fun HylianSettingsScreen(
     val geminiModelFlow by viewModel.geminiModel.collectAsStateWithLifecycle()
 
     var manualUrl by remember(pcHubUrl) { mutableStateOf(pcHubUrl) }
+    val savedHubToken by viewModel.pcHubToken.collectAsStateWithLifecycle()
+    var hubTokenInput by remember(savedHubToken) { mutableStateOf(savedHubToken) }
     var steamGridDraft by remember { mutableStateOf(viewModel.preferences.steamGridDbApiKey) }
     var geminiDraft by remember(geminiKeyFlow) { mutableStateOf(geminiKeyFlow) }
     var overlayEnabled by remember { mutableStateOf(viewModel.preferences.inGameOverlayEnabled) }
@@ -742,7 +744,10 @@ fun HylianSettingsScreen(
                                             text = "Emparejar",
                                             primary = true,
                                             compact = true,
-                                            onClick = { viewModel.pairDiscoveredHub(hub) },
+                                            onClick = {
+                                                viewModel.savePcHubToken(hubTokenInput)
+                                                viewModel.pairDiscoveredHub(hub)
+                                            },
                                         )
                                     }
                                 }
@@ -756,15 +761,24 @@ fun HylianSettingsScreen(
                             OzHudSearchField(
                                 value = manualUrl,
                                 onValueChange = { manualUrl = it },
-                                placeholder = "http://192.168.1.x:8080",
+                                placeholder = "http://192.168.1.x:17894",
                                 onClear = if (manualUrl.isNotBlank()) ({ manualUrl = "" }) else null,
+                            )
+                            OzHudSearchField(
+                                value = hubTokenInput,
+                                onValueChange = { hubTokenInput = it },
+                                placeholder = "Código del Hub (web del Hub › Ajustes)",
+                                onClear = if (hubTokenInput.isNotBlank()) ({ hubTokenInput = "" }) else null,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 OzHudButton(
                                     text = "Conectar",
                                     primary = true,
                                     compact = isWide,
-                                    onClick = { viewModel.testAndSyncPcHub(manualUrl) },
+                                    onClick = {
+                                        viewModel.savePcHubToken(hubTokenInput)
+                                        viewModel.testAndSyncPcHub(manualUrl)
+                                    },
                                     modifier = Modifier.weight(1f),
                                 )
                                 OzHudButton(

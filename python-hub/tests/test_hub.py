@@ -196,8 +196,11 @@ def test_python_hub_endpoints_and_webp(tmp_path: Path) -> None:
             },
         )
         assert put.status_code == 200
-        assert put.json()["steamgriddb_api_key"] == "test-key-123"
-        assert ia_auth_headers(put.json())["Authorization"] == "LOW my_access:my_secret"
+        assert put.json()["steamgriddb_api_key"] == "********"
+        assert put.json()["secrets_configured"]["steamgriddb_api_key"] is True
+        stored_settings = app.state.db.get_settings()
+        assert stored_settings["steamgriddb_api_key"] == "test-key-123"
+        assert ia_auth_headers(stored_settings)["Authorization"] == "LOW my_access:my_secret"
 
         # 6b. Test per-console FTP path_overrides persistence and resolution priority
         ps4_target = next(t for t in st["targets"] if t["id"] == "ps4-emusuni")

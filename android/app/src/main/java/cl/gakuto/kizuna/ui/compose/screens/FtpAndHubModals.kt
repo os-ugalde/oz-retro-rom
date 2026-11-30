@@ -376,6 +376,8 @@ fun PcHubModal(
     val sseConnected by viewModel.pcHubSseConnected.collectAsState()
     val ftpTargets by viewModel.ftpTargets.collectAsState()
     var urlInput by remember(savedUrl) { mutableStateOf(savedUrl.ifBlank { "http://192.168.100.173:17894" }) }
+    val savedToken by viewModel.pcHubToken.collectAsState()
+    var tokenInput by remember(savedToken) { mutableStateOf(savedToken) }
     var remoteFtpMsg by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val modalShape = remember { RoundedCornerShape(18.dp) }
@@ -411,6 +413,13 @@ fun PcHubModal(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            ModalTextField(
+                value = tokenInput,
+                onValueChange = { tokenInput = it },
+                label = "Código de emparejamiento (web del Hub › Ajustes)",
+                modifier = Modifier.fillMaxWidth(),
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -420,14 +429,20 @@ fun PcHubModal(
                     leadingVector = Icons.Rounded.Lan,
                     primary = true,
                     compact = true,
-                    onClick = { viewModel.testAndSyncPcHub(urlInput) },
+                    onClick = {
+                        viewModel.savePcHubToken(tokenInput)
+                        viewModel.testAndSyncPcHub(urlInput)
+                    },
                     modifier = Modifier.weight(1f),
                 )
                 OzHudButton(
                     text = "Guardar",
                     primary = false,
                     compact = true,
-                    onClick = { viewModel.savePcHubUrl(urlInput) },
+                    onClick = {
+                        viewModel.savePcHubToken(tokenInput)
+                        viewModel.savePcHubUrl(urlInput)
+                    },
                 )
             }
 
@@ -456,6 +471,7 @@ fun PcHubModal(
                                 compact = true,
                                 onClick = {
                                     urlInput = hub.baseUrl
+                                    viewModel.savePcHubToken(tokenInput)
                                     viewModel.pairDiscoveredHub(hub)
                                 },
                             )

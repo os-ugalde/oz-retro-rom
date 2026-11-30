@@ -557,6 +557,11 @@ class AppPreferences(context: Context) {
         get() = settingsStore.getString(KEY_PC_HUB_URL, "").orEmpty()
         set(value) = settingsStore.putString(KEY_PC_HUB_URL, value.trim())
 
+    /** Pairing code shown by the PC Hub (Ajustes › Red LAN); sent as X-Oz-Token. */
+    var pcHubPairingToken: String
+        get() = settingsStore.getString(KEY_PC_HUB_TOKEN, "").orEmpty()
+        set(value) = settingsStore.putString(KEY_PC_HUB_TOKEN, value.trim())
+
     var geminiApiKey: String
         get() = settingsStore.getString(KEY_GEMINI_API_KEY, "").orEmpty()
         set(value) = settingsStore.putString(KEY_GEMINI_API_KEY, value.trim())
@@ -778,6 +783,7 @@ class AppPreferences(context: Context) {
         internal const val KEY_AUTO_LAUNCH_AFTER_DOWNLOAD = "auto_launch_after_download"
         internal const val KEY_FTP_TARGETS_JSON = "ftp_targets_json"
         internal const val KEY_PC_HUB_URL = "pc_hub_url"
+        internal const val KEY_PC_HUB_TOKEN = "pc_hub_pairing_token"
         internal const val KEY_GAME_DESCRIPTION = "game_description_"
         internal const val KEY_PATCHED_ROM_PATH = "patched_rom_path_"
         internal const val KEY_PATCHED_ROM_LABEL = "patched_rom_label_"

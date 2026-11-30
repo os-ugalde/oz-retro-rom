@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -20,6 +20,13 @@ from .events import EventBus
 from .ia_client import DirectDownloadManager
 from .mdns import MdnsAdvertiser
 from .minerva import MinervaOfflineIndex
+from .security import (
+    TOKEN_HEADER,
+    build_token_middleware,
+    is_loopback_client,
+    load_or_create_pairing_token,
+    token_required,
+)
 from .routers import (
     HubContext,
     build_catalog_router,
@@ -116,6 +123,8 @@ def create_app(
             app.state.mdns = adv
         else:
             app.state.mdns = None
+        if token_required():
+            print(f"[OZ Hub] Código de emparejamiento para Android: {app.state.pairing_token}", flush=True)
         yield
         if mdns_holder["instance"] is not None:
             mdns_holder["instance"].stop()
@@ -123,6 +132,8 @@ def create_app(
         db.close()
 
     app = FastAPI(title="Oz Game Vault", version="2.1.0", lifespan=lifespan)
+    app.state.pairing_token = load_or_create_pairing_token(resolved_data_dir)
+    app.middleware("http")(build_token_middleware(lambda: app.state.pairing_token))
 
     def set_covers_dir_state(new_dir: Path) -> None:
         app.state.covers_dir = new_dir
@@ -173,6 +184,16 @@ def create_app(
         if not ico_path.is_file():
             raise HTTPException(status_code=404, detail="favicon.ico no encontrado")
         return FileResponse(ico_path, media_type="image/x-icon")
+
+    @app.get("/api/v1/pairing")
+    async def pairing_info(request: Request) -> dict[str, object]:
+        if not is_loopback_client(request):
+            raise HTTPException(status_code=403, detail="El código solo se muestra en este PC.")
+        return {
+            "token": app.state.pairing_token,
+            "required": token_required(),
+            "header": TOKEN_HEADER,
+        }
 
     app.include_router(build_library_router(ctx))
     app.include_router(build_catalog_router(ctx))

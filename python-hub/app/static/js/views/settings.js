@@ -334,6 +334,12 @@ export async function loadSystemInfo() {
       if ($('#setting-covers-dir')) $('#setting-covers-dir').placeholder = info.defaultCoversDir;
       if ($('#wiz-covers-dir')) $('#wiz-covers-dir').placeholder = info.defaultCoversDir;
     }
+    try {
+      const pairing = await api('/api/v1/pairing');
+      if ($('#hub-pairing-code')) $('#hub-pairing-code').value = pairing.token || '';
+    } catch (e) {
+      if ($('#hub-pairing-code')) $('#hub-pairing-code').value = 'Visible solo en este PC';
+    }
   } catch (e) { /* ignore */ }
 }
 
