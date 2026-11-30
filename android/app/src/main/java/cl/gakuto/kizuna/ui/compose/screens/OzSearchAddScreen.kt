@@ -4,7 +4,6 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +22,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,17 +46,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import cl.gakuto.kizuna.catalog.CatalogSearchItem
 import cl.gakuto.kizuna.catalog.GameMood
 import cl.gakuto.kizuna.catalog.VaultCatalogSearchEngine
 import cl.gakuto.kizuna.ui.compose.OzViewModel
 import cl.gakuto.kizuna.ui.compose.components.HylianGameCard
-import cl.gakuto.kizuna.ui.compose.components.OzChamferShape
 import cl.gakuto.kizuna.ui.compose.components.OzCoverImage
 import cl.gakuto.kizuna.ui.compose.components.OzHudButton
 import cl.gakuto.kizuna.ui.compose.components.OzHudCard
@@ -56,16 +64,17 @@ import cl.gakuto.kizuna.ui.compose.components.OzHudSearchField
 import cl.gakuto.kizuna.ui.compose.components.OzHudSectionHeader
 import cl.gakuto.kizuna.ui.compose.components.OzHudTag
 import cl.gakuto.kizuna.ui.compose.theme.ConsolePalette
+import cl.gakuto.kizuna.ui.compose.theme.LocalOzShellLayout
 import cl.gakuto.kizuna.ui.compose.theme.OzColors
+import cl.gakuto.kizuna.ui.compose.theme.OzShellLayout
 import cl.gakuto.kizuna.ui.compose.theme.OzTypography
 import cl.gakuto.kizuna.util.ArtworkResolver
 import kotlinx.coroutines.launch
 
 /**
- * Core View 3 ("SEARCH & ADD GAME" — faithful to 06 SEARCH / ADD GAME mockup):
- * - Large chamfered search input + integrated filter action
- * - Quick chamfered suggestions + highlighted "AÑADIR JUEGO" card with "IMPORT ROM"
- * - Quick platform chamfered chips + horizontal chamfered result rows + "OZ AI RECOMMENDS"
+ * Core View 3 ("Buscar y Añadir"):
+ * - Zero idle borders, 100% vector icons
+ * - `LANDSCAPE_HANDHELD`: compact 44dp top action bar (search + Import ROM + filter) so platform chips & results are visible immediately without scrolling.
  */
 @Composable
 fun OzSearchAddScreen(
@@ -77,6 +86,9 @@ fun OzSearchAddScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val shellLayout = LocalOzShellLayout.current
+    val isLandscape = shellLayout == OzShellLayout.LANDSCAPE_HANDHELD
+
     val query by viewModel.catalogQuery.collectAsStateWithLifecycle()
     val platformFilter by viewModel.catalogPlatformFilter.collectAsStateWithLifecycle()
     val results by viewModel.catalogSearchResults.collectAsStateWithLifecycle()
@@ -124,7 +136,7 @@ fun OzSearchAddScreen(
         listOf("Chrono Cross", "Final Fantasy VII", "Metal Slug 3", "Zelda", "Symphony of the Night")
     }
     val aiCarousel = remember(moodPicks, localGames) {
-        if (moodPicks.isNotEmpty()) moodPicks.take(4) else localGames.take(4)
+        if (moodPicks.isNotEmpty()) moodPicks.take(6) else localGames.take(6)
     }
 
     BoxWithConstraints(
@@ -136,62 +148,108 @@ fun OzSearchAddScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = if (wide) 24.dp else 14.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(
+                horizontal = if (wide) 18.dp else 14.dp,
+                vertical = if (isLandscape) 10.dp else 14.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 10.dp else 14.dp),
         ) {
-            item {
-                OzHudSectionHeader(
-                    title = "SEARCH & ADD GAME",
-                    actionLabel = "Catálogo MiNERVA",
-                    onAction = onOpenFullCatalog,
-                )
-            }
-
-            item {
-                OzHudSearchField(
-                    value = query,
-                    onValueChange = viewModel::setCatalogQuery,
-                    placeholder = "Buscar juegos, plataformas o géneros…",
-                    focusRequester = focusRequester,
-                    onClear = viewModel::clearCatalogSearch,
-                    trailingAction = {
-                        Box(
-                            modifier = Modifier
-                                .clip(OzChamferShape(6.dp))
-                                .background(OzColors.SurfaceElevated)
-                                .border(1.dp, OzColors.Border, OzChamferShape(6.dp))
-                                .clickable { showPlatformRow = !showPlatformRow }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        ) {
-                            Text("☰", style = OzTypography.meta, color = OzColors.AccentPrimary)
-                        }
-                    },
-                )
-            }
-
-            // Suggestions + ADD ANY GAME / IMPORT ROM card
-            item {
-                if (wide) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.weight(1.2f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("SUGERENCIAS", style = OzTypography.meta, color = OzColors.TextSecondary)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(quickQueries) { q ->
-                                    OzHudChip(label = q, selected = query.equals(q, ignoreCase = true), onClick = { viewModel.setCatalogQuery(q) })
-                                }
-                            }
-                        }
-                        AddGameSpotlightCard(
-                            onImportRom = { romFolderPicker.launch(viewModel.preferences.globalRomTreeUri) },
+            if (isLandscape) {
+                // Sleek 44dp top action bar: Search + Import ROM + Filter + Full Catalog
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OzHudSearchField(
+                            value = query,
+                            onValueChange = viewModel::setCatalogQuery,
+                            placeholder = "Buscar juegos, plataformas o géneros…",
+                            height = 38.dp,
+                            focusRequester = focusRequester,
+                            onClear = viewModel::clearCatalogSearch,
                             modifier = Modifier.weight(1f),
                         )
+                        OzHudButton(
+                            text = "Importar ROM",
+                            leadingVector = Icons.Rounded.FolderOpen,
+                            primary = true,
+                            compact = true,
+                            onClick = { romFolderPicker.launch(viewModel.preferences.globalRomTreeUri) },
+                        )
+                        OzHudButton(
+                            text = "Actualizar catálogo",
+                            leadingVector = Icons.Rounded.Refresh,
+                            primary = false,
+                            compact = true,
+                            onClick = { viewModel.prepareCompleteCatalog() },
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (showPlatformRow) OzColors.AccentPrimary.copy(alpha = 0.20f) else OzColors.Surface)
+                                .clickable { showPlatformRow = !showPlatformRow },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FilterList,
+                                contentDescription = "Filtrar plataformas",
+                                tint = if (showPlatformRow) OzColors.AccentPrimary else OzColors.TextSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                }
+            } else {
+                item {
+                    OzHudSectionHeader(
+                        title = "BUSCAR Y EXPLORAR",
+                        actionLabel = "Actualizar catálogo",
+                        onAction = { viewModel.prepareCompleteCatalog() },
+                    )
+                }
+
+                item {
+                    OzHudSearchField(
+                        value = query,
+                        onValueChange = viewModel::setCatalogQuery,
+                        placeholder = "Buscar juegos, plataformas o géneros…",
+                        focusRequester = focusRequester,
+                        onClear = viewModel::clearCatalogSearch,
+                        trailingAction = {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(if (showPlatformRow) OzColors.AccentPrimary.copy(alpha = 0.20f) else OzColors.SurfaceElevated)
+                                    .clickable { showPlatformRow = !showPlatformRow },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FilterList,
+                                    contentDescription = "Filtros",
+                                    tint = OzColors.AccentPrimary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        },
+                    )
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("SUGERENCIAS", style = OzTypography.meta, color = OzColors.TextSecondary)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(quickQueries) { q ->
-                                OzHudChip(label = q, selected = query.equals(q, ignoreCase = true), onClick = { viewModel.setCatalogQuery(q) })
+                                OzHudChip(
+                                    label = q,
+                                    selected = query.equals(q, ignoreCase = true),
+                                    onClick = { viewModel.setCatalogQuery(q) },
+                                )
                             }
                         }
                         AddGameSpotlightCard(
@@ -204,17 +262,21 @@ fun OzSearchAddScreen(
 
             if (showPlatformRow) {
                 item {
-                    Text("PLATAFORMA RÁPIDA", style = OzTypography.meta, color = OzColors.TextSecondary)
-                    Spacer(Modifier.height(8.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(VaultCatalogSearchEngine.PLATFORMS.take(10), key = { it.id }) { p ->
-                            OzHudChip(
-                                label = p.label,
-                                selected = platformFilter == p.id,
-                                onClick = {
-                                    viewModel.setCatalogPlatformFilter(if (platformFilter == p.id) "" else p.id)
-                                },
-                            )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (!isLandscape) {
+                            Text("PLATAFORMA RÁPIDA", style = OzTypography.meta, color = OzColors.TextSecondary)
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(VaultCatalogSearchEngine.PLATFORMS.take(12), key = { it.id }) { p ->
+                                OzHudChip(
+                                    label = p.label,
+                                    selected = platformFilter == p.id,
+                                    compact = true,
+                                    onClick = {
+                                        viewModel.setCatalogPlatformFilter(if (platformFilter == p.id) "" else p.id)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -235,7 +297,7 @@ fun OzSearchAddScreen(
                         candidates = candidates,
                         systemId = game.systemId,
                         isFavorite = game.id in favoriteIds,
-                        actionGlyph = "▶",
+                        actionIcon = Icons.Rounded.PlayArrow,
                         onRowClick = { onOpenGame(game.id) },
                         onActionClick = { onOpenGame(game.id) },
                         onToggleFav = { viewModel.toggleFavorite(game.id) },
@@ -263,15 +325,23 @@ fun OzSearchAddScreen(
                 }
                 items(results.take(12), key = { it.id }) { item ->
                     val meta = remember(item.platform) { ConsolePalette.forSystem(item.platform) }
-                    val busy = materializingId == item.id
+                    val coverCandidates = remember(item.id, item.platform, item.title) {
+                        cl.gakuto.kizuna.util.LibretroThumbnailHelper.candidateUrls(
+                            repo = null,
+                            systemId = item.platform,
+                            title = item.title,
+                            folders = listOf("Named_Boxarts", "Named_Titles"),
+                            maxUrls = 8,
+                        )
+                    }
                     SearchHorizontalRow(
                         title = item.title,
                         platformLabel = meta.shortLabel,
                         subtitle = "${item.provider} · ${formatCatalogSize(item.size)}",
-                        candidates = emptyList(),
+                        candidates = coverCandidates,
                         systemId = item.platform,
                         isFavorite = false,
-                        actionGlyph = if (busy) "…" else "+",
+                        actionIcon = Icons.Rounded.Add,
                         onRowClick = {
                             if (materializingId == null) {
                                 scope.launch {
@@ -301,7 +371,9 @@ fun OzSearchAddScreen(
                 item {
                     OzHudCard(cut = 12.dp, elevated = true) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(if (isLandscape) 12.dp else 14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Row(
@@ -310,21 +382,29 @@ fun OzSearchAddScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("OZ AI RECOMMENDS", style = OzTypography.section, color = OzColors.AccentPrimary)
-                                    OzHudTag(text = "BETA", accent = OzColors.AccentSecondary)
+                                    Text("OZ AI RECOMMENDS", style = OzTypography.section.copy(fontSize = 13.5.sp), color = OzColors.AccentPrimary)
+                                    OzHudTag(text = "CURADO", accent = OzColors.AccentSecondary)
                                 }
-                                Text(
-                                    text = "REFRESH ↻",
-                                    style = OzTypography.hudTag,
-                                    color = OzColors.AccentPrimary,
+                                Row(
                                     modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
                                         .clickable {
                                             moodRollOffset += 1
                                             val mood = GameMood.entries[moodRollOffset % GameMood.entries.size]
                                             viewModel.rollMoodPicks(mood, moodRollOffset)
                                         }
-                                        .padding(6.dp),
-                                )
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = "Actualizar",
+                                        tint = OzColors.AccentPrimary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text("CAMBIAR", style = OzTypography.hudTag, color = OzColors.AccentPrimary)
+                                }
                             }
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(aiCarousel, key = { "ai-${it.id}" }) { game ->
@@ -335,7 +415,7 @@ fun OzSearchAddScreen(
                                         onToggleFavorite = { viewModel.toggleFavorite(game.id) },
                                         onOpen = { onOpenGame(game.id) },
                                         onStart = { onStartGameMenu(game) },
-                                        modifier = Modifier.width(if (wide) 148.dp else 124.dp),
+                                        modifier = Modifier.width(if (isLandscape) 114.dp else 124.dp),
                                     )
                                 }
                             }
@@ -344,7 +424,7 @@ fun OzSearchAddScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(12.dp)) }
         }
     }
 }
@@ -354,19 +434,18 @@ private fun AddGameSpotlightCard(
     onImportRom: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = remember { OzChamferShape(10.dp) }
+    val shape = remember { RoundedCornerShape(12.dp) }
     Column(
         modifier = modifier
             .clip(shape)
             .background(
                 Brush.linearGradient(
                     listOf(
-                        OzColors.AccentSecondary.copy(alpha = 0.22f),
+                        OzColors.AccentSecondary.copy(alpha = 0.16f),
                         OzColors.SurfaceElevated,
                     ),
                 ),
             )
-            .border(1.dp, OzColors.AccentSecondary.copy(alpha = 0.65f), shape)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -384,7 +463,8 @@ private fun AddGameSpotlightCard(
             color = OzColors.TextSecondary,
         )
         OzHudButton(
-            text = "Import ROM",
+            text = "Importar ROM",
+            leadingVector = Icons.Rounded.FolderOpen,
             primary = true,
             onClick = onImportRom,
             modifier = Modifier.fillMaxWidth(),
@@ -400,16 +480,16 @@ private fun SearchHorizontalRow(
     candidates: List<String>,
     systemId: String,
     isFavorite: Boolean,
-    actionGlyph: String,
+    actionIcon: ImageVector,
     onRowClick: () -> Unit,
     onActionClick: () -> Unit,
     onToggleFav: (() -> Unit)? = null,
 ) {
-    OzHudCard(cut = 8.dp) {
+    OzHudCard(cut = 10.dp) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 66.dp)
+                .heightIn(min = 64.dp)
                 .clickable(onClick = onRowClick)
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -421,7 +501,9 @@ private fun SearchHorizontalRow(
                 systemId = systemId,
                 adaptiveBlur = true,
                 showTitleOnFallback = false,
-                modifier = Modifier.size(52.dp).clip(OzChamferShape(6.dp)),
+                modifier = Modifier
+                    .size(46.dp, 56.dp)
+                    .clip(RoundedCornerShape(8.dp)),
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -443,31 +525,42 @@ private fun SearchHorizontalRow(
                 }
             }
             if (onToggleFav != null) {
-                Text(
-                    text = if (isFavorite) "♥" else "♡",
-                    style = OzTypography.hero.copy(fontSize = 16.sp),
-                    color = if (isFavorite) OzColors.AccentSecondary else OzColors.TextSecondary,
-                    modifier = Modifier.clickable(onClick = onToggleFav).padding(6.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onToggleFav),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Favorito",
+                        tint = if (isFavorite) OzColors.AccentSecondary else OzColors.TextSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(OzChamferShape(6.dp))
-                    .background(OzColors.SurfaceElevated)
-                    .border(1.dp, OzColors.AccentPrimary.copy(alpha = 0.6f), OzChamferShape(6.dp))
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(OzColors.AccentPrimary.copy(alpha = 0.16f))
                     .clickable(onClick = onActionClick),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(actionGlyph, style = OzTypography.hudButton, color = OzColors.AccentPrimary)
+                Icon(
+                    imageVector = actionIcon,
+                    contentDescription = "Abrir",
+                    tint = OzColors.AccentPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
     }
 }
 
-private fun formatCatalogSize(bytes: Long): String = when {
-    bytes <= 0L -> "Catálogo"
-    bytes >= 1024L * 1024L * 1024L -> String.format("%.1f GB", bytes / (1024f * 1024f * 1024f))
-    bytes >= 1024L * 1024L -> String.format("%.1f MB", bytes / (1024f * 1024f))
-    else -> "${bytes / 1024L} KB"
+private fun formatCatalogSize(bytes: Long): String {
+    if (bytes <= 0L) return "Catálogo"
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1.0) String.format("%.1f MB", mb) else "${bytes / 1024L} KB"
 }

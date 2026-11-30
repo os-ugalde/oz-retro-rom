@@ -224,7 +224,7 @@ class HylianPhase3DesignContractTest {
     @Test
     fun `brand icon mipmaps splash raw asset and Coil GIF ImageLoader resolve cleanly`() {
         val app: Application = RuntimeEnvironment.getApplication()
-        assertTrue(R.raw.splash_hylian != 0)
+        assertTrue(R.drawable.oz_vault_banner != 0)
         assertTrue(R.mipmap.ic_launcher != 0)
         assertTrue(R.mipmap.ic_launcher_round != 0)
         assertTrue(R.mipmap.ic_launcher_foreground != 0)
@@ -234,7 +234,7 @@ class HylianPhase3DesignContractTest {
 
         val colorsXml = File("src/main/res/values/colors.xml")
         if (colorsXml.isFile) {
-            assertTrue(colorsXml.readText().contains("""<color name="ic_launcher_background">#0A0F0D</color>"""))
+            assertTrue(colorsXml.readText().contains("""<color name="ic_launcher_background">#090D19</color>"""))
         }
 
         val loader = OzApplication().newImageLoader(app)

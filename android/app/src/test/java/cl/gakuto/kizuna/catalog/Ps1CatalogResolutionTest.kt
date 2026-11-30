@@ -15,7 +15,7 @@ import org.robolectric.annotation.Config
 
 /** Local SQL metadata and reserved .invalid URLs only; never contacts a game source. */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [25])
+@Config(application = Application::class, sdk = [26])
 class Ps1CatalogResolutionTest {
     private lateinit var context: Application
     private lateinit var dbFile: File

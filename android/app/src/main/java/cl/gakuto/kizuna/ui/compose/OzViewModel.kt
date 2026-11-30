@@ -40,6 +40,7 @@ import cl.gakuto.kizuna.util.CatalogFilterState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 enum class LibrarySection(val label: String) {
     ALL("Todos"),
@@ -71,6 +72,19 @@ data class CollectionArtworkSyncUi(
     val syncedAt: Long = 0L,
 )
 
+data class InlineDownloadUi(
+    val gameId: String,
+    val gameTitle: String = "",
+    val active: Boolean = false,
+    val stage: String = "",
+    val downloaded: Long = 0L,
+    val total: Long = -1L,
+    val bytesPerSecond: Long = 0L,
+    val peers: Int = 0,
+    val error: String? = null,
+    val completed: Boolean = false,
+)
+
 data class CatalogPreparationUi(
     val running: Boolean = false,
     val readySystems: Int = 0,
@@ -92,6 +106,12 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
     private val catalogRepo = LibretroCatalogRepository(application, database)
     val preferences = AppPreferences(application)
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private val _appLanguage = kotlinx.coroutines.flow.MutableStateFlow(preferences.appLanguage)
+    val appLanguage: StateFlow<cl.gakuto.kizuna.data.AppLanguage> = _appLanguage
+    fun setAppLanguage(language: cl.gakuto.kizuna.data.AppLanguage) {
+        preferences.appLanguage = language
+        _appLanguage.value = language
+    }
 
     val sagasDomain = SagasDomainHolder(
         application = application,
@@ -241,6 +261,268 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
     fun downloadSelectedCollection() = catalogDomain.downloadSelectedCollection()
     fun syncSelectedCollectionArtwork() = catalogDomain.syncSelectedCollectionArtwork()
     fun syncAllArtwork(includePcHub: Boolean = true) = catalogDomain.syncAllArtwork(includePcHub)
+
+    // Inline ROM downloads (in-place progress in GameDetailScreen + Android foreground notification, no separate SessionActivity window)
+    private val _inlineDownloads = kotlinx.coroutines.flow.MutableStateFlow<Map<String, InlineDownloadUi>>(emptyMap())
+    val inlineDownloads: StateFlow<Map<String, InlineDownloadUi>> = _inlineDownloads
+
+    fun startInlineDownload(
+        game: GameEntity,
+        autoLaunchWhenReady: Boolean,
+        onNeedsFolderFallback: () -> Unit,
+        onAutoLaunch: () -> Unit,
+    ) {
+        val app = getApplication<Application>()
+        if (preferences.romTreeUriFor(game.systemId) == null) {
+            onNeedsFolderFallback()
+            return
+        }
+        val currentState = _inlineDownloads.value[game.id]
+        if (currentState?.active == true) return
+
+        fun update(ui: InlineDownloadUi) {
+            _inlineDownloads.value = _inlineDownloads.value.toMutableMap().apply { put(game.id, ui) }
+        }
+
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val localDb = (app as? OzApplication)?.database ?: OzDatabase.get(app)
+            val cleanTitle = cl.gakuto.kizuna.util.CatalogFilters.displayTitle(game.title).ifBlank { game.title }
+            update(InlineDownloadUi(gameId = game.id, gameTitle = cleanTitle, active = true, stage = "Buscando enlace directo…"))
+            try {
+                // Ensure game exists in Room so BackgroundRomDownloadEngine can resolve it
+                if (localDb.gameDao().byId(game.id) == null) {
+                    localDb.gameDao().insertAll(listOf(game))
+                }
+                val candidates = resolveOrderedDownloadPlansForInline(app, game)
+                if (candidates.isEmpty()) {
+                    update(InlineDownloadUi(gameId = game.id, gameTitle = cleanTitle, active = false, error = "No encontré fuente compatible para este título."))
+                    messages.emit("No encontré enlace directo para $cleanTitle")
+                    return@launch
+                }
+
+                val store = cl.gakuto.kizuna.launch.RomDownloadTaskStore(app)
+                var lastError: String? = null
+                for ((idx, candidate) in candidates.withIndex()) {
+                    val (source, region, sourcePlan) = candidate
+                    val hasNextFallback = idx < candidates.lastIndex
+                    val isArchiveHttp = source.isHttp && source.value.contains("archive.org", ignoreCase = true)
+                    update(
+                        InlineDownloadUi(
+                            gameId = game.id,
+                            gameTitle = cleanTitle,
+                            active = true,
+                            stage = if (idx == 0) {
+                                "Iniciando descarga (${source.sourceLabel ?: "MiNERVA"})…"
+                            } else {
+                                "Cambiando automáticamente a ${source.sourceLabel ?: "MiNERVA"}…"
+                            },
+                            total = source.expectedSize,
+                        ),
+                    )
+                    cl.gakuto.kizuna.launch.RomDownloadScheduler.schedule(
+                        context = app,
+                        game = game,
+                        source = source,
+                        biosSources = emptyList(),
+                        resolvedRegion = region,
+                        sourcePlan = sourcePlan,
+                    )
+                    val startedAt = System.currentTimeMillis()
+                    var failoverTriggered = false
+                    while (true) {
+                        kotlinx.coroutines.delay(550L)
+                        val snap = store.get(game.id) ?: break
+                        val done = snap.status == cl.gakuto.kizuna.launch.RomDownloadStatus.SUCCESS
+                        val failed = snap.status == cl.gakuto.kizuna.launch.RomDownloadStatus.FAILED
+                        val cancelled = snap.status == cl.gakuto.kizuna.launch.RomDownloadStatus.CANCELLED
+                        val elapsed = System.currentTimeMillis() - startedAt
+                        val pct = if (snap.total > 0L) ((snap.downloaded * 100L) / snap.total).toInt() else 0
+                        // Auto-failover if Archive.org throttles to <85 KB/s (like 52 KB/s) with <3% after 18s
+                        val archiveThrottled = hasNextFallback &&
+                            isArchiveHttp &&
+                            !done && !failed && !cancelled &&
+                            elapsed >= 18_000L &&
+                            pct < 3 &&
+                            snap.bytesPerSecond in 1L..85_000L
+
+                        if (archiveThrottled || (failed && hasNextFallback)) {
+                            failoverTriggered = true
+                            cl.gakuto.kizuna.launch.RomDownloadScheduler.cancel(app, game.id, keepPartial = false)
+                            kotlinx.coroutines.delay(450L)
+                            update(
+                                InlineDownloadUi(
+                                    gameId = game.id,
+                                    gameTitle = cleanTitle,
+                                    active = true,
+                                    stage = if (archiveThrottled) "Archive.org muy lento · pasando a MiNERVA…" else "Fuente no respondió · pasando a MiNERVA…",
+                                ),
+                            )
+                            break
+                        }
+
+                        update(
+                            InlineDownloadUi(
+                                gameId = game.id,
+                                gameTitle = cleanTitle,
+                                active = !done && !failed && !cancelled,
+                                stage = snap.stage.ifBlank { "Descargando…" },
+                                downloaded = snap.downloaded,
+                                total = snap.total,
+                                bytesPerSecond = snap.bytesPerSecond,
+                                peers = snap.peers,
+                                error = if (failed) snap.error ?: "La descarga se interrumpió." else null,
+                                completed = done,
+                            ),
+                        )
+                        if (done) {
+                            homeDomain.openGame(game.id)
+                            if (autoLaunchWhenReady) {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onAutoLaunch() }
+                            }
+                            return@launch
+                        }
+                        if (cancelled) return@launch
+                        if (failed) {
+                            lastError = snap.error
+                            break
+                        }
+                    }
+                    if (!failoverTriggered) break
+                }
+                if (lastError != null) {
+                    update(InlineDownloadUi(gameId = game.id, gameTitle = cleanTitle, active = false, error = lastError))
+                }
+            } catch (error: Throwable) {
+                update(
+                    InlineDownloadUi(
+                        gameId = game.id,
+                        gameTitle = cleanTitle,
+                        active = false,
+                        error = error.message ?: "Error al iniciar la descarga.",
+                    ),
+                )
+            }
+        }
+    }
+
+    fun cancelInlineDownload(gameId: String) {
+        cl.gakuto.kizuna.launch.RomDownloadScheduler.cancel(getApplication(), gameId, keepPartial = false)
+        _inlineDownloads.value = _inlineDownloads.value.toMutableMap().apply { remove(gameId) }
+    }
+
+    private suspend fun resolveOrderedDownloadPlansForInline(
+        app: Application,
+        game: GameEntity,
+    ): List<Triple<cl.gakuto.kizuna.data.AuthorizedSource, String?, cl.gakuto.kizuna.launch.DownloadSourcePlan?>> {
+        val out = mutableListOf<Triple<cl.gakuto.kizuna.data.AuthorizedSource, String?, cl.gakuto.kizuna.launch.DownloadSourcePlan?>>()
+        // 1. Source Index cartridge projection (NES/SNES/Genesis/GBA)
+        cl.gakuto.kizuna.catalog.sourceindex.SourceIndexCatalogs.acquisitionForProjection(game)?.let { catalog ->
+            val sel = runCatching { catalog.resolve(app, game, preferences.preferredRegion) }.getOrNull()
+            if (sel != null) out += Triple(sel.sourcePlan.selectedSource, sel.release.region, sel.sourcePlan)
+        }
+        // 2. Internet Archive direct HTTPS (fast when unthrottled)
+        val iaDirect = runCatching {
+            cl.gakuto.kizuna.catalog.sourceindex.InternetArchiveDirectResolver.resolveBest(
+                context = app,
+                game = game,
+                preferredRegion = preferences.preferredRegion,
+            )
+        }.getOrNull()
+        if (iaDirect != null) {
+            val plan = iaDirect.toSourcePlan(game.id)
+            out += Triple(plan.selectedSource, iaDirect.region, plan)
+        }
+        // 3. MiNERVA Expansion offline shard (PS1, N64, Arcade FBNeo) — automatic failover target!
+        if (preferences.romgiTorrentsEnabled &&
+            cl.gakuto.kizuna.catalog.sourceindex.MinervaExpansionCatalog.supportsSystem(game.systemId)
+        ) {
+            val minerva = runCatching {
+                cl.gakuto.kizuna.catalog.sourceindex.MinervaExpansionCatalog.resolveBest(
+                    context = app,
+                    game = game,
+                    preferredRegion = preferences.preferredRegion,
+                )
+            }.getOrNull()
+            if (minerva != null) {
+                val plan = minerva.toSourcePlan(game.id)
+                out += Triple(plan.selectedSource, minerva.detectRegion(), plan)
+            }
+        }
+        // 4. Silent secondary fallback catalog if none of the primary engines matched
+        if (out.isEmpty()) {
+            runCatching {
+                val catalog = cl.gakuto.kizuna.catalog.RomgiCatalog(
+                    context = app,
+                    allowTorrents = preferences.romgiTorrentsEnabled,
+                    preferredRegion = preferences.preferredRegion,
+                    internetArchiveAuthenticated = InternetArchiveAuthManager(app).isLoggedIn(),
+                )
+                catalog.ensureReady {}
+                val res = catalog.resolveEditions(cl.gakuto.kizuna.data.GameDescriptor.fromEntity(game))
+                val rec = res.recommended
+                val first = rec.discs.first().source
+                val urlOrMagnet = when {
+                    first.isTorrent && preferences.romgiTorrentsEnabled -> first.magnetUri ?: first.url.takeIf { it.startsWith("https://", true) }
+                    first.url.startsWith("https://", true) -> first.url
+                    !first.magnetUri.isNullOrBlank() && preferences.romgiTorrentsEnabled -> first.magnetUri
+                    else -> null
+                } ?: return@runCatching
+                val authSource = cl.gakuto.kizuna.data.AuthorizedSource(
+                    value = urlOrMagnet,
+                    expectedFileName = first.fileName,
+                    torrentFileIndex = first.torrentFileIndex,
+                    torrentFilePath = first.torrentFilePath,
+                    expectedSize = first.size,
+                    sourceLabel = "MiNERVA · ${first.host.ifBlank { first.sourceId.orEmpty() }}",
+                    requiresInternetArchiveAuth = first.requiresAuth,
+                )
+                out += Triple(authSource, rec.region, null)
+            }
+        }
+        return out
+    }
+
+    /**
+     * Opens an existing Saga game directly, or materializes a playable Room entry immediately so
+     * tapping any game in Sagas jumps straight to GameDetailScreen ready for 1-tap download.
+     */
+    suspend fun openOrMaterializeSagaEntry(entry: cl.gakuto.kizuna.sagas.SagaEntryItem): GameEntity =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            entry.game?.let { existing ->
+                homeDomain.openGame(existing.id)
+                return@withContext existing
+            }
+            val app = getApplication<Application>()
+            val localDb = (app as? OzApplication)?.database ?: OzDatabase.get(app)
+            val sysId = entry.consoleKey.trim().lowercase(java.util.Locale.ROOT).ifBlank { "snes" }
+            val slug = cl.gakuto.kizuna.util.TextNormalizer.slug(entry.title).ifBlank { "game" }
+            val entityId = "saga-$sysId-$slug"
+            localDb.gameDao().byId(entityId)?.let { existing ->
+                homeDomain.openGame(existing.id)
+                return@withContext existing
+            }
+            val sysMeta = systems.firstOrNull { it.id.equals(sysId, ignoreCase = true) }
+            val consoleVisual = cl.gakuto.kizuna.ui.compose.theme.ConsolePalette.forSystem(sysId)
+            val created = GameEntity(
+                id = entityId,
+                title = entry.title,
+                normalizedTitle = cl.gakuto.kizuna.util.TextNormalizer.normalize(entry.title),
+                platform = sysMeta?.platform ?: consoleVisual.fullName,
+                systemId = sysId,
+                year = entry.year,
+                region = "USA",
+                thumbnailRepo = sysMeta?.thumbnailRepo ?: cl.gakuto.kizuna.util.LibretroThumbnailHelper.repoForSystem(sysId).orEmpty(),
+                source = "saga-curated",
+                launchValidated = sysMeta?.launchValidated ?: true,
+                coreId = sysMeta?.coreId,
+                virtualExtension = sysMeta?.virtualExtension ?: if (sysId == "ps1") "chd" else "zip",
+                canonicalTitle = cl.gakuto.kizuna.util.CatalogFilters.canonicalTitle(entry.title),
+                genre = "Clásico",
+            )
+            localDb.gameDao().insertAll(listOf(created))
+            homeDomain.openGame(created.id)
+            created
+        }
 
     // Sagas streams & actions
     val sagas: StateFlow<List<SagaSnapshot>> = sagasDomain.sagas

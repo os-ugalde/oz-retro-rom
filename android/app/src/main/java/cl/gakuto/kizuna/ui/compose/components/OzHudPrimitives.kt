@@ -1,6 +1,10 @@
 package cl.gakuto.kizuna.ui.compose.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -54,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -93,19 +99,20 @@ fun Modifier.ozNeonGlow(
     radius: Dp = 14.dp,
     alpha: Float = 0.42f,
 ): Modifier = drawBehind {
-    val glowRadius = (max(size.width, size.height) * 0.5f + radius.toPx()).coerceAtLeast(1f)
+    // Cap radius safely so wide buttons never draw giant hardware-rendered circles when IME resizes
+    val maxSafeRadius = (size.minDimension * 0.78f + radius.toPx()).coerceIn(1f, 52.dp.toPx())
     val center = Offset(size.width * 0.5f, size.height * 0.5f)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
                 color.copy(alpha = alpha),
-                color.copy(alpha = alpha * 0.35f),
-                Color.Transparent,
+                color.copy(alpha = alpha * 0.28f),
+                color.copy(alpha = 0f),
             ),
             center = center,
-            radius = glowRadius,
+            radius = maxSafeRadius,
         ),
-        radius = glowRadius,
+        radius = maxSafeRadius,
         center = center,
     )
 }
@@ -150,12 +157,10 @@ fun OzBrandEmblem(
         contentAlignment = Alignment.Center,
     ) {
         Image(
-            painter = painterResource(id = R.mipmap.ic_launcher_foreground),
+            painter = painterResource(id = R.drawable.oz_brand_mascot),
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .scale(1.38f),
+            modifier = Modifier.fillMaxSize(),
         )
     }
 }
@@ -170,11 +175,10 @@ fun OzHudCard(
     containerColor: Color = if (elevated) OzColors.SurfaceElevated else OzColors.Surface,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = remember(cut) { OzChamferShape(cut) }
-    val borderBrush = ozHudBorderBrush(if (focused) BORDER_ALPHA_ACTIVE else BORDER_ALPHA_IDLE)
+    val shape = remember(cut) { RoundedCornerShape(cut) }
     val bgBrush = Brush.verticalGradient(
         listOf(
-            if (elevated) OzColors.SurfaceElevated else OzColors.SurfaceElevated.copy(alpha = 0.72f),
+            if (elevated) OzColors.SurfaceElevated else OzColors.SurfaceElevated.copy(alpha = 0.65f),
             containerColor,
         ),
     )
@@ -183,7 +187,7 @@ fun OzHudCard(
             .then(if (focused) Modifier.ozNeonGlow(accentColor, radius = 12.dp, alpha = 0.24f) else Modifier),
         shape = shape,
         color = Color.Transparent,
-        border = BorderStroke(if (focused) 1.5.dp else 1.dp, borderBrush),
+        border = if (focused) BorderStroke(1.5.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE)) else null,
     ) {
         Column(
             modifier = Modifier
@@ -203,26 +207,22 @@ fun OzHudSurfaceBox(
     containerColor: Color = OzColors.Surface,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val shape = remember(cut) { OzChamferShape(cut) }
-    val borderBrush = ozHudBorderBrush(if (focused) BORDER_ALPHA_ACTIVE else BORDER_ALPHA_IDLE)
+    val shape = remember(cut) { RoundedCornerShape(cut) }
     Box(
         modifier = modifier
             .then(if (focused) Modifier.ozNeonGlow(accentColor, radius = 10.dp, alpha = 0.24f) else Modifier)
             .clip(shape)
             .background(containerColor)
-            .border(
-                width = if (focused) 1.5.dp else 1.dp,
-                brush = borderBrush,
-                shape = shape,
+            .then(
+                if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE), shape) else Modifier,
             ),
         content = content,
     )
 }
 
 /**
- * Chamfered HUD button: 44dp (34dp compact), cyan→violet gradient + neon glow when primary.
- * `leadingVector` is the preferred icon slot; `leadingIcon` (String) is kept only for
- * backward compatibility with Fase 2–4 screens until they are rewritten.
+ * Console-grade HUD button: 44dp (34dp compact), cyan→violet gradient + neon glow when primary,
+ * clean tonal surface with zero idle border when secondary.
  */
 @Composable
 fun OzHudButton(
@@ -232,12 +232,20 @@ fun OzHudButton(
     primary: Boolean = true,
     enabled: Boolean = true,
     leadingIcon: String? = null,
-    cut: Dp = 8.dp,
+    cut: Dp = 10.dp,
     leadingVector: ImageVector? = null,
     compact: Boolean = false,
 ) {
-    val shape = remember(cut) { OzChamferShape(cut) }
+    val shape = remember(cut) { RoundedCornerShape(cut) }
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.03f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "oz-btn-scale",
+    )
     val bgBrush = if (primary) {
         Brush.horizontalGradient(
             listOf(
@@ -245,10 +253,11 @@ fun OzHudButton(
                 OzColors.AccentSecondary.copy(alpha = if (enabled) 1f else 0.45f),
             ),
         )
+    } else if (OzColors.isLightTheme) {
+        SolidColor(OzColors.LightLilacWash.copy(alpha = if (enabled) 0.72f else 0.40f))
     } else {
-        SolidColor(OzColors.SurfaceElevated.copy(alpha = if (enabled) 0.96f else 0.5f))
+        SolidColor(OzColors.SurfaceElevated.copy(alpha = if (enabled) 0.92f else 0.5f))
     }
-    val borderBrush = ozHudBorderBrush(if (focused || primary) BORDER_ALPHA_ACTIVE else BORDER_ALPHA_IDLE)
     val textColor = when {
         !enabled -> OzColors.TextSecondary
         primary && !OzColors.isLightTheme -> Color(0xFFF4F6FF)
@@ -262,16 +271,22 @@ fun OzHudButton(
     Row(
         modifier = modifier
             .height(height)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .then(
                 when {
-                    primary && enabled -> Modifier.ozNeonGlow(OzColors.AccentPrimary)
+                    primary && enabled -> Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 12.dp, alpha = 0.34f)
                     focused -> Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 10.dp, alpha = 0.28f)
                     else -> Modifier
                 },
             )
             .clip(shape)
             .background(bgBrush, shape)
-            .border(if (focused) 1.5.dp else 1.dp, borderBrush, shape)
+            .then(
+                if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE), shape) else Modifier,
+            )
             .onFocusChanged { focused = it.isFocused }
             .focusable(enabled = enabled)
             .clickable(enabled = enabled, onClick = onClick)
@@ -315,28 +330,37 @@ fun OzHudTag(
     text: String,
     modifier: Modifier = Modifier,
     accent: Color = OzColors.AccentPrimary,
-    cut: Dp = 4.dp,
+    cut: Dp = 5.dp,
 ) {
-    val shape = remember(cut) { OzChamferShape(cut) }
+    val shape = remember(cut) { RoundedCornerShape(cut) }
+    val isLight = OzColors.isLightTheme
+    val bgColor = if (isLight) OzColors.LightLilacWash.copy(alpha = 0.78f) else accent.copy(alpha = 0.16f)
+    val labelColor = if (isLight) {
+        when (accent) {
+            OzColors.Positive, OzColors.Error, OzColors.Warning -> accent
+            else -> OzColors.AccentSecondary
+        }
+    } else {
+        accent
+    }
     Box(
         modifier = modifier
             .clip(shape)
-            .background(accent.copy(alpha = 0.14f))
-            .border(1.dp, accent.copy(alpha = 0.48f), shape)
+            .background(bgColor)
             .padding(horizontal = 7.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text.uppercase(),
-            style = OzTypography.hudTag.copy(fontSize = 9.5.sp),
-            color = accent,
+            style = OzTypography.hudTag.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+            color = labelColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-/** Compact chamfered chip: fixed 30dp by default (no oversized 48dp min height). */
+/** Compact console chip: fixed 30dp by default, zero idle border, neon border/glow only when selected or focused. */
 @Composable
 fun OzHudChip(
     label: String,
@@ -346,31 +370,60 @@ fun OzHudChip(
     compact: Boolean = true,
     leadingGlyph: String? = null,
     accent: Color = OzColors.AccentPrimary,
-    cut: Dp = 6.dp,
+    cut: Dp = 8.dp,
 ) {
-    val shape = remember(cut) { OzChamferShape(cut) }
+    val shape = remember(cut) { RoundedCornerShape(cut) }
     var focused by remember { mutableStateOf(false) }
-    val bg = when {
-        selected -> Brush.horizontalGradient(
-            listOf(
-                OzColors.AccentPrimary.copy(alpha = 0.24f),
-                OzColors.AccentSecondary.copy(alpha = 0.22f),
-            ),
-        )
-        else -> SolidColor(OzColors.Surface)
+    val active = selected || focused
+    val isLight = OzColors.isLightTheme
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.04f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "oz-chip-scale",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (active) OzColors.TextPrimary else OzColors.TextSecondary,
+        label = "oz-chip-text",
+    )
+    val bg = if (selected) {
+        if (isLight) {
+            Brush.horizontalGradient(
+                listOf(
+                    OzColors.LightLilacWash,
+                    OzColors.LightOrchid.copy(alpha = 0.28f),
+                ),
+            )
+        } else {
+            Brush.horizontalGradient(
+                listOf(
+                    OzColors.AccentPrimary.copy(alpha = 0.24f),
+                    OzColors.AccentSecondary.copy(alpha = 0.22f),
+                ),
+            )
+        }
+    } else {
+        SolidColor(OzColors.SurfaceElevated.copy(alpha = if (isLight) 0.95f else 0.78f))
     }
-    val borderBrush = ozHudBorderBrush(if (focused || selected) BORDER_ALPHA_ACTIVE else BORDER_ALPHA_IDLE)
     val chipHeight = if (compact) OZ_HUD_CHIP_HEIGHT else 36.dp
-    val hPad = if (compact) 10.dp else 12.dp
+    val hPad = if (compact) 11.dp else 13.dp
     val textSize = 11.sp
 
     Row(
         modifier = modifier
             .height(chipHeight)
-            .then(if (selected || focused) Modifier.ozNeonGlow(accent, radius = 10.dp, alpha = 0.28f) else Modifier)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(if (active) Modifier.ozNeonGlow(accent, radius = 9.dp, alpha = 0.26f) else Modifier)
             .clip(shape)
             .background(bg, shape)
-            .border(if (focused || selected) 1.5.dp else 1.dp, borderBrush, shape)
+            .then(
+                if (active) Modifier.border(1.2.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE), shape) else Modifier,
+            )
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable(onClick = onClick)
@@ -382,7 +435,7 @@ fun OzHudChip(
             Text(
                 text = leadingGlyph,
                 style = OzTypography.meta.copy(fontSize = textSize),
-                color = if (selected || focused) accent else OzColors.TextSecondary,
+                color = if (active) accent else OzColors.TextSecondary,
             )
             Spacer(Modifier.width(5.dp))
         }
@@ -392,7 +445,7 @@ fun OzHudChip(
                 fontSize = textSize,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
             ),
-            color = if (selected || focused) OzColors.TextPrimary else OzColors.TextSecondary,
+            color = contentColor,
             maxLines = 1,
             softWrap = false,
         )
@@ -400,9 +453,8 @@ fun OzHudChip(
 }
 
 /**
- * Single chamfered segmented container (34dp, 3dp inner padding). The active option gets a
- * soft gradient wash + 2dp luminous bottom bar + subtle glow. `scrollable = true` avoids
- * truncating labels on narrow screens.
+ * Borderless tonal segmented bar (34dp, 3dp inner padding). The active option gets a
+ * soft gradient wash + 2dp luminous bottom bar + subtle glow.
  */
 @Composable
 fun OzHudSegmentedBar(
@@ -411,20 +463,22 @@ fun OzHudSegmentedBar(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     scrollable: Boolean = true,
+    compact: Boolean = false,
 ) {
-    val shape = remember { OzChamferShape(6.dp) }
-    val segmentShape = remember { OzChamferShape(4.dp) }
+    val shape = remember { RoundedCornerShape(10.dp) }
+    val segmentShape = remember { RoundedCornerShape(7.dp) }
     val rowModifier = if (scrollable) {
         Modifier.horizontalScroll(rememberScrollState())
     } else {
         Modifier.fillMaxWidth()
     }
+    val itemHPad = if (compact) 8.dp else 10.dp
+    val itemFontSize = if (compact) 10.5.sp else 11.sp
     Box(
         modifier = modifier
             .height(OZ_HUD_SEGMENTED_HEIGHT)
             .clip(shape)
             .background(OzColors.Surface)
-            .border(1.dp, ozHudBorderBrush(BORDER_ALPHA_IDLE), shape)
             .padding(3.dp),
     ) {
         Row(
@@ -445,8 +499,8 @@ fun OzHudSegmentedBar(
                             when {
                                 active -> Brush.verticalGradient(
                                     listOf(
-                                        OzColors.AccentPrimary.copy(alpha = 0.08f),
-                                        OzColors.AccentSecondary.copy(alpha = 0.24f),
+                                        OzColors.SurfaceElevated,
+                                        OzColors.AccentSecondary.copy(alpha = 0.22f),
                                     ),
                                 )
                                 focused -> SolidColor(OzColors.SurfaceElevated)
@@ -466,13 +520,13 @@ fun OzHudSegmentedBar(
                         .onFocusChanged { focused = it.isFocused }
                         .focusable()
                         .clickable { onSelect(index) }
-                        .padding(horizontal = 10.dp),
+                        .padding(horizontal = itemHPad),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = label.uppercase(),
                         style = OzTypography.meta.copy(
-                            fontSize = 11.sp,
+                            fontSize = itemFontSize,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                         ),
                         color = when {
@@ -490,8 +544,8 @@ fun OzHudSegmentedBar(
 }
 
 /**
- * HUD switch 100% chamfered at 45° (44x24dp) — replaces Material 3 round `Switch`.
- * Gradient-bordered track, animated chamfered knob and cyan glow when checked.
+ * Sleek pill-shaped modern console toggle switch (46x26dp):
+ * Smooth sliding circular thumb inside a borderless tonal pill track.
  */
 @Composable
 fun OzHudToggle(
@@ -500,40 +554,26 @@ fun OzHudToggle(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val trackShape = remember { OzChamferShape(4.dp) }
-    val knobShape = remember { OzChamferShape(3.dp) }
-    var focused by remember { mutableStateOf(false) }
-    val knobSize = 18.dp
+    val trackShape = remember { RoundedCornerShape(999.dp) }
+    val knobSize = 20.dp
     val trackPadding = 3.dp
+    val toggleWidth = 46.dp
+    val toggleHeight = 26.dp
     val knobOffset by animateDpAsState(
-        targetValue = if (checked) OZ_HUD_TOGGLE_WIDTH - knobSize - trackPadding * 2 else 0.dp,
+        targetValue = if (checked) toggleWidth - knobSize - trackPadding * 2 else 0.dp,
         label = "oz-hud-toggle-knob",
     )
-    val trackBrush = if (checked) {
-        Brush.horizontalGradient(
-            listOf(OzColors.AccentPrimary.copy(alpha = 0.30f), OzColors.AccentSecondary.copy(alpha = 0.30f)),
-        )
-    } else {
-        SolidColor(OzColors.Surface)
-    }
-    val knobBrush = if (checked) {
-        Brush.linearGradient(listOf(OzColors.AccentPrimary, OzColors.AccentSecondary))
-    } else {
-        SolidColor(OzColors.TextSecondary.copy(alpha = 0.7f))
+    val trackColor = when {
+        checked -> OzColors.AccentPrimary
+        OzColors.isLightTheme -> Color(0xFFDCD5EB)
+        else -> OzColors.SurfaceElevated
     }
     Box(
         modifier = modifier
-            .size(OZ_HUD_TOGGLE_WIDTH, OZ_HUD_TOGGLE_HEIGHT)
+            .size(toggleWidth, toggleHeight)
             .alpha(if (enabled) 1f else 0.45f)
-            .then(if (checked && enabled) Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 8.dp, alpha = 0.32f) else Modifier)
             .clip(trackShape)
-            .background(trackBrush, trackShape)
-            .border(
-                width = if (focused) 1.5.dp else 1.dp,
-                brush = ozHudBorderBrush(if (checked || focused) BORDER_ALPHA_ACTIVE else BORDER_ALPHA_IDLE),
-                shape = trackShape,
-            )
-            .onFocusChanged { focused = it.isFocused }
+            .background(trackColor)
             .focusable(enabled = enabled)
             .toggleable(
                 value = checked,
@@ -548,8 +588,8 @@ fun OzHudToggle(
             modifier = Modifier
                 .offset(x = knobOffset)
                 .size(knobSize)
-                .clip(knobShape)
-                .background(knobBrush, knobShape),
+                .clip(CircleShape)
+                .background(Color.White),
         )
     }
 }
@@ -583,19 +623,25 @@ fun OzHudSectionHeader(
             )
         }
         if (!actionLabel.isNullOrBlank() && onAction != null) {
+            val pillShape = remember { RoundedCornerShape(7.dp) }
             Text(
                 text = "${actionLabel.uppercase()} ›",
-                style = OzTypography.meta.copy(fontSize = 11.sp),
+                style = OzTypography.meta.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
                 color = OzColors.AccentPrimary,
                 modifier = Modifier
+                    .clip(pillShape)
+                    .background(
+                        if (OzColors.isLightTheme) OzColors.LightLilacWash.copy(alpha = 0.65f)
+                        else OzColors.SurfaceElevated.copy(alpha = 0.65f),
+                    )
                     .clickable(onClick = onAction)
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
             )
         }
     }
 }
 
-/** Chamfered search field: 38dp, vector Search/Close icons (zero Unicode glyphs). */
+/** Tonal search field: 38dp, zero idle border, neon focus border only when active. */
 @Composable
 fun OzHudSearchField(
     value: String,
@@ -607,17 +653,18 @@ fun OzHudSearchField(
     onClear: (() -> Unit)? = null,
     trailingAction: (@Composable () -> Unit)? = null,
 ) {
-    val shape = remember { OzChamferShape(8.dp) }
+    val shape = remember { RoundedCornerShape(10.dp) }
     var focused by remember { mutableStateOf(false) }
-    val borderBrush = ozHudBorderBrush(if (focused) BORDER_ALPHA_ACTIVE else BORDER_ALPHA_IDLE)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
             .clip(shape)
-            .background(OzColors.Surface, shape)
-            .border(if (focused) 1.5.dp else 1.dp, borderBrush, shape)
+            .background(if (focused) OzColors.SurfaceElevated else OzColors.Surface, shape)
+            .then(
+                if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE), shape) else Modifier,
+            )
             .padding(start = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

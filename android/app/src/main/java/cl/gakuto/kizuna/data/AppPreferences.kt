@@ -27,6 +27,62 @@ enum class GameTileStyle(val key: String, val label: String) {
     }
 }
 
+enum class AppLanguage(
+    val code: String,
+    val nativeName: String,
+    val shortBadge: String,
+    val patchQueryTerms: String,
+    val patchFileHints: List<String>,
+) {
+    ES(
+        code = "es",
+        nativeName = "Español",
+        shortBadge = "ES",
+        patchQueryTerms = "(spanish OR espanol OR castellano OR traduccion OR \"t-es\" OR parche)",
+        patchFileHints = listOf("espanol", "spanish", "castellano", "traduccion", "trad", "[es]", "(es)", "_es", "-es", "esp", "spa", "t-es", "t+es"),
+    ),
+    EN(
+        code = "en",
+        nativeName = "English",
+        shortBadge = "EN",
+        patchQueryTerms = "(english OR \"t-en\" OR \"t+eng\" OR translation OR patch)",
+        patchFileHints = listOf("english", "eng", "t-en", "t+eng", "[en]", "(en)", "_en", "-en", "translation"),
+    ),
+    ZH(
+        code = "zh",
+        nativeName = "中文",
+        shortBadge = "ZH",
+        patchQueryTerms = "(chinese OR zhongwen OR chs OR cht OR \"t-chs\" OR \"t-cht\" OR hanhua)",
+        patchFileHints = listOf("chinese", "chs", "cht", "cn", "zh", "t-chs", "t-cht", "hanhua", "[cn]", "(cn)"),
+    ),
+    JA(
+        code = "ja",
+        nativeName = "日本語",
+        shortBadge = "JA",
+        patchQueryTerms = "(japanese OR nihongo OR jpn OR \"t-ja\" OR patch)",
+        patchFileHints = listOf("japanese", "jpn", "jp", "ja", "nihongo", "[jp]", "(jp)"),
+    ),
+    DE(
+        code = "de",
+        nativeName = "Deutsch",
+        shortBadge = "DE",
+        patchQueryTerms = "(german OR deutsch OR \"t-ger\" OR \"t-de\" OR ubersetzung)",
+        patchFileHints = listOf("german", "deutsch", "ger", "deu", "t-ger", "[de]", "(de)", "_de", "-de"),
+    ),
+    FR(
+        code = "fr",
+        nativeName = "Français",
+        shortBadge = "FR",
+        patchQueryTerms = "(french OR francais OR \"t-fre\" OR \"t-fr\" OR traduction)",
+        patchFileHints = listOf("french", "francais", "fre", "fra", "traduction", "t-fre", "[fr]", "(fr)", "_fr", "-fr"),
+    );
+
+    companion object {
+        fun fromCode(code: String?): AppLanguage =
+            entries.firstOrNull { it.code.equals(code?.trim(), ignoreCase = true) } ?: ES
+    }
+}
+
 enum class AppThemeMode(val key: String, val label: String) {
     SYSTEM("system", "Sistema"),
     DARK("dark", "Oscuro"),
@@ -435,6 +491,60 @@ class AppPreferences(context: Context) {
         get() = settingsStore.getBoolean(KEY_RETROARCH_AUTO_INSTALL_CORES, true)
         set(value) = settingsStore.putBoolean(KEY_RETROARCH_AUTO_INSTALL_CORES, value)
 
+    var inGameOverlayEnabled: Boolean
+        get() = settingsStore.getBoolean(KEY_IN_GAME_OVERLAY_ENABLED, true)
+        set(value) = settingsStore.putBoolean(KEY_IN_GAME_OVERLAY_ENABLED, value)
+
+    var overlayVideoSignal: String
+        get() = settingsStore.getString(KEY_OVERLAY_VIDEO_SIGNAL, "RGB").orEmpty().ifBlank { "RGB" }
+        set(value) = settingsStore.putString(KEY_OVERLAY_VIDEO_SIGNAL, value.trim())
+
+    var overlayShaderPreset: String
+        get() = settingsStore.getString(KEY_OVERLAY_SHADER_PRESET, "CRT_GEOM").orEmpty().ifBlank { "CRT_GEOM" }
+        set(value) = settingsStore.putString(KEY_OVERLAY_SHADER_PRESET, value.trim())
+
+    var overlayAspectRatio: String
+        get() = settingsStore.getString(KEY_OVERLAY_ASPECT_RATIO, "RATIO_4_3").orEmpty().ifBlank { "RATIO_4_3" }
+        set(value) = settingsStore.putString(KEY_OVERLAY_ASPECT_RATIO, value.trim())
+
+    var overlayBackdropOpacity: Float
+        get() = settingsStore.getString(KEY_OVERLAY_BACKDROP_OPACITY, "0.80")?.toFloatOrNull()?.coerceIn(0.55f, 0.96f) ?: 0.80f
+        set(value) = settingsStore.putString(KEY_OVERLAY_BACKDROP_OPACITY, value.coerceIn(0.55f, 0.96f).toString())
+
+    var overlayAutoPause: Boolean
+        get() = settingsStore.getBoolean(KEY_OVERLAY_AUTO_PAUSE, true)
+        set(value) = settingsStore.putBoolean(KEY_OVERLAY_AUTO_PAUSE, value)
+
+    var overlayTouchPillVisible: Boolean
+        get() = settingsStore.getBoolean(KEY_OVERLAY_TOUCH_PILL, true)
+        set(value) = settingsStore.putBoolean(KEY_OVERLAY_TOUCH_PILL, value)
+
+    /** Active UI & translation language (ES, EN, ZH, JA, DE, FR). */
+    var appLanguage: AppLanguage
+        get() = AppLanguage.fromCode(settingsStore.getString(KEY_APP_LANGUAGE, AppLanguage.ES.code))
+        set(value) = settingsStore.putString(KEY_APP_LANGUAGE, value.code)
+
+    /** Optional user-selected animated GIF / image URI for the game launch loading screen. */
+    var customLoadingGifUri: String?
+        get() = settingsStore.getString(KEY_CUSTOM_LOADING_GIF_URI, null)?.takeIf { it.isNotBlank() }
+        set(value) = settingsStore.putString(KEY_CUSTOM_LOADING_GIF_URI, value?.trim()?.takeIf { it.isNotBlank() })
+
+    /** Overlay collapsed handle mode: DISCREET (default edge tab), HIDDEN (notification/hotkey only), PILL (full badge). */
+    var overlayPillMode: String
+        get() = settingsStore.getString(KEY_OVERLAY_PILL_MODE, "DISCREET").orEmpty().ifBlank { "DISCREET" }
+        set(value) = settingsStore.putString(KEY_OVERLAY_PILL_MODE, value.trim())
+
+    var onboardingCompleted: Boolean
+        get() = settingsStore.getBoolean(KEY_ONBOARDING_COMPLETED, false)
+        set(value) = settingsStore.putBoolean(KEY_ONBOARDING_COMPLETED, value)
+
+    fun cachedLogoUrl(gameId: String): String? =
+        settingsStore.getString(KEY_CACHED_LOGO_URL + gameId, null)?.takeIf { it.isNotBlank() }
+
+    fun setCachedLogoUrl(gameId: String, url: String?) {
+        settingsStore.putString(KEY_CACHED_LOGO_URL + gameId, url?.trim()?.takeIf { it.isNotBlank() })
+    }
+
     var autoLaunchAfterDownload: Boolean
         get() = settingsStore.getBoolean(KEY_AUTO_LAUNCH_AFTER_DOWNLOAD, true)
         set(value) = settingsStore.putBoolean(KEY_AUTO_LAUNCH_AFTER_DOWNLOAD, value)
@@ -653,6 +763,18 @@ class AppPreferences(context: Context) {
         internal const val KEY_RETROARCH_SYSTEM_TREE = "retroarch_system_tree"
         internal const val KEY_RETROARCH_OVERLAY_TREE = "retroarch_overlay_tree"
         internal const val KEY_RETROARCH_AUTO_INSTALL_CORES = "retroarch_auto_install_cores"
+        internal const val KEY_IN_GAME_OVERLAY_ENABLED = "in_game_overlay_enabled"
+        internal const val KEY_OVERLAY_VIDEO_SIGNAL = "overlay_video_signal"
+        internal const val KEY_OVERLAY_SHADER_PRESET = "overlay_shader_preset"
+        internal const val KEY_OVERLAY_ASPECT_RATIO = "overlay_aspect_ratio"
+        internal const val KEY_OVERLAY_BACKDROP_OPACITY = "overlay_backdrop_opacity"
+        internal const val KEY_OVERLAY_AUTO_PAUSE = "overlay_auto_pause"
+        internal const val KEY_OVERLAY_TOUCH_PILL = "overlay_touch_pill"
+        internal const val KEY_OVERLAY_PILL_MODE = "overlay_pill_mode"
+        internal const val KEY_CUSTOM_LOADING_GIF_URI = "custom_loading_gif_uri"
+        internal const val KEY_APP_LANGUAGE = "app_language"
+        internal const val KEY_ONBOARDING_COMPLETED = "oz_onboarding_completed"
+        internal const val KEY_CACHED_LOGO_URL = "cached_logo_url_"
         internal const val KEY_AUTO_LAUNCH_AFTER_DOWNLOAD = "auto_launch_after_download"
         internal const val KEY_FTP_TARGETS_JSON = "ftp_targets_json"
         internal const val KEY_PC_HUB_URL = "pc_hub_url"

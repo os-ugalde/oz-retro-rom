@@ -50,6 +50,7 @@ import cl.gakuto.kizuna.ui.EmulatorSettingsActivity
 import cl.gakuto.kizuna.ui.compose.RetroPreparationPanel
 import cl.gakuto.kizuna.ui.compose.RetroPreparationViewModel
 import cl.gakuto.kizuna.ui.compose.RomgiEditionPicker
+import cl.gakuto.kizuna.ui.compose.overlay.OzInGameOverlayService
 import cl.gakuto.kizuna.ui.compose.theme.OzTheme
 import cl.gakuto.kizuna.util.ArtworkLoader
 import cl.gakuto.kizuna.util.ArtworkResolver
@@ -229,7 +230,8 @@ class SessionActivity : AppCompatActivity() {
                 restoreBackgroundDownloadUi(loaded)
                 return@launch
             }
-            showSimpleStage("Buscando biblioteca local o ROMgi…", "Biblioteca y ROMgi")
+            // Start sleek disc/cartridge launch loader immediately instead of legacy XML "Buscando biblioteca local o ROMgi..."
+            startRetroPreparation()
             val incoming = request.source?.takeIf { candidate ->
                 !candidate.isFilePath || File(Uri.decode(candidate.value).trim('\"', '\'')).canRead()
             }
@@ -329,6 +331,7 @@ class SessionActivity : AppCompatActivity() {
         }
         if (emulatorLaunched && emulatorCoveredActivity && !finishingSession) {
             finishingSession = true
+            OzInGameOverlayService.stop(this)
             lifecycleScope.launch {
                 if (preferences.deleteAfterPlay) withContext(Dispatchers.IO) { store.deleteAll(); publicStore.deleteAll() }
                 finishSessionToOrigin()
@@ -381,9 +384,9 @@ class SessionActivity : AppCompatActivity() {
     private fun showSourceRequired() {
         showSimpleStage("No encontré una fuente automática", "Biblioteca local")
         binding.helperText.text = if (preferences.romgiAutoEnabled) {
-            "ROMgi no ofrece una ruta compatible para este sistema. Puedes usar una ROM propia."
+            "MiNERVA e Internet Archive no encontraron una ruta compatible para este sistema. Puedes usar una ROM propia."
         } else {
-            "La descarga automática ROMgi está desactivada en Configuración."
+            "La descarga automática de MiNERVA está desactivada en Configuración."
         }
         binding.progressBar.isIndeterminate = false
         binding.progressBar.progress = 0
@@ -394,7 +397,7 @@ class SessionActivity : AppCompatActivity() {
     private fun beginRomgi(current: GameEntity) {
         if (job?.isActive == true) return
         retryAction = { beginRomgi(current) }
-        currentSourceLabel = "ROMgi"
+        currentSourceLabel = "MiNERVA"
         resetProgressUi(currentSourceLabel)
         binding.pickRomButton.visibility = View.GONE
         binding.cancelButton.text = "Cancelar"
@@ -402,8 +405,74 @@ class SessionActivity : AppCompatActivity() {
         job = lifecycleScope.launch {
             try {
                 if (preferences.romgiWifiOnly && !isUnmeteredWifi()) {
-                    error("La descarga ROMgi está configurada solo para Wi-Fi. Conéctate a una red Wi-Fi o cambia la opción en Configuración.")
+                    error("La descarga automática está configurada solo para Wi-Fi. Conéctate a una red Wi-Fi o cambia la opción en Configuración.")
                 }
+
+                // 1. Internet Archive direct HTTPS (matches Windows Hub ia_client.py — fast CHD/ISO/PBP/RVZ/NDS/ZIP)
+                showSimpleStage("Buscando en Internet Archive (descarga directa)…", "Internet Archive", current.title)
+                val iaDirect = runCatching {
+                    cl.gakuto.kizuna.catalog.sourceindex.InternetArchiveDirectResolver.resolveBest(
+                        context = this@SessionActivity,
+                        game = current,
+                        preferredRegion = preferences.preferredRegion,
+                    )
+                }.getOrNull()
+                if (iaDirect != null) {
+                    val iaPlan = iaDirect.toSourcePlan(current.id)
+                    diagnostics.info(
+                        "IA_DIRECT_RESOLVED",
+                        "game=${current.id} id=${iaDirect.identifier} file=${iaDirect.fileName} bytes=${iaDirect.size}",
+                    )
+                    showSimpleStage(
+                        "Fuente directa encontrada · iniciando descarga…",
+                        "Internet Archive · ${iaDirect.region}",
+                        iaDirect.title,
+                    )
+                    job = null
+                    begin(
+                        current = current,
+                        source = iaPlan.selectedSource,
+                        resolvedRegion = iaDirect.region,
+                        sourcePlan = iaPlan,
+                    )
+                    return@launch
+                }
+
+                // 2. MiNERVA Expansion offline shard (matches Windows Hub minerva.py — PS1/N64/Arcade FBNeo)
+                if (preferences.romgiTorrentsEnabled &&
+                    cl.gakuto.kizuna.catalog.sourceindex.MinervaExpansionCatalog.supportsSystem(current.systemId)
+                ) {
+                    showSimpleStage("Buscando en catálogo MiNERVA…", "MiNERVA", current.title)
+                    val minervaEntry = runCatching {
+                        cl.gakuto.kizuna.catalog.sourceindex.MinervaExpansionCatalog.resolveBest(
+                            context = this@SessionActivity,
+                            game = current,
+                            preferredRegion = preferences.preferredRegion,
+                        )
+                    }.getOrNull()
+                    if (minervaEntry != null) {
+                        val sourcePlan = minervaEntry.toSourcePlan(current.id)
+                        diagnostics.info(
+                            "MINERVA_EXPANSION_RESOLVED",
+                            "game=${current.id} platform=${minervaEntry.platform} file=${minervaEntry.filename} hash=${minervaEntry.infoHash}",
+                        )
+                        showSimpleStage(
+                            "Fuente MiNERVA encontrada · iniciando descarga…",
+                            "MiNERVA · ${minervaEntry.detectRegion()}",
+                            minervaEntry.title,
+                        )
+                        job = null
+                        begin(
+                            current = current,
+                            source = sourcePlan.selectedSource,
+                            resolvedRegion = minervaEntry.detectRegion(),
+                            sourcePlan = sourcePlan,
+                        )
+                        return@launch
+                    }
+                }
+
+                // 3. Silent secondary fallback catalog if neither Internet Archive nor MiNERVA Expansion had a match
                 val catalog = RomgiCatalog(
                     context = this@SessionActivity,
                     allowTorrents = preferences.romgiTorrentsEnabled,
@@ -411,27 +480,27 @@ class SessionActivity : AppCompatActivity() {
                     internetArchiveAuthenticated = InternetArchiveAuthManager(this@SessionActivity).isLoggedIn(),
                 )
                 diagnostics.info(
-                    "ROMGI_BEGIN",
+                    "CATALOG_FALLBACK_BEGIN",
                     "game_id=${current.id} torrents=${preferences.romgiTorrentsEnabled} region=${preferences.preferredRegion}",
                 )
                 catalog.ensureReady(::updateCatalogProgress)
-                showSimpleStage("Buscando una versión compatible en ROMgi…", "ROMgi", current.title)
-                val resolution = catalog.resolveEditions(GameDescriptor.fromEntity(current))
-                val plan = if (resolution.requiresConfirmation) {
-                    chooseRomgiEdition(resolution) ?: run {
-                        diagnostics.info("ROMGI_SELECTION_CANCELLED", "game_id=${current.id}")
-                        showSimpleStage("Descarga cancelada", "ROMgi", current.title)
+                showSimpleStage("Buscando edición alternativa en el catálogo…", "MiNERVA", current.title)
+                val resolved = catalog.resolveEditions(GameDescriptor.fromEntity(current))
+                val plan = if (resolved.requiresConfirmation) {
+                    chooseRomgiEdition(resolved) ?: run {
+                        diagnostics.info("CATALOG_SELECTION_CANCELLED", "game_id=${current.id}")
+                        showSimpleStage("Descarga cancelada", "MiNERVA", current.title)
                         binding.helperText.text = "No se descargó ninguna versión. Puedes volver a intentarlo o elegir un archivo propio."
                         binding.pickRomButton.visibility = View.VISIBLE
                         job = null
                         return@launch
                     }
                 } else {
-                    resolution.recommended.also { selected ->
+                    resolved.recommended.also { selected ->
                         showSimpleStage(
                             if (selected.isMultiDisc) "Edición completa seleccionada · iniciando ${selected.discCount} discos…"
                             else "Versión compatible seleccionada · iniciando descarga…",
-                            "ROMgi · ${selected.region}",
+                            "MiNERVA · ${selected.region}",
                             selected.editionTitle,
                         )
                     }
@@ -443,12 +512,12 @@ class SessionActivity : AppCompatActivity() {
                         try {
                             dependencies += setName to catalog.resolve(GameDescriptor.bios(setName))
                         } catch (error: Throwable) {
-                            diagnostics.info("ROMGI_BIOS_NOT_RESOLVED", "bios=$setName error=${error.message}")
+                            diagnostics.info("CATALOG_BIOS_NOT_RESOLVED", "bios=$setName error=${error.message}")
                         }
                     }
                 }
                 diagnostics.info(
-                    "ROMGI_SOURCE_RESOLVED",
+                    "CATALOG_SOURCE_RESOLVED",
                     "edition=${plan.editionTitle} region=${plan.region} format=${plan.format} " +
                         "discs=${plan.discCount} files=${plan.discs.joinToString(",") { it.source.fileName }} " +
                         "torrent=${plan.usesTorrent} dependencies=${dependencies.size}",
@@ -461,8 +530,8 @@ class SessionActivity : AppCompatActivity() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
-                diagnostics.error("ROMGI_FAILED", error)
-                showFatal("No pude cargar el juego desde ROMgi", error.message ?: error.javaClass.simpleName)
+                diagnostics.error("MINERVA_CATALOG_FAILED", error)
+                showFatal("No pude descargar el juego", error.message ?: error.javaClass.simpleName)
             } finally {
                 if (job?.isActive != true) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
@@ -570,7 +639,7 @@ class SessionActivity : AppCompatActivity() {
     }
 
     private suspend fun updateCatalogProgress(progress: CatalogProgress) = withContext(Dispatchers.Main) {
-        currentSourceLabel = "ROMgi · Catálogo"
+        currentSourceLabel = "MiNERVA · Catálogo"
         binding.sourceText.text = "Fuente: $currentSourceLabel"
         binding.statusText.text = progress.stage
         binding.helperText.text = "El catálogo se guarda localmente para acelerar las próximas búsquedas."
@@ -584,7 +653,7 @@ class SessionActivity : AppCompatActivity() {
             progress.downloaded > 0L -> formatBytes(progress.downloaded)
             else -> "Tamaño pendiente"
         }
-        binding.fileInfoText.text = "Base local de ROMgi"
+        binding.fileInfoText.text = "Base local de MiNERVA"
         binding.speedText.text = "Preparando índice"
         binding.peersText.text = "No aplica"
         binding.etaText.text = "Calculando…"
@@ -595,8 +664,8 @@ class SessionActivity : AppCompatActivity() {
             isTorrent && preferences.romgiTorrentsEnabled -> magnetUri ?: url.takeIf { it.startsWith("https://", true) }
             url.startsWith("https://", true) -> url
             !magnetUri.isNullOrBlank() && preferences.romgiTorrentsEnabled -> magnetUri
-            url.startsWith("http://", true) -> error("La fuente ROMgi disponible usa HTTP sin cifrar y fue bloqueada por seguridad.")
-            else -> error("La fuente ROMgi seleccionada no ofrece un transporte seguro habilitado.")
+            url.startsWith("http://", true) -> error("La fuente disponible usa HTTP sin cifrar y fue bloqueada por seguridad.")
+            else -> error("La fuente seleccionada no ofrece un transporte seguro habilitado.")
         } ?: error("La fuente torrent no incluye magnet ni descarga HTTPS segura.")
         return AuthorizedSource(
             value = selected,
@@ -604,7 +673,7 @@ class SessionActivity : AppCompatActivity() {
             torrentFileIndex = torrentFileIndex,
             torrentFilePath = torrentFilePath,
             expectedSize = size,
-            sourceLabel = "ROMgi · ${host.ifBlank { sourceId.orEmpty() }}",
+            sourceLabel = "MiNERVA · ${host.ifBlank { sourceId.orEmpty() }}",
             requiresInternetArchiveAuth = requiresAuth,
         )
     }
@@ -690,7 +759,7 @@ class SessionActivity : AppCompatActivity() {
                     romgiBiosSources.forEachIndexed { index, (setName, biosSource) ->
                         showSimpleStage(
                             "Descargando BIOS ${index + 1}/${romgiBiosSources.size} desde ROMgi…",
-                            "ROMgi · BIOS FBNeo",
+                            "MiNERVA · BIOS FBNeo",
                             setName,
                         )
                         val biosGame = current.copy(
@@ -807,9 +876,9 @@ class SessionActivity : AppCompatActivity() {
     }
 
     private fun sourceLabelFor(source: AuthorizedSource): String = source.sourceLabel?.takeIf { it.isNotBlank() } ?: when {
-        source.isMagnet -> "ROMgi · Torrent"
-        source.isHttp -> "ROMgi · HTTPS"
-        source.isFilePath -> "iiSU o biblioteca local"
+        source.isMagnet -> "MiNERVA · Torrent"
+        source.isHttp -> "Internet Archive · HTTPS"
+        source.isFilePath -> "Biblioteca local"
         source.isContent -> "Archivo propio"
         else -> "Fuente autorizada"
     }
@@ -1355,7 +1424,7 @@ class SessionActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cancelar") { _, _ ->
                 pendingPersistentDownload = null
-                showSimpleStage("Descarga cancelada", "ROMgi", current.title)
+                showSimpleStage("Descarga cancelada", "MiNERVA", current.title)
             }
             .show()
     }
@@ -1646,6 +1715,13 @@ class SessionActivity : AppCompatActivity() {
         try {
             emulatorLaunched = true
             startActivity(launch)
+            OzInGameOverlayService.startForSession(
+                context = this,
+                gameId = current.id,
+                gameTitle = CatalogFilters.displayTitle(current.title).ifBlank { current.title },
+                systemId = current.systemId,
+                coreName = coreName,
+            )
             markRetroPreparation("open", true, "RetroArch abierto")
             markPlayed(current.id)
             diagnostics.info(
@@ -1775,8 +1851,16 @@ class SessionActivity : AppCompatActivity() {
     private fun startRetroPreparation() {
         binding.downloadProgressContainer.visibility = View.GONE
         binding.preparationCompose.visibility = View.VISIBLE
-        binding.statusText.text = "Preparando juego"
-        retroPreparationViewModel.begin()
+        binding.statusText.text = "Cargando juego…"
+        val current = game
+        val coverUrl = current?.let {
+            ArtworkResolver.candidates(this, preferences, it).firstOrNull()
+        }
+        retroPreparationViewModel.begin(
+            gameTitle = current?.let { CatalogFilters.displayTitle(it.title) }.orEmpty(),
+            systemId = current?.systemId.orEmpty(),
+            coverUrl = coverUrl,
+        )
     }
 
     private fun markRetroPreparation(id: String, success: Boolean, detail: String) {

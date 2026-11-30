@@ -71,7 +71,7 @@ fun RomgiEditionPicker(
             )
             .padding(horizontal = 20.dp, vertical = 18.dp),
     ) {
-        Text("OZ // ROMGI", style = OzTypography.meta, color = OzColors.Cyan)
+        Text("OZ // MiNERVA", style = OzTypography.meta, color = OzColors.Cyan)
         Text("Elige la edición", style = OzTypography.hero, color = OzColors.WarmIvory)
         Text(
             "Cada opción es un conjunto completo. Región, revisión y formato se conservan como ediciones separadas.",

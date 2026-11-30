@@ -476,7 +476,8 @@ class AuthorizedSourceDownloader internal constructor(
             val settings = buildSettings()
             manager.start(SessionParams(settings))
             manager.applySettings(settings)
-            manager.download(source.value, temporary, torrent_flags_t())
+            val enrichedMagnet = ensureMagnetTrackers(source.value)
+            manager.download(enrichedMagnet, temporary, torrent_flags_t())
             diagnostics.info("TORRENT_STARTED", "infohash=$infohash")
 
             val handle = try {
@@ -485,8 +486,8 @@ class AuthorizedSourceDownloader internal constructor(
                 }
             } catch (_: TimeoutCancellationException) {
                 error(
-                    "El torrent no entregó metadatos en 45 segundos. Oz detuvo la espera para evitar bloqueos de varios minutos; " +
-                        "reintenta o usa una fuente HTTPS/Internet Archive.",
+                    "El torrent no entregó metadatos en ${METADATA_TIMEOUT_MS / 1000L} segundos. " +
+                        "Reintenta o usa una fuente HTTPS/Internet Archive o MiNERVA.",
                 )
             }
             val info = requireNotNull(handle.torrentFile()) { "El torrent no entregó metadatos." }
@@ -751,18 +752,32 @@ class AuthorizedSourceDownloader internal constructor(
 
     private fun parseInfoHash(magnet: String): String = MagnetInfoHashParser.parse(magnet)
 
+    private fun ensureMagnetTrackers(magnet: String): String {
+        val sb = StringBuilder(magnet)
+        FALLBACK_TRACKERS.forEach { tracker ->
+            val encoded = java.net.URLEncoder.encode(tracker, Charsets.UTF_8.name())
+            if (!magnet.contains(tracker, ignoreCase = true) && !magnet.contains(encoded, ignoreCase = true)) {
+                sb.append("&tr=").append(encoded)
+            }
+        }
+        return sb.toString()
+    }
+
     private fun buildSettings(): SettingsPack = SettingsPack()
-        .connectionsLimit(180)
+        .connectionsLimit(200)
         .uploadRateLimit(0)
         .downloadRateLimit(0)
         .apply {
             setBoolean(org.libtorrent4j.swig.settings_pack.bool_types.enable_dht.swigValue(), true)
-            setBoolean(org.libtorrent4j.swig.settings_pack.bool_types.enable_upnp.swigValue(), false)
-            setBoolean(org.libtorrent4j.swig.settings_pack.bool_types.enable_natpmp.swigValue(), false)
-            setBoolean(org.libtorrent4j.swig.settings_pack.bool_types.enable_lsd.swigValue(), false)
+            setBoolean(org.libtorrent4j.swig.settings_pack.bool_types.enable_upnp.swigValue(), true)
+            setBoolean(org.libtorrent4j.swig.settings_pack.bool_types.enable_natpmp.swigValue(), true)
+            setBoolean(org.libtorrent4j.swig.settings_pack.bool_types.enable_lsd.swigValue(), true)
+            // Huge Redump collections (e.g. PS1 11,170 files) have multi-megabyte .torrent metadata;
+            // default 2 MiB causes an infinite discard/redownload loop at ~800 KB/s!
+            setInteger(org.libtorrent4j.swig.settings_pack.int_types.max_metadata_size.swigValue(), 64 * 1024 * 1024)
             setString(
                 org.libtorrent4j.swig.settings_pack.string_types.dht_bootstrap_nodes.swigValue(),
-                "router.bittorrent.com:6881,router.utorrent.com:6881,dht.transmissionbt.com:6881,dht.libtorrent.org:25401",
+                "router.bittorrent.com:6881,router.utorrent.com:6881,dht.transmissionbt.com:6881,dht.libtorrent.org:25401,dht.aelitis.com:6881",
             )
             setString(org.libtorrent4j.swig.settings_pack.string_types.listen_interfaces.swigValue(), "0.0.0.0:0")
         }
@@ -796,11 +811,20 @@ class AuthorizedSourceDownloader internal constructor(
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 OzRetroRom/0.6.0-beta.4"
         private val RETRYABLE_HTTP_STATUS = setOf(408, 425, 429, 500, 502, 503, 504)
         private const val MIN_FILE_SIZE = 4_096L
-        private const val METADATA_TIMEOUT_MS = 45L * 1000L
+        private const val METADATA_TIMEOUT_MS = 90L * 1000L
         private const val DOWNLOAD_TIMEOUT_MS = 6L * 60L * 60L * 1000L
         private const val STALL_WARNING_MS = 60L * 1000L
-        private const val METADATA_WARNING_MS = 12L * 1000L
+        private const val METADATA_WARNING_MS = 18L * 1000L
         private const val STALL_TIMEOUT_MS = 15L * 60L * 1000L
+        private val FALLBACK_TRACKERS = listOf(
+            "udp://tracker.opentrackr.org:1337/announce",
+            "udp://bt1.archive.org:6969/announce",
+            "udp://bt2.archive.org:6969/announce",
+            "udp://open.stealth.si:80/announce",
+            "udp://tracker.torrent.eu.org:451/announce",
+            "udp://exodus.desync.com:6969/announce",
+            "https://tracker.tamersunion.org:443/announce",
+        )
         private val ROM_EXTENSIONS = setOf(
             "zip", "7z", "chd", "iso", "bin", "cue", "sfc", "smc", "nes", "gb", "gbc", "gba",
             "z64", "n64", "v64", "md", "gen", "32x", "gg", "pce", "a26", "a52", "a78", "3ds", "cia",

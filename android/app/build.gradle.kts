@@ -14,8 +14,8 @@ android {
         applicationId = "cl.gakuto.kizuna"
         minSdk = 26
         targetSdk = 36
-        versionCode = 60018
-        versionName = "0.6.0-beta.4"
+        versionCode = 100000
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
 

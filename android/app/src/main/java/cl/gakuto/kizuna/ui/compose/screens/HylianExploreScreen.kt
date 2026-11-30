@@ -43,9 +43,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.gakuto.kizuna.catalog.CatalogSystem
 import cl.gakuto.kizuna.ui.compose.OzViewModel
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import cl.gakuto.kizuna.ui.compose.components.ConsoleBadge
-import cl.gakuto.kizuna.ui.compose.components.OzChamferShape
 import cl.gakuto.kizuna.ui.compose.components.OzHudChip
+import cl.gakuto.kizuna.ui.compose.components.ozHudBorderBrush
 import cl.gakuto.kizuna.ui.compose.theme.ConsolePalette
 import cl.gakuto.kizuna.ui.compose.theme.OzColors
 import cl.gakuto.kizuna.ui.compose.theme.OzTypography
@@ -53,6 +55,7 @@ import cl.gakuto.kizuna.ui.compose.theme.OzTypography
 private enum class ExploreSegment(val label: String) {
     SAGAS("Sagas"),
     CONSOLES("Consolas"),
+    MINERVA("MiNERVA"),
 }
 
 /**
@@ -69,66 +72,17 @@ fun HylianExploreScreen(
     onOpenFullCatalog: () -> Unit,
     onOpenFullLibrary: () -> Unit,
 ) {
-    var segment by remember { mutableStateOf(ExploreSegment.SAGAS) }
-    val summaries by viewModel.collectionSummaries.collectAsStateWithLifecycle()
-
-    Column(
+    // Direct, frameless entry into Sagas (removed redundant Sagas / Consolas / MiNERVA top buttons)
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(OzColors.Bg)
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.key == Key.ButtonL2 || ev.key == Key.ButtonR2)) {
-                    segment = if (segment == ExploreSegment.SAGAS) ExploreSegment.CONSOLES else ExploreSegment.SAGAS
-                    true
-                } else false
-            },
+            .background(OzColors.Bg),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ExploreSegment.entries.forEach { tab ->
-                OzHudChip(
-                    label = tab.label,
-                    selected = segment == tab,
-                    onClick = { segment = tab },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            OzHudChip(
-                label = "MiNERVA",
-                selected = false,
-                accent = OzColors.AccentSecondary,
-                onClick = onOpenFullCatalog,
-            )
-        }
-
-        when (segment) {
-            ExploreSegment.SAGAS -> {
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    SagasGalleryScreen(
-                        viewModel = viewModel,
-                        onSagaClick = onOpenSaga,
-                        onBackToCollections = {},
-                    )
-                }
-            }
-            ExploreSegment.CONSOLES -> {
-                val systemCounts = remember(summaries) {
-                    summaries.associate { it.collection.id to it.localCount }
-                }
-                ConsolesExploreGrid(
-                    systems = viewModel.systems,
-                    systemLocalCounts = systemCounts,
-                    onSystemClick = { sys -> onOpenSystemCollection("system-${sys.id}") },
-                    onOpenFullLibrary = onOpenFullLibrary,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                )
-            }
-        }
+        SagasGalleryScreen(
+            viewModel = viewModel,
+            onSagaClick = onOpenSaga,
+            onBackToCollections = {},
+        )
     }
 }
 
@@ -182,25 +136,27 @@ private fun ConsoleExploreCard(
     onClick: () -> Unit,
 ) {
     var focused by remember(title) { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.05f else 1f, label = "console-tile-focus")
+    val scale by animateFloatAsState(if (focused) 1.04f else 1f, label = "console-tile-focus")
+    val shape = remember { RoundedCornerShape(14.dp) }
 
-    Surface(
-        shape = OzChamferShape(10.dp),
-        color = OzColors.Surface,
-        border = BorderStroke(
-            width = if (focused) 1.5.dp else 1.dp,
-            color = if (focused) OzColors.AccentPrimary else OzColors.Border,
-        ),
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 84.dp)
             .scale(scale)
+            .clip(shape)
+            .background(
+                if (focused) OzColors.SurfaceElevated else OzColors.Surface,
+            )
+            .then(
+                if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), shape) else Modifier,
+            )
             .onFocusChanged { focused = it.isFocused }
             .focusable()
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .padding(14.dp),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             if (systemId != null) {

@@ -1,8 +1,18 @@
 package cl.gakuto.kizuna.ui.compose
 
 import android.app.Application
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import cl.gakuto.kizuna.data.AppPreferences
 import cl.gakuto.kizuna.data.AppThemeMode
@@ -11,13 +21,27 @@ import cl.gakuto.kizuna.data.GameEntity
 import cl.gakuto.kizuna.data.LibraryOrigin
 import cl.gakuto.kizuna.data.OzDatabase
 import cl.gakuto.kizuna.hub.HubSyncRepository
+import cl.gakuto.kizuna.ui.compose.components.OzOnboardingTutorial
+import cl.gakuto.kizuna.ui.compose.overlay.OzAchievementToast
+import cl.gakuto.kizuna.ui.compose.overlay.OzAspectRatioPreset
+import cl.gakuto.kizuna.ui.compose.overlay.OzInGameMenuContent
+import cl.gakuto.kizuna.ui.compose.overlay.OzInGameOverlayState
+import cl.gakuto.kizuna.ui.compose.overlay.OzOverlayTab
+import cl.gakuto.kizuna.ui.compose.overlay.OzShaderPreset
+import cl.gakuto.kizuna.ui.compose.overlay.OzVideoSignalPreset
+import cl.gakuto.kizuna.ui.compose.screens.GameDetailScreen
+import cl.gakuto.kizuna.ui.compose.screens.HylianSettingsScreen
 import cl.gakuto.kizuna.ui.compose.screens.OzHomeScreen
 import cl.gakuto.kizuna.ui.compose.screens.OzLibraryScreen
+import cl.gakuto.kizuna.ui.compose.screens.OzSearchAddScreen
+import cl.gakuto.kizuna.ui.compose.screens.SagaDetailScreen
 import cl.gakuto.kizuna.ui.compose.theme.LocalOzShellLayout
 import cl.gakuto.kizuna.ui.compose.theme.OzShellLayout
 import cl.gakuto.kizuna.ui.compose.theme.OzTheme
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -249,6 +273,78 @@ class OzUiCaptureTest {
                 }
             }
         }
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("CHRONO TRIGGER", substring = true, ignoreCase = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile(captureName))
+    }
+
+    private fun renderGameDetail(shellLayout: OzShellLayout, captureName: String) {
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
+                CompositionLocalProvider(LocalOzShellLayout provides shellLayout) {
+                    GameDetailScreen(
+                        viewModel = viewModel,
+                        gameId = "snes-chrono-trigger",
+                        onBack = {},
+                        onOpenSaga = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("CHRONO TRIGGER", substring = true, ignoreCase = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile(captureName))
+    }
+
+    private fun renderInGameOverlay(shellLayout: OzShellLayout, captureName: String) {
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
+                CompositionLocalProvider(LocalOzShellLayout provides shellLayout) {
+                    // Simulated active RetroArch gameplay viewport behind the floating Oz HUD
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color(0xFF1A3A5F),
+                                        Color(0xFF2D1B4E),
+                                        Color(0xFF0E2A38),
+                                    ),
+                                ),
+                            ),
+                    ) {
+                        OzInGameMenuContent(
+                            state = OzInGameOverlayState(
+                                gameId = "snes-chrono-trigger",
+                                gameTitle = "Chrono Trigger",
+                                systemId = "snes",
+                                coreName = "snes9x",
+                                activeSlot = 2,
+                                statusBanner = "Quick Resume sincronizado · Slot 2",
+                            ),
+                            onResume = {},
+                            onSelectSlot = {},
+                            onQuickSave = {},
+                            onQuickLoad = {},
+                            onScreenshot = {},
+                            onSelectTab = {},
+                            onExitToOz = {},
+                        )
+                    }
+                }
+            }
+        }
         composeRule.waitForIdle()
         composeRule.mainClock.advanceTimeBy(400)
         composeRule.waitForIdle()
@@ -277,5 +373,479 @@ class OzUiCaptureTest {
     @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
     fun capture_library_landscape() {
         renderLibrary(OzShellLayout.LANDSCAPE_HANDHELD, "library_landscape")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+    fun capture_game_detail_portrait() {
+        renderGameDetail(OzShellLayout.PORTRAIT_PHONE, "game_detail_portrait")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
+    fun capture_game_detail_landscape() {
+        renderGameDetail(OzShellLayout.LANDSCAPE_HANDHELD, "game_detail_landscape")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+    fun capture_ingame_overlay_portrait() {
+        renderInGameOverlay(OzShellLayout.PORTRAIT_PHONE, "ingame_overlay_portrait")
+    }
+
+    private fun renderSettings(shellLayout: OzShellLayout, captureName: String, themeMode: AppThemeMode = AppThemeMode.DARK) {
+        composeRule.setContent {
+            OzTheme(themeMode = themeMode, themePreset = AppThemePreset.CYBER_VAULT) {
+                CompositionLocalProvider(LocalOzShellLayout provides shellLayout) {
+                    HylianSettingsScreen(
+                        viewModel = viewModel,
+                        onOpenFtpConfig = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile(captureName))
+    }
+
+    private fun renderSearch(shellLayout: OzShellLayout, captureName: String) {
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
+                CompositionLocalProvider(LocalOzShellLayout provides shellLayout) {
+                    OzSearchAddScreen(
+                        viewModel = viewModel,
+                        focusCommand = 0,
+                        onOpenGame = {},
+                        onStartGameMenu = {},
+                        onOpenFullCatalog = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile(captureName))
+    }
+
+    private fun renderSagaDetail(shellLayout: OzShellLayout, captureName: String) {
+        val firstSagaId = runBlocking {
+            withTimeoutOrNull(5_000L) {
+                viewModel.sagas.first { it.isNotEmpty() }.first().id
+            }
+        } ?: "legend-of-zelda"
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
+                CompositionLocalProvider(LocalOzShellLayout provides shellLayout) {
+                    SagaDetailScreen(
+                        viewModel = viewModel,
+                        sagaId = firstSagaId,
+                        onBack = {},
+                        onOpenGame = {},
+                        onPlayGame = {},
+                        onOpenCatalogSearch = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("SAGAS", substring = true, ignoreCase = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile(captureName))
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+    fun capture_home_light_portrait() {
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.LIGHT, themePreset = AppThemePreset.CYBER_VAULT) {
+                CompositionLocalProvider(LocalOzShellLayout provides OzShellLayout.PORTRAIT_PHONE) {
+                    OzHomeScreen(
+                        viewModel = viewModel,
+                        onLaunchGame = {},
+                        onOpenGame = {},
+                        onStartGameMenu = {},
+                        onOpenLibraryPlatform = {},
+                        onOpenExplore = {},
+                        onOpenSearch = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile("home_light_portrait"))
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+    fun capture_game_detail_light_portrait() {
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.LIGHT, themePreset = AppThemePreset.CYBER_VAULT) {
+                CompositionLocalProvider(LocalOzShellLayout provides OzShellLayout.PORTRAIT_PHONE) {
+                    GameDetailScreen(
+                        viewModel = viewModel,
+                        gameId = "snes-chrono-trigger",
+                        onBack = {},
+                        onOpenSaga = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("CHRONO TRIGGER", substring = true, ignoreCase = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile("game_detail_light_portrait"))
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+    fun capture_settings_portrait() {
+        renderSettings(OzShellLayout.PORTRAIT_PHONE, "settings_portrait")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+    fun capture_settings_light_portrait() {
+        renderSettings(OzShellLayout.PORTRAIT_PHONE, "settings_light_portrait", themeMode = AppThemeMode.LIGHT)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
+    fun capture_settings_landscape() {
+        renderSettings(OzShellLayout.LANDSCAPE_HANDHELD, "settings_landscape")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+    fun capture_search_portrait() {
+        renderSearch(OzShellLayout.PORTRAIT_PHONE, "search_portrait")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
+    fun capture_search_landscape() {
+        renderSearch(OzShellLayout.LANDSCAPE_HANDHELD, "search_landscape")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+    fun capture_saga_detail_portrait() {
+        renderSagaDetail(OzShellLayout.PORTRAIT_PHONE, "saga_detail_portrait")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
+    fun capture_saga_detail_landscape() {
+        renderSagaDetail(OzShellLayout.LANDSCAPE_HANDHELD, "saga_detail_landscape")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
+    fun capture_home_light_landscape() {
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.LIGHT, themePreset = AppThemePreset.CYBER_VAULT) {
+                CompositionLocalProvider(LocalOzShellLayout provides OzShellLayout.LANDSCAPE_HANDHELD) {
+                    OzHomeScreen(
+                        viewModel = viewModel,
+                        onLaunchGame = {},
+                        onOpenGame = {},
+                        onStartGameMenu = {},
+                        onOpenLibraryPlatform = {},
+                        onOpenExplore = {},
+                        onOpenSearch = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile("home_light_landscape"))
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
+    fun capture_ingame_overlay_tuning_landscape() {
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
+                CompositionLocalProvider(LocalOzShellLayout provides OzShellLayout.LANDSCAPE_HANDHELD) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color(0xFF1A3A5F),
+                                        Color(0xFF2D1B4E),
+                                        Color(0xFF0E2A38),
+                                    ),
+                                ),
+                            ),
+                    ) {
+                        OzInGameMenuContent(
+                            state = OzInGameOverlayState(
+                                gameId = "snes-chrono-trigger",
+                                gameTitle = "Chrono Trigger",
+                                systemId = "snes",
+                                coreName = "snes9x",
+                                activeSlot = 2,
+                                activeTab = OzOverlayTab.SESSION_TUNING,
+                                backdropOpacity = 0.80f,
+                                autoPauseOnMenu = true,
+                                fastForwardEnabled = false,
+                                audioMuted = false,
+                                touchPillVisible = true,
+                                statusBanner = "Opacidad HUD: 80% · Sesión activa",
+                            ),
+                            onResume = {},
+                            onSelectSlot = {},
+                            onQuickSave = {},
+                            onQuickLoad = {},
+                            onScreenshot = {},
+                            onSelectTab = {},
+                            onExitToOz = {},
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile("ingame_overlay_tuning_landscape"))
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
+    fun capture_ingame_overlay_video_landscape() {
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
+                CompositionLocalProvider(LocalOzShellLayout provides OzShellLayout.LANDSCAPE_HANDHELD) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color(0xFF1A3A5F),
+                                        Color(0xFF2D1B4E),
+                                        Color(0xFF0E2A38),
+                                    ),
+                                ),
+                            ),
+                    ) {
+                        OzInGameMenuContent(
+                            state = OzInGameOverlayState(
+                                gameId = "snes-chrono-trigger",
+                                gameTitle = "Chrono Trigger",
+                                systemId = "snes",
+                                coreName = "snes9x",
+                                activeSlot = 2,
+                                activeTab = OzOverlayTab.VIDEO_DISPLAY,
+                                videoSignalPreset = OzVideoSignalPreset.S_VIDEO,
+                                shaderPreset = OzShaderPreset.CRT_GEOM,
+                                aspectRatioPreset = OzAspectRatioPreset.RATIO_4_3,
+                                statusBanner = "Señal: S-Video · Shader: CRT-Geom · 4:3",
+                            ),
+                            onResume = {},
+                            onSelectSlot = {},
+                            onQuickSave = {},
+                            onQuickLoad = {},
+                            onScreenshot = {},
+                            onSelectTab = {},
+                            onExitToOz = {},
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile("ingame_overlay_video_landscape"))
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+    fun capture_onboarding_dark_portrait() {
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
+                OzOnboardingTutorial(onFinish = {}, initialStep = 0)
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(300)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile("onboarding_dark_portrait"))
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+    fun capture_onboarding_light_portrait() {
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.LIGHT, themePreset = AppThemePreset.CYBER_VAULT) {
+                OzOnboardingTutorial(onFinish = {}, initialStep = 1)
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(300)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile("onboarding_light_portrait"))
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
+    fun capture_onboarding_landscape() {
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
+                OzOnboardingTutorial(onFinish = {}, initialStep = 2)
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(300)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile("onboarding_landscape"))
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+    fun capture_loading_screen_portrait() {
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF070B14)),
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    RetroPreparationPanel(
+                        state = RetroPreparationUiState(
+                            visible = true,
+                            steps = listOf(
+                                RetroPreparationStep("file", "Archivo", RetroStepStatus.COMPLETE, "Chrono Trigger (USA).sfc"),
+                                RetroPreparationStep("core", "Motor", RetroStepStatus.COMPLETE, "snes9x listo"),
+                                RetroPreparationStep("compatibility", "Sistema", RetroStepStatus.PROCESSING, "Sincronizando juego, motor y controles…"),
+                                RetroPreparationStep("bios", "BIOS", RetroStepStatus.WAITING),
+                                RetroPreparationStep("open", "RetroArch", RetroStepStatus.WAITING),
+                            ),
+                        ),
+                        modifier = Modifier.padding(20.dp),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile("loading_screen_portrait"))
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
+    fun capture_achievement_toast_landscape() {
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF1A3A5F), Color(0xFF0E2A38), Color(0xFF09131C)),
+                            ),
+                        ),
+                ) {
+                    OzAchievementToast(
+                        title = "Maestro sin daño",
+                        points = 25,
+                        gameTitle = "Chrono Trigger · SNES",
+                        badgeUrl = "https://thumbnails.libretro.com/Nintendo_-_Super_Nintendo_Entertainment_System/Named_Snaps/Chrono%20Trigger%20(USA).png",
+                        modifier = Modifier
+                            .align(androidx.compose.ui.Alignment.TopEnd)
+                            .padding(20.dp)
+                            .fillMaxWidth(0.46f),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile("achievement_toast_landscape"))
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
+    fun capture_ingame_overlay_landscape() {
+        renderInGameOverlay(OzShellLayout.LANDSCAPE_HANDHELD, "ingame_overlay_landscape")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+    fun capture_loader_disc_ps1() {
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.LIGHT, themePreset = AppThemePreset.CYBER_VAULT) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(cl.gakuto.kizuna.ui.compose.theme.OzColors.Bg)
+                        .padding(20.dp),
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    RetroPreparationPanel(
+                        state = RetroPreparationUiState(
+                            visible = true,
+                            gameTitle = "Dragon Ball Z - Ultimate Battle 22",
+                            systemId = "ps1",
+                            coverUrl = null,
+                        ),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(450)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile("loader_disc_ps1"))
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+    fun capture_loader_cartridge_snes() {
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(cl.gakuto.kizuna.ui.compose.theme.OzColors.Bg)
+                        .padding(20.dp),
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    RetroPreparationPanel(
+                        state = RetroPreparationUiState(
+                            visible = true,
+                            gameTitle = "Chrono Trigger",
+                            systemId = "snes",
+                            coverUrl = null,
+                        ),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(450)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile("loader_cartridge_snes"))
     }
 }

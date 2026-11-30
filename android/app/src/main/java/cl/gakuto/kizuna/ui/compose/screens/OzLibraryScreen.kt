@@ -24,9 +24,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.LocalLibrary
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -87,7 +89,7 @@ private val LIBRARY_SECTIONS = listOf(
 )
 
 private val LIBRARY_SECTION_SHORT_LABELS = listOf("TODOS", "FAV", "RECIENTES", "LOCAL", "CONSOLAS")
-private val LIBRARY_SECTION_PORTRAIT_LABELS = listOf("TODOS", "FAVORITOS", "RECIENTES", "DESCARGADOS", "CONSOLAS")
+private val LIBRARY_SECTION_PORTRAIT_LABELS = listOf("TODOS", "FAV", "RECIENTES", "LOCAL", "CONSOLAS")
 
 private val LIBRARY_SORT_OPTIONS = listOf(
     CatalogSort.NAME_ASC,
@@ -182,7 +184,8 @@ fun OzLibraryScreen(
                     selectedIndex = selectedSectionIndex,
                     onSelect = { idx -> viewModel.setLibrarySection(LIBRARY_SECTIONS[idx]) },
                     scrollable = true,
-                    modifier = Modifier.weight(1.15f),
+                    compact = true,
+                    modifier = Modifier.weight(1.45f),
                 )
                 OzHudSearchField(
                     value = query,
@@ -191,8 +194,8 @@ fun OzLibraryScreen(
                     height = 34.dp,
                     onClear = { viewModel.setLibraryQuery("") },
                     modifier = Modifier
-                        .weight(1f)
-                        .widthIn(min = 160.dp),
+                        .weight(0.85f)
+                        .widthIn(min = 120.dp),
                 )
                 OzSortIconButton(
                     expanded = showSortMenu,
@@ -280,7 +283,18 @@ fun OzLibraryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OzHudSectionHeader(title = "OZ LIBRARY")
+                    Icon(
+                        imageVector = Icons.Rounded.LocalLibrary,
+                        contentDescription = "Bóveda",
+                        tint = OzColors.AccentPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = "BÓVEDA",
+                        style = OzTypography.section,
+                        color = OzColors.TextPrimary,
+                        maxLines = 1,
+                    )
                 }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -311,6 +325,7 @@ fun OzLibraryScreen(
                 selectedIndex = selectedSectionIndex,
                 onSelect = { idx -> viewModel.setLibrarySection(LIBRARY_SECTIONS[idx]) },
                 scrollable = true,
+                compact = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = hPad),
@@ -357,13 +372,15 @@ fun OzLibraryScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box {
-                    val sortShape = remember { OzChamferShape(6.dp) }
+                    val sortShape = remember { RoundedCornerShape(10.dp) }
                     Row(
                         modifier = Modifier
                             .height(38.dp)
                             .clip(sortShape)
-                            .background(OzColors.Surface)
-                            .border(1.dp, ozHudBorderBrush(if (showSortMenu) 0.95f else 0.32f), sortShape)
+                            .background(if (showSortMenu) OzColors.SurfaceElevated else OzColors.Surface)
+                            .then(
+                                if (showSortMenu) Modifier.border(1.2.dp, ozHudBorderBrush(0.95f), sortShape) else Modifier,
+                            )
                             .clickable { showSortMenu = true }
                             .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -516,14 +533,16 @@ private fun OzSortIconButton(
     onSelectSort: (CatalogSort) -> Unit,
     size: Dp,
 ) {
-    val shape = remember { OzChamferShape(6.dp) }
+    val shape = remember { RoundedCornerShape(8.dp) }
     Box {
         Box(
             modifier = Modifier
                 .size(size)
                 .clip(shape)
                 .background(if (expanded) OzColors.AccentPrimary.copy(alpha = 0.2f) else OzColors.Surface)
-                .border(1.dp, ozHudBorderBrush(if (expanded) 0.95f else 0.32f), shape)
+                .then(
+                    if (expanded) Modifier.border(1.2.dp, ozHudBorderBrush(0.95f), shape) else Modifier,
+                )
                 .clickable { onExpandedChange(true) },
             contentAlignment = Alignment.Center,
         ) {
@@ -572,14 +591,16 @@ private fun OzLibraryOverflowButton(
     onOpenSettings: () -> Unit,
     size: Dp,
 ) {
-    val btnShape = remember { OzChamferShape(6.dp) }
+    val btnShape = remember { RoundedCornerShape(8.dp) }
     Box {
         Box(
             modifier = Modifier
                 .size(size)
                 .clip(btnShape)
                 .background(if (expanded) OzColors.AccentPrimary.copy(alpha = 0.2f) else OzColors.Surface)
-                .border(1.dp, ozHudBorderBrush(if (expanded) 0.95f else 0.32f), btnShape)
+                .then(
+                    if (expanded) Modifier.border(1.2.dp, ozHudBorderBrush(0.95f), btnShape) else Modifier,
+                )
                 .clickable { onExpandedChange(true) },
             contentAlignment = Alignment.Center,
         ) {
@@ -626,10 +647,10 @@ private fun OzGridListToggle(
     onToggle: (Boolean) -> Unit,
     height: Dp,
 ) {
-    val segShape = remember { OzChamferShape(4.dp) }
+    val segShape = remember { RoundedCornerShape(6.dp) }
     val innerHeight = height - 4.dp
     OzHudSurfaceBox(
-        cut = 6.dp,
+        cut = 8.dp,
         modifier = Modifier.height(height),
     ) {
         Row(
@@ -754,7 +775,7 @@ private fun OzLibraryListRow(
                 showTitleOnFallback = false,
                 modifier = Modifier
                     .size(44.dp, 56.dp)
-                    .clip(OzChamferShape(6.dp)),
+                    .clip(RoundedCornerShape(10.dp)),
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(

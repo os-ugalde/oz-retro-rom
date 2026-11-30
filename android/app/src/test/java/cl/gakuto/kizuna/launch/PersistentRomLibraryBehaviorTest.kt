@@ -41,7 +41,7 @@ import java.util.Collections
 import java.util.concurrent.Executor
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [25])
+@Config(application = Application::class, sdk = [34])
 class PersistentRomLibraryBehaviorTest {
     private lateinit var context: Application
     private lateinit var database: OzDatabase

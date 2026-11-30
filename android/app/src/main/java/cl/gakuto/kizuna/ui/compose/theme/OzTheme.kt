@@ -64,18 +64,18 @@ private val CyberVaultDarkPalette = OzPalette(
 )
 
 private val CyberVaultLightPalette = OzPalette(
-    bg = Color(0xFFF3F6FC),
+    bg = Color(0xFFFAF8FC),
     surface = Color(0xFFFFFFFF),
-    surfaceElevated = Color(0xFFE8EEF9),
-    border = Color(0xFFD6DDF0),
-    accentPrimary = Color(0xFF2563EB),
-    accentSecondary = Color(0xFF7C3AED),
-    textPrimary = Color(0xFF0F172A),
-    textSecondary = Color(0xFF475569),
-    positive = Color(0xFF0891B2),
-    warning = Color(0xFFD97706),
-    error = Color(0xFFDC2626),
-    scrim = Color(0x990F172A),
+    surfaceElevated = Color(0xFFF2EEF8),
+    border = Color(0xFFDDD6FE),
+    accentPrimary = Color(0xFF5B3DF5),
+    accentSecondary = Color(0xFF3B1F6E),
+    textPrimary = Color(0xFF3B1F6E),
+    textSecondary = Color(0xFF5B4A78),
+    positive = Color(0xFF0E8A6E),
+    warning = Color(0xFFB45309),
+    error = Color(0xFFBE123C),
+    scrim = Color(0xD9FAF8FC),
 )
 
 private val HylianDarkPalette = OzPalette(
@@ -129,6 +129,9 @@ object OzColors {
     val CyberBorderDark: Color = Color(0xFF252A4A)
     val CyberCyan: Color = Color(0xFF22D3EE)
     val CyberViolet: Color = Color(0xFF7C3AED)
+    val LightOrchid: Color = Color(0xFF8B5CF6)
+    val LightLilacSoft: Color = Color(0xFFA88BFA)
+    val LightLilacWash: Color = Color(0xFFDDD6FE)
 
     internal fun use(mode: AppThemeMode, preset: AppThemePreset = AppThemePreset.CYBER_VAULT) {
         activeIsLight = mode == AppThemeMode.LIGHT

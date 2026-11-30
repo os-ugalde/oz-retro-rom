@@ -104,6 +104,18 @@ object SagasRepository {
     fun norm(value: String): String =
         nonAlnum.replace(value.lowercase(Locale.ROOT), " ").trim()
 
+    internal fun normalizeConsoleKey(systemId: String): String = when (systemId.trim().lowercase(Locale.ROOT)) {
+        "psx", "ps1", "playstation" -> "ps1"
+        "arcade-fbneo", "fbneo", "mame", "arcade" -> "arcade"
+        "dreamcast", "dc" -> "dc"
+        "sega-cd", "mega-cd", "segacd", "scd" -> "segacd"
+        "sega-32x", "32x", "sega32x" -> "sega32x"
+        "pc-engine", "pc-engine-cd", "tg16", "pce" -> "pce"
+        "smd", "megadrive", "mega-drive", "genesis" -> "genesis"
+        "gamecube", "gc" -> "gc"
+        else -> systemId.trim().lowercase(Locale.ROOT)
+    }
+
     fun cleanTitle(value: String): String {
         val noTags = parenTrailer.replace(value, " ").replace(Regex("""\s*#.*$"""), "")
         return noTags.replace(Regex("""\s+"""), " ").trim()
@@ -226,7 +238,7 @@ object SagasRepository {
                     }
                 }
                 .thenByDescending {
-                    val idx = preferConsoles.indexOf(it.systemId.lowercase(Locale.ROOT))
+                    val idx = preferConsoles.indexOf(normalizeConsoleKey(it.systemId))
                     if (idx >= 0) preferConsoles.size - idx else 0
                 }
                 .thenByDescending { "usa" in it.region.lowercase(Locale.ROOT) }
@@ -265,7 +277,7 @@ object SagasRepository {
             for (ms in sortedTimeline) {
                 val hits = pool.filter { game ->
                     if (game.id in usedIds) return@filter false
-                    val sys = game.systemId.lowercase(Locale.ROOT)
+                    val sys = normalizeConsoleKey(game.systemId)
                     if (sys in ms.excludeConsoles) return@filter false
                     val (nc, nr) = cleanMatchPair(game)
                     if (matchesAny(ms.excludeMatchPatterns, nc, nr)) return@filter false
@@ -300,7 +312,7 @@ object SagasRepository {
                     }.distinct()
                     val cover = coverCands.firstOrNull()
 
-                    val resolvedConsole = best.systemId.lowercase(Locale.ROOT)
+                    val resolvedConsole = normalizeConsoleKey(best.systemId)
                     entries += SagaEntryItem(
                         order = order,
                         title = ms.title,
@@ -384,7 +396,7 @@ object SagasRepository {
                     matchedTitle = "",
                     year = best.year,
                     era = "Extras y Spin-offs",
-                    consoleKey = best.systemId.lowercase(Locale.ROOT),
+                    consoleKey = normalizeConsoleKey(best.systemId),
                     isExtra = true,
                     variantCount = group.size,
                     localOwned = !best.contentUri.isNullOrBlank(),
