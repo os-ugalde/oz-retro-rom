@@ -84,6 +84,8 @@ data class HubSyncPushResult(
     val applied: Int,
     val latestRevision: Long,
     val serverTime: String,
+    /** Entity ids the Hub actually applied; null when talking to an older Hub. */
+    val appliedIds: Set<String>? = null,
 )
 
 /**
@@ -465,6 +467,9 @@ object GameVaultHubClient {
             applied = obj.optInt("applied", 0),
             latestRevision = obj.optLong("latestRevision", 0L),
             serverTime = obj.optString("serverTime", ""),
+            appliedIds = obj.optJSONArray("appliedIds")?.let { ids ->
+                (0 until ids.length()).map(ids::optString).filter(String::isNotBlank).toSet()
+            },
         )
     }
 

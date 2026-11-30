@@ -1,10 +1,13 @@
 package cl.gakuto.kizuna.launch
 
 import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.content.pm.ProviderInfo
 import android.net.Uri
+import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
@@ -48,6 +51,7 @@ class PersistentRomLibraryBehaviorTest {
     private lateinit var preferences: AppPreferences
     private lateinit var records: android.content.SharedPreferences
     private lateinit var documents: SyntheticDocumentsProvider
+    private lateinit var registeredDocuments: SafCompatDocumentsProvider
     private val roomQueries = Collections.synchronizedList(mutableListOf<RoomQuery>())
 
     @Before
@@ -68,18 +72,20 @@ class PersistentRomLibraryBehaviorTest {
             )
             .build()
         shadowOf(context).grantPermissions(android.Manifest.permission.MANAGE_DOCUMENTS)
+        val providerInfo = ProviderInfo().apply {
+            authority = SyntheticDocumentsProvider.AUTHORITY
+            readPermission = android.Manifest.permission.MANAGE_DOCUMENTS
+            writePermission = android.Manifest.permission.MANAGE_DOCUMENTS
+            exported = true
+            grantUriPermissions = true
+        }
         documents = Robolectric.buildContentProvider(SyntheticDocumentsProvider::class.java)
-            .create(
-                ProviderInfo().apply {
-                    authority = SyntheticDocumentsProvider.AUTHORITY
-                    readPermission = android.Manifest.permission.MANAGE_DOCUMENTS
-                    writePermission = android.Manifest.permission.MANAGE_DOCUMENTS
-                    exported = true
-                    grantUriPermissions = true
-                },
-            )
+            .create(providerInfo)
             .get()
-        ShadowContentResolver.registerProviderInternal(SyntheticDocumentsProvider.AUTHORITY, documents)
+        registeredDocuments = SafCompatDocumentsProvider(documents).apply {
+            attachInfo(context, providerInfo)
+        }
+        ShadowContentResolver.registerProviderInternal(SyntheticDocumentsProvider.AUTHORITY, registeredDocuments)
     }
 
     @After
@@ -382,6 +388,77 @@ class PersistentRomLibraryBehaviorTest {
         assertNull(database.gameDao().byId(game.id)?.contentUri)
     }
 
+    @Test
+    fun case11_persistSetUsesPendingMarkersAndCleansPreviousOrphans() = runBlocking {
+        val game = game()
+        database.gameDao().insertAll(listOf(game))
+        preferences.setSystemRomTreeUri(game.systemId, documents.treeUri())
+
+        // Seed an orphan pending marker from a previous interrupted multi-disc attempt.
+        val orphanMarker = ".oz-pending-multidisc-orphan-d1.part"
+        val orphanUri = documents.createFile(orphanMarker, "half-disc")
+        records.edit().putString(
+            "pending.multidisc.orphan",
+            JSONObject()
+                .put("gameId", game.id)
+                .put("markerName", orphanMarker)
+                .put("markerNames", org.json.JSONArray(listOf(orphanMarker)))
+                .toString(),
+        ).commit()
+
+        val disc1File = preparedFile("disc-1-bytes", "Chrono (Disc 1).chd")
+        val disc2File = preparedFile("disc-2-bytes", "Chrono (Disc 2).chd")
+        val item1 = RomDownloadSetItem(
+            discIndex = 1,
+            discLabel = "Disco 1",
+            source = cl.gakuto.kizuna.data.AuthorizedSource("https://example.test/d1.chd", "Chrono (Disc 1).chd", expectedSize = disc1File.length()),
+        )
+        val item2 = RomDownloadSetItem(
+            discIndex = 2,
+            discLabel = "Disco 2",
+            source = cl.gakuto.kizuna.data.AuthorizedSource("https://example.test/d2.chd", "Chrono (Disc 2).chd", expectedSize = disc2File.length()),
+        )
+        val set = RomDownloadSet(
+            parentTitle = "Chrono",
+            editionTitle = "Chrono (USA)",
+            region = "USA",
+            format = "CHD",
+            artworkUrl = null,
+            items = listOf(item1, item2),
+        )
+
+        val createdDisplayNames = mutableListOf<String>()
+        documents.beforeCreate = { req -> createdDisplayNames += req.displayName }
+
+        val stored = library().persistSet(game, set, listOf(item1 to disc1File, item2 to disc2File))
+
+        assertFalse("orphan marker should be cleaned before persistSet", documents.exists(orphanUri))
+        assertFalse(records.contains("pending.multidisc.orphan"))
+        assertTrue(createdDisplayNames.all { it.startsWith(".oz-pending-") })
+        assertEquals(2, stored.members.size)
+        assertTrue(documents.exists(stored.uri))
+        assertTrue(stored.members.all { documents.exists(it.uri) })
+    }
+
+    @Test
+    fun case12_zeroByteAfterRenameIsRejected() = runBlocking {
+        val game = game()
+        database.gameDao().insertAll(listOf(game))
+        preferences.setSystemRomTreeUri(game.systemId, documents.treeUri())
+        documents.truncateAfterRename = true
+
+        val failure = runCatching {
+            library().persist(
+                game,
+                preparedFile("real-rom-content", "Truncated.gba"),
+                sourceIndexProvenance = provenance(game.id, "original", "candidate-trunc"),
+            )
+        }.exceptionOrNull()
+
+        assertNotNull("0-byte file after rename must be rejected", failure)
+        assertNull(database.gameDao().byId(game.id)?.contentUri)
+    }
+
     private fun assertSyntheticSafContract() {
         val root = requireNotNull(DocumentFile.fromTreeUri(context, documents.treeUri()))
         val registeredProvider = ShadowContentResolver.getProvider(root.uri)
@@ -394,7 +471,7 @@ class PersistentRomLibraryBehaviorTest {
                 null,
             )?.use(Cursor::getCount)
         }
-        assertTrue(registeredProvider === documents)
+        assertTrue(registeredProvider === registeredDocuments)
         assertEquals(1, directCount.getOrThrow())
         assertTrue(
             "root=${root.uri}, permission=${context.checkCallingOrSelfUriPermission(root.uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)}, operations=${documents.operations()}",
@@ -534,6 +611,7 @@ class SyntheticDocumentsProvider : DocumentsProvider() {
     private val operationLog = Collections.synchronizedList(mutableListOf<String>())
     private var nextId = 1
     var failReadsAfterRename: Boolean = false
+    var truncateAfterRename: Boolean = false
     var renameChangesDocumentId: Boolean = false
     var beforeCreate: ((CreateRequest) -> Unit)? = null
 
@@ -648,6 +726,7 @@ class SyntheticDocumentsProvider : DocumentsProvider() {
         val node = nodes[documentId] ?: throw FileNotFoundException(documentId)
         val renamed = File(requireNotNull(node.file.parentFile), displayName)
         check(node.file.renameTo(renamed)) { "Could not rename synthetic document" }
+        if (truncateAfterRename) renamed.writeBytes(ByteArray(0))
         node.file = renamed
         renamedIds += documentId
         if (!renameChangesDocumentId) return documentId
@@ -733,4 +812,60 @@ class SyntheticDocumentsProvider : DocumentsProvider() {
             DocumentsContract.Document.COLUMN_FLAGS,
         )
     }
+}
+
+/**
+ * Bridges Robolectric's ShadowContentResolver 5-arg query() call to DocumentsProvider's Android O+
+ * query(Uri, String[], Bundle, CancellationSignal) so SyntheticDocumentsProvider runs on SDK 34+.
+ */
+private class SafCompatDocumentsProvider(
+    private val delegate: SyntheticDocumentsProvider,
+) : ContentProvider() {
+    override fun onCreate(): Boolean = true
+
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?,
+    ): Cursor? = delegate.query(uri, projection, Bundle.EMPTY, null)
+
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        queryArgs: Bundle?,
+        cancellationSignal: CancellationSignal?,
+    ): Cursor? = delegate.query(uri, projection, queryArgs ?: Bundle.EMPTY, cancellationSignal)
+
+    override fun getType(uri: Uri): String? = delegate.getType(uri)
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? =
+        delegate.call(method, arg, extras)
+
+    override fun call(authority: String, method: String, arg: String?, extras: Bundle?): Bundle? =
+        delegate.call(authority, method, arg, extras)
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? =
+        delegate.openFile(uri, mode)
+
+    override fun openFile(uri: Uri, mode: String, signal: CancellationSignal?): ParcelFileDescriptor? =
+        delegate.openFile(uri, mode, signal)
+
+    override fun openAssetFile(uri: Uri, mode: String): android.content.res.AssetFileDescriptor? =
+        delegate.openAssetFile(uri, mode)
+
+    override fun openAssetFile(
+        uri: Uri,
+        mode: String,
+        signal: CancellationSignal?,
+    ): android.content.res.AssetFileDescriptor? = delegate.openAssetFile(uri, mode, signal)
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = delegate.insert(uri, values)
+
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int =
+        delegate.delete(uri, selection, selectionArgs)
+
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int =
+        delegate.update(uri, values, selection, selectionArgs)
 }

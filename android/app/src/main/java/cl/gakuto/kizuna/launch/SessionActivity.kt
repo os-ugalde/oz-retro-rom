@@ -102,6 +102,7 @@ class SessionActivity : AppCompatActivity() {
     private var activityVisible = false
     private var lastBackgroundTaskHandled: String? = null
     private var returnToExternalLauncher = false
+    private lateinit var sessionId: String
 
     private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val pending = pendingBackgroundSchedule
@@ -156,7 +157,8 @@ class SessionActivity : AppCompatActivity() {
         retroArchManager = RetroArchManager(this)
         externalEmulatorManager = ExternalEmulatorManager(this)
         persistentLibrary = PersistentRomLibrary(this, preferences, (application as OzApplication).database)
-        val sessionId = UUID.randomUUID().toString()
+        // Reuse the session id after process death so cleanup targets the files this session created.
+        sessionId = state?.getString(STATE_SESSION_ID) ?: UUID.randomUUID().toString()
         diagnostics = DiagnosticLogger.startSession(this, sessionId)
         store = SessionFileStore(this, sessionId)
         publicStore = PublicSessionStore(this, sessionId)
@@ -178,6 +180,16 @@ class SessionActivity : AppCompatActivity() {
         binding.pickRomButton.setOnClickListener { sourcePicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
         binding.deletePartialButton.setOnClickListener { deleteCurrentPartialDownload() }
         resetProgressUi("Preparando")
+
+        if (state?.getBoolean(STATE_EMULATOR_LAUNCHED, false) == true) {
+            // Android killed Oz while the game was running in the emulator. Never relaunch the game
+            // automatically on return; let onResume() close this session cleanly back to Oz.
+            diagnostics.info("SESSION_RESTORED_AFTER_EMULATOR", "relaunch skipped")
+            returnToExternalLauncher = state.getBoolean(STATE_RETURN_TO_EXTERNAL, returnToExternalLauncher)
+            emulatorLaunched = true
+            emulatorCoveredActivity = true
+            return
+        }
 
         lifecycleScope.launch {
             val request = runCatching { resolveLaunchRequest() }
@@ -291,6 +303,13 @@ class SessionActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_SESSION_ID, sessionId)
+        outState.putBoolean(STATE_EMULATOR_LAUNCHED, emulatorLaunched)
+        outState.putBoolean(STATE_RETURN_TO_EXTERNAL, returnToExternalLauncher)
     }
 
     override fun onStart() {
@@ -2275,8 +2294,13 @@ class SessionActivity : AppCompatActivity() {
 
     private fun markPlayed(gameId: String) {
         lifecycleScope.launch(Dispatchers.IO) {
-            runCatching { (application as OzApplication).database.gameDao().markPlayed(gameId, System.currentTimeMillis()) }
+            val playedAt = System.currentTimeMillis()
+            runCatching { (application as OzApplication).database.gameDao().markPlayed(gameId, playedAt) }
                 .onFailure { diagnostics.error("PLAY_HISTORY_WRITE_FAILED", it) }
+            runCatching {
+                cl.gakuto.kizuna.hub.HubSyncRepository((application as OzApplication).database, preferences)
+                    .recordLocalPlayed(gameId, playedAt)
+            }.onFailure { diagnostics.error("PLAY_SYNC_RECORD_FAILED", it) }
         }
     }
 
@@ -2312,6 +2336,9 @@ class SessionActivity : AppCompatActivity() {
     )
 
     companion object {
+        internal const val STATE_SESSION_ID = "oz.session.id"
+        internal const val STATE_EMULATOR_LAUNCHED = "oz.session.emulator_launched"
+        internal const val STATE_RETURN_TO_EXTERNAL = "oz.session.return_to_external"
         private const val PS1_FRESH_PATH_MAX_PROBES = 12
         private const val PS1_FRESH_PATH_STABLE_SAMPLES = 3
         private const val PS1_FRESH_PATH_POLL_MS = 250L

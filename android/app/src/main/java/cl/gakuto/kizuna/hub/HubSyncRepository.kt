@@ -153,7 +153,14 @@ class HubSyncRepository(
             val pushRes = GameVaultHubClient.pushSyncDelta(baseUrl, state.deviceId, outbound)
             pushedCount = pushRes.applied
             if (pushRes.latestRevision > latestRevision) latestRevision = pushRes.latestRevision
-            syncDao.markSynced(dirtyRows.map { it.gameId }, latestRevision)
+            // Clear dirty only for rows the Hub actually applied and only if they were not edited in flight.
+            val acceptedIds = pushRes.appliedIds
+                ?: if (pushRes.applied == outbound.size) outbound.map { it.entityId }.toSet() else emptySet()
+            dirtyRows.forEach { row ->
+                if ((row.hubEntryId ?: row.gameId) in acceptedIds) {
+                    syncDao.markSyncedIfUnchanged(row.gameId, row.localUpdatedAt, latestRevision)
+                }
+            }
         }
 
         val delta = GameVaultHubClient.fetchSyncDelta(baseUrl, state.lastRevision)
@@ -165,6 +172,11 @@ class HubSyncRepository(
             if (entryId.isBlank()) continue
 
             val existing = syncDao.byHubEntryId(entryId) ?: syncDao.byGameId(entryId)
+            val remoteUpdatedMs = parseIsoMillis(payload.optString("updatedAt")) ?: parseIsoMillis(ch.updatedAt) ?: 0L
+            if (existing != null && existing.dirty && existing.localUpdatedAt > remoteUpdatedMs) {
+                // Keep newer unsynced local changes instead of overwriting them on pull.
+                continue
+            }
             val remoteLastPlayedMs = parseIsoMillis(payload.optString("lastPlayedAt"))
             val remoteFav = if (payload.has("favorite")) payload.optBoolean("favorite", false) else existing?.favorite ?: false
             val remoteCount = maxOf(existing?.playCount ?: 0, payload.optInt("playCount", 0))
@@ -180,7 +192,7 @@ class HubSyncRepository(
                     lastPlayedAt = mergedLastPlayed,
                     quickResumeJson = qrJson,
                     hubRevision = ch.revision,
-                    localUpdatedAt = maxOf(existing?.localUpdatedAt ?: 0L, parseIsoMillis(ch.updatedAt) ?: 0L),
+                    localUpdatedAt = maxOf(existing?.localUpdatedAt ?: 0L, remoteUpdatedMs),
                     dirty = false,
                 )
             )
@@ -192,6 +204,9 @@ class HubSyncRepository(
                 }
                 if (remoteFav) {
                     collectionDao.addMembership(CollectionMembershipEntity("favorites", targetGameId))
+                } else if (payload.has("favorite")) {
+                    // Propagate unfavorite from another device.
+                    collectionDao.removeMembership("favorites", targetGameId)
                 }
             }
             pulledCount++

@@ -181,6 +181,34 @@ class AppPreferences(context: Context) {
     internal val settingsStore = OzSettingsDataStore.get(context)
     private val gameStore = GameMetadataStore.get(context)
 
+    /** Reads a Keystore-encrypted secret; legacy plain-text values are migrated encrypted on first read. */
+    private fun getSecret(key: String): String {
+        val stored = settingsStore.getString(key, "").orEmpty()
+        if (stored.isEmpty()) return ""
+        secretCache[stored]?.let { return it }
+        val plain = cl.gakuto.kizuna.security.LocalSecretCipher.decryptOrNull(stored) ?: return ""
+        if (!cl.gakuto.kizuna.security.LocalSecretCipher.isEncrypted(stored)) {
+            cl.gakuto.kizuna.security.LocalSecretCipher.encryptOrNull(plain)?.let { encrypted ->
+                settingsStore.putString(key, encrypted)
+                secretCache[encrypted] = plain
+            }
+        } else {
+            secretCache[stored] = plain
+        }
+        return plain
+    }
+
+    /** Stores a secret encrypted with AndroidKeyStore AES-GCM; falls back to plain text only if unavailable (JVM tests). */
+    private fun putSecret(key: String, value: String) {
+        if (value.isEmpty()) {
+            settingsStore.putString(key, "")
+            return
+        }
+        val encrypted = cl.gakuto.kizuna.security.LocalSecretCipher.encryptOrNull(value)
+        settingsStore.putString(key, encrypted ?: value)
+        if (encrypted != null) secretCache[encrypted] = value
+    }
+
     init {
         migrateLegacyKizunaIfNeeded(context)
         migrateDefaultThemeToCyberVaultIfNeeded()
@@ -360,8 +388,8 @@ class AppPreferences(context: Context) {
         settingsStore.putString("$KEY_SURFACE_PLACEMENT$gameId", null)
 
     var steamGridDbApiKey: String
-        get() = settingsStore.getString(KEY_STEAMGRIDDB_API_KEY, "").orEmpty()
-        set(value) = settingsStore.putString(KEY_STEAMGRIDDB_API_KEY, value.trim())
+        get() = getSecret(KEY_STEAMGRIDDB_API_KEY)
+        set(value) = putSecret(KEY_STEAMGRIDDB_API_KEY, value.trim())
 
     fun gameArtworkMode(gameId: String): ArtworkMode? =
         settingsStore.getString("$KEY_GAME_ARTWORK_MODE$gameId", null)?.let(ArtworkMode::fromKey)
@@ -550,8 +578,8 @@ class AppPreferences(context: Context) {
         set(value) = settingsStore.putBoolean(KEY_AUTO_LAUNCH_AFTER_DOWNLOAD, value)
 
     var ftpTargetsJson: String
-        get() = settingsStore.getString(KEY_FTP_TARGETS_JSON, "").orEmpty()
-        set(value) = settingsStore.putString(KEY_FTP_TARGETS_JSON, value)
+        get() = getSecret(KEY_FTP_TARGETS_JSON)
+        set(value) = putSecret(KEY_FTP_TARGETS_JSON, value)
 
     var pcHubUrl: String
         get() = settingsStore.getString(KEY_PC_HUB_URL, "").orEmpty()
@@ -559,12 +587,12 @@ class AppPreferences(context: Context) {
 
     /** Pairing code shown by the PC Hub (Ajustes › Red LAN); sent as X-Oz-Token. */
     var pcHubPairingToken: String
-        get() = settingsStore.getString(KEY_PC_HUB_TOKEN, "").orEmpty()
-        set(value) = settingsStore.putString(KEY_PC_HUB_TOKEN, value.trim())
+        get() = getSecret(KEY_PC_HUB_TOKEN)
+        set(value) = putSecret(KEY_PC_HUB_TOKEN, value.trim())
 
     var geminiApiKey: String
-        get() = settingsStore.getString(KEY_GEMINI_API_KEY, "").orEmpty()
-        set(value) = settingsStore.putString(KEY_GEMINI_API_KEY, value.trim())
+        get() = getSecret(KEY_GEMINI_API_KEY)
+        set(value) = putSecret(KEY_GEMINI_API_KEY, value.trim())
 
     var geminiModel: String
         get() = settingsStore.getString(KEY_GEMINI_MODEL, "gemini-2.5-flash").orEmpty().ifBlank { "gemini-2.5-flash" }
@@ -705,6 +733,7 @@ class AppPreferences(context: Context) {
     }
 
     companion object {
+        private val secretCache = java.util.concurrent.ConcurrentHashMap<String, String>()
         internal val SURFACE_SIZES = setOf("1x1", "2x1", "2x2")
 
         internal fun resizedSurfacePlacement(
