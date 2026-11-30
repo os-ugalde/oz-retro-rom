@@ -59,6 +59,17 @@ class BackgroundRomDownloadEngine(
                 return@withContext Result(current, alreadyPersisted)
             }
 
+            val expectedBytes = task.downloadSet?.totalSize?.takeIf { it > 0L }
+                ?: task.sourcePlan.selectedSource.expectedSize
+            RomPayloadPolicy.requireSpace(
+                store.directory,
+                RomPayloadPolicy.requiredStagingBytes(
+                    expectedBytes = expectedBytes,
+                    alreadyDownloaded = taskStore.partialBytes(task),
+                    fileName = task.sourcePlan.selectedSource.expectedFileName,
+                ),
+            )
+
             try {
                 task.downloadSet?.let { downloadSet ->
                     val expectedTotal = downloadSet.totalSize.takeIf { it > 0L } ?: -1L
@@ -314,15 +325,21 @@ class BackgroundRomDownloadEngine(
             } catch (error: Throwable) {
                 last = error
 
-                val retryable = error is IOException ||
-                    error.cause is IOException ||
-                    error.message?.contains("connection", ignoreCase = true) == true ||
-                    error.message?.contains("timed out", ignoreCase = true) == true ||
-                    error.message?.contains("reset", ignoreCase = true) == true ||
-                    error.message?.contains("abort", ignoreCase = true) == true ||
-                    error.message?.contains("socket closed", ignoreCase = true) == true
+                val transferFailure = (error as? TransferFailureException)?.failure
+                    ?: (error.cause as? TransferFailureException)?.failure
+                val retryable = when {
+                    transferFailure != null -> transferFailure.retryDisposition == RetryDisposition.SAME_SOURCE
+                    error is IOException || error.cause is IOException -> true
+                    else -> false
+                }
 
-                if (!retryable) throw error
+                if (!retryable) {
+                    diagnostics.info(
+                        "BACKGROUND_DOWNLOAD_NOT_RETRIED",
+                        "game_id=${game.id} failure=${transferFailure?.javaClass?.simpleName ?: error.javaClass.simpleName}",
+                    )
+                    throw error
+                }
 
                 val afterBytes =
                     taskStore.get(recoveryScope.durableTaskGameId)?.let(taskStore::partialBytes) ?: beforeBytes

@@ -32,6 +32,8 @@ internal object InternetArchiveDirectResolver {
         val size: Long,
         val region: String,
         val requiresAuth: Boolean,
+        val sha1: String? = null,
+        val crc32: String? = null,
     ) {
         fun toSourcePlan(gameId: String): DownloadSourcePlan {
             val source = AuthorizedSource(
@@ -40,6 +42,8 @@ internal object InternetArchiveDirectResolver {
                 expectedSize = size,
                 requiresInternetArchiveAuth = requiresAuth,
                 sourceLabel = "Internet Archive",
+                expectedSha1 = sha1,
+                expectedCrc32 = crc32,
             )
             return DownloadSourcePlan(
                 logicalIdentity = LogicalDownloadIdentity.forTask(gameId, region, fileName, size),
@@ -49,14 +53,17 @@ internal object InternetArchiveDirectResolver {
         }
     }
 
-    private val PLATFORM_TERMS = mapOf(
+    internal val PLATFORM_TERMS = mapOf(
         "ps1" to "(\"PlayStation\" OR PS1 OR PSX OR \"Sony - PlayStation\")",
         "psx" to "(\"PlayStation\" OR PS1 OR PSX OR \"Sony - PlayStation\")",
         "ps2" to "(\"PlayStation 2\" OR PS2)",
         "psp" to "(PSP OR \"PlayStation Portable\")",
         "nds" to "(\"Nintendo DS\" OR NDS)",
+        "dsi" to "(\"Nintendo DSi\" OR DSiWare)",
         "3ds" to "(\"Nintendo 3DS\" OR 3DS)",
         "n64" to "(\"Nintendo 64\" OR N64)",
+        "n64dd" to "(\"Nintendo 64DD\" OR 64DD)",
+        "gamecube" to "(GameCube OR \"Nintendo GameCube\")",
         "gc" to "(GameCube OR \"Nintendo GameCube\")",
         "wii" to "(Wii OR \"Nintendo Wii\")",
         "dreamcast" to "(Dreamcast)",
@@ -64,15 +71,39 @@ internal object InternetArchiveDirectResolver {
         "saturn" to "(Saturn)",
         "sega-cd" to "(\"Sega CD\" OR \"Mega-CD\")",
         "segacd" to "(\"Sega CD\" OR \"Mega-CD\")",
-        "sega-32x" to "(\"32X\")",
+        "sega-32x" to "(\"Sega 32X\" OR \"32X\")",
+        "32x" to "(\"Sega 32X\" OR \"32X\")",
         "gb" to "(\"Game Boy\" AND NOT Advance AND NOT Color)",
         "gbc" to "(\"Game Boy Color\")",
         "gba" to "(\"Game Boy Advance\" OR GBA)",
         "snes" to "(\"Super Nintendo\" OR SNES)",
         "nes" to "(\"Nintendo Entertainment System\" OR NES)",
+        "fds" to "(\"Famicom Disk System\" OR \"Family Computer Disk System\")",
         "genesis" to "(\"Genesis\" OR \"Mega Drive\")",
+        "master-system" to "(\"Master System\")",
         "sms" to "(\"Master System\")",
+        "game-gear" to "(\"Game Gear\")",
         "gg" to "(\"Game Gear\")",
+        "pc-engine" to "(\"PC Engine\" OR TurboGrafx)",
+        "pc-engine-cd" to "(\"PC Engine CD\" OR \"TurboGrafx-CD\")",
+        "pc-fx" to "(\"PC-FX\")",
+        "atari-2600" to "(\"Atari 2600\")",
+        "atari-5200" to "(\"Atari 5200\")",
+        "atari-7800" to "(\"Atari 7800\")",
+        "atari-lynx" to "(\"Atari Lynx\" OR Lynx)",
+        "atari-jaguar" to "(\"Atari Jaguar\")",
+        "wonderswan" to "(WonderSwan)",
+        "wonderswan-color" to "(\"WonderSwan Color\")",
+        "ngp" to "(\"Neo Geo Pocket\")",
+        "ngpc" to "(\"Neo Geo Pocket Color\")",
+        "colecovision" to "(ColecoVision)",
+        "commodore-64" to "(\"Commodore 64\" OR C64)",
+        "amiga" to "(Amiga)",
+        "msx" to "(MSX)",
+        "msx2" to "(MSX2)",
+        "pokemon-mini" to "(\"Pokemon Mini\" OR \"Pokémon Mini\")",
+        "virtual-boy" to "(\"Virtual Boy\")",
+        "scummvm" to "(ScummVM)",
         "arcade-fbneo" to "(MAME OR collection:internetarcade OR FBNeo OR Arcade)",
         "arcade" to "(MAME OR collection:internetarcade OR FBNeo OR Arcade)",
     )
@@ -88,24 +119,8 @@ internal object InternetArchiveDirectResolver {
         "txt", "log", "json", "md5", "sha1", "sha256", "sfv", "nfo", "pdf", "mp3", "mp4",
     )
 
-    private fun preferredExtensionsFor(systemId: String): List<String> = when (systemId.lowercase(Locale.ROOT)) {
-        "ps1", "psx" -> listOf("chd", "pbp", "iso")
-        "ps2" -> listOf("chd", "iso")
-        "psp" -> listOf("chd", "cso", "iso")
-        "gc", "wii" -> listOf("rvz", "iso", "wbfs", "gcm")
-        "dreamcast", "dc", "saturn", "sega-cd", "segacd" -> listOf("chd", "cdi", "iso")
-        "nds" -> listOf("nds", "zip")
-        "3ds", "n3ds" -> listOf("3ds", "cci", "cia", "zip")
-        "n64" -> listOf("z64", "n64", "v64", "zip")
-        "snes" -> listOf("sfc", "smc", "zip")
-        "nes" -> listOf("nes", "zip")
-        "genesis" -> listOf("md", "bin", "gen", "zip")
-        "gba" -> listOf("gba", "zip")
-        "gbc" -> listOf("gbc", "zip")
-        "gb" -> listOf("gb", "zip")
-        "arcade-fbneo", "arcade" -> listOf("zip")
-        else -> listOf("chd", "iso", "zip")
-    }
+    private fun preferredExtensionsFor(systemId: String): List<String> =
+        cl.gakuto.kizuna.launch.RomPayloadPolicy.preferredExtensions(systemId)
 
     suspend fun resolveBest(
         context: Context,
@@ -181,6 +196,8 @@ internal object InternetArchiveDirectResolver {
                 val regionRank: Int,
                 val requiresAuth: Boolean,
                 val region: String,
+                val sha1: String?,
+                val crc32: String?,
             )
 
             val fileMatches = buildList {
@@ -192,7 +209,7 @@ internal object InternetArchiveDirectResolver {
                     val ext = base.substringAfterLast('.', "").lowercase(Locale.ROOT)
                     if (ext in IGNORED_EXTS || ext !in allowedExts) continue
                     val size = f.optString("size").toLongOrNull() ?: f.optLong("size", 0L)
-                    if (size < 4_096L) continue
+                    if (!cl.gakuto.kizuna.launch.RomPayloadPolicy.isPlausibleCatalogSize(sys, size)) continue
                     val lower = base.lowercase(Locale.ROOT)
                     if (listOf("(demo", "(beta", "(proto", "(sample").any { it in lower }) continue
                     val normBase = TextNormalizer.normalize(base.substringBeforeLast('.'))
@@ -216,6 +233,8 @@ internal object InternetArchiveDirectResolver {
                         else -> 5
                     }
                     val isPrivate = f.optString("private").equals("true", ignoreCase = true)
+                    val sha1 = f.optString("sha1").trim().takeIf { it.length == 40 }
+                    val crc32 = f.optString("crc32").trim().takeIf { it.length == 8 }
                     add(
                         FileCand(
                             name = name,
@@ -225,6 +244,8 @@ internal object InternetArchiveDirectResolver {
                             regionRank = regRank,
                             requiresAuth = isPrivate,
                             region = reg,
+                            sha1 = sha1,
+                            crc32 = crc32,
                         ),
                     )
                 }
@@ -249,6 +270,8 @@ internal object InternetArchiveDirectResolver {
                     size = best.size,
                     region = best.region,
                     requiresAuth = best.requiresAuth,
+                    sha1 = best.sha1,
+                    crc32 = best.crc32,
                 )
             }
         }

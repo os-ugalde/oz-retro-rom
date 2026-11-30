@@ -251,6 +251,19 @@ sealed interface TransferFailure {
     data object UnsafeRangeNotSatisfiable : TransferFailure {
         override val retryDisposition = RetryDisposition.SAME_SOURCE
     }
+    data object NoSpace : TransferFailure {
+        override val retryDisposition = RetryDisposition.USER_ACTION
+    }
+    data class UnexpectedHtml(val host: String) : TransferFailure {
+        override val retryDisposition = RetryDisposition.NEXT_CANDIDATE
+    }
+    data class HashMismatch(
+        val algorithm: String,
+        val expected: String,
+        val actual: String,
+    ) : TransferFailure {
+        override val retryDisposition = RetryDisposition.NEXT_CANDIDATE
+    }
 }
 
 enum class RetryDisposition { SAME_SOURCE, NEXT_CANDIDATE, USER_ACTION, PERMANENT }

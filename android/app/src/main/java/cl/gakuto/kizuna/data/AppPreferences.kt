@@ -165,6 +165,8 @@ data class AuthorizedSource(
     val expectedSize: Long = -1L,
     val sourceLabel: String? = null,
     val requiresInternetArchiveAuth: Boolean = false,
+    val expectedSha1: String? = null,
+    val expectedCrc32: String? = null,
 ) {
     val isMagnet: Boolean get() = value.startsWith("magnet:", ignoreCase = true)
     val isHttp: Boolean get() = value.startsWith("http://", true) || value.startsWith("https://", true)

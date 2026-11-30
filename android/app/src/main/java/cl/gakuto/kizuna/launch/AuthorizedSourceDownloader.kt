@@ -122,7 +122,9 @@ class AuthorizedSourceDownloader internal constructor(
                     copyWithProgress(input, output, selected.length(), target.name, "Copiando ROM compartida con iiSU…", onProgress)
                 }
             }
-            require(target.length() > MIN_FILE_SIZE) { "La ROM entregada por iiSU está vacía o incompleta." }
+            require(RomPayloadPolicy.isPlausibleSize(game.systemId, target.length(), target.extension)) {
+                "La ROM entregada por iiSU está vacía o incompleta."
+            }
             diagnostics.info("IISU_FILE_SOURCE_READY", "file=${target.name} bytes=${target.length()}")
             target
         }
@@ -146,7 +148,9 @@ class AuthorizedSourceDownloader internal constructor(
                     }
                 }
             } ?: error("Android no pudo abrir el archivo seleccionado.")
-            require(target.length() > MIN_FILE_SIZE) { "El archivo seleccionado está vacío o incompleto." }
+            require(RomPayloadPolicy.isPlausibleSize(game.systemId, target.length(), target.extension)) {
+                "El archivo seleccionado está vacío o incompleto."
+            }
             diagnostics.info("LOCAL_SOURCE_READY", "file=${target.name} bytes=${target.length()}")
             target
         }
@@ -385,6 +389,14 @@ class AuthorizedSourceDownloader internal constructor(
                 } else if (canAppend) {
                     diagnostics.info("HTTP_RESUME_ACCEPTED", "host=${currentUrl.host} file=$displayName offset=$resumeOffset total=$total")
                 }
+                if (RomPayloadPolicy.isHtmlContentType(active.contentType)) {
+                    diagnostics.info("HTTP_SOURCE_HTML_REJECTED", "host=${currentUrl.host} status=$responseCode type=${active.contentType}")
+                    throw TransferFailureException(
+                        failure = TransferFailure.UnexpectedHtml(currentUrl.host),
+                        message = "${currentUrl.host} respondió con una página web en vez del juego. No se guardó nada; " +
+                            "prueba otra fuente o revisa tu sesión.",
+                    )
+                }
                 diagnostics.info("HTTP_SOURCE_BEGIN", "host=${currentUrl.host} file=$displayName expected=$total redirects=$redirects resume=$resumeOffset")
                 BufferedInputStream(active.inputStream, BUFFER_SIZE).use { input ->
                     BufferedOutputStream(java.io.FileOutputStream(target, canAppend), BUFFER_SIZE).use { output ->
@@ -400,11 +412,32 @@ class AuthorizedSourceDownloader internal constructor(
                         )
                     }
                 }
-                require(target.length() > MIN_FILE_SIZE) { "La descarga está vacía o incompleta." }
+                if (RomPayloadPolicy.looksLikeHtml(target)) {
+                    // Never keep a saved web page as a resumable partial.
+                    runCatching { target.delete() }
+                    throw TransferFailureException(
+                        failure = TransferFailure.UnexpectedHtml(currentUrl.host),
+                        message = "${currentUrl.host} entregó una página web en vez del juego (login, error o aviso). " +
+                            "No se guardó nada; prueba otra fuente o revisa tu sesión.",
+                    )
+                }
+                require(RomPayloadPolicy.isPlausibleSize(game.systemId, target.length(), target.extension)) {
+                    "La descarga está vacía o incompleta."
+                }
                 if (total > 0L) {
                     require(target.length() >= total) {
                         "La conexión terminó antes de completar la ROM (${target.length()} de $total bytes)."
                     }
+                }
+                try {
+                    RomPayloadPolicy.verifyExpectedHash(
+                        file = target,
+                        expectedSha1 = source.expectedSha1,
+                        expectedCrc32 = source.expectedCrc32,
+                    )
+                } catch (mismatch: TransferFailureException) {
+                    runCatching { target.delete() }
+                    throw mismatch
                 }
                 diagnostics.info("HTTP_SOURCE_READY", "host=${currentUrl.host} file=${target.name} bytes=${target.length()}")
                 target
@@ -567,7 +600,9 @@ class AuthorizedSourceDownloader internal constructor(
             sourceFile.inputStream().buffered(BUFFER_SIZE).use { input ->
                 target.outputStream().buffered(BUFFER_SIZE).use { output -> input.copyTo(output, BUFFER_SIZE) }
             }
-            require(target.length() > MIN_FILE_SIZE) { "El archivo torrent copiado está incompleto." }
+            require(RomPayloadPolicy.isPlausibleSize(game.systemId, target.length(), target.extension)) {
+                "El archivo torrent copiado está incompleto."
+            }
             scheduleCleanup(manager, temporary)
             cleanupScheduled = true
             target
@@ -726,7 +761,7 @@ class AuthorizedSourceDownloader internal constructor(
             else if (stem.contains(wanted) || wanted.contains(stem)) score += 100
             if (base.contains("readme", true) || base.contains("manual", true) || base.contains("bios", true)) score -= 150
             Triple(index, score, info.files().fileSize(index))
-        }.filter { it.third > MIN_FILE_SIZE }
+        }.filter { RomPayloadPolicy.isPlausibleSize(game.systemId, it.third) }
         val winner = candidates.maxWithOrNull(compareBy<Triple<Int, Int, Long>> { it.second }.thenBy { it.third })
             ?: error("No se encontró un archivo jugable dentro del torrent.")
         require(winner.second >= 30) {
@@ -810,7 +845,6 @@ class AuthorizedSourceDownloader internal constructor(
         private const val HTTP_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 OzRetroRom/0.6.0-beta.4"
         private val RETRYABLE_HTTP_STATUS = setOf(408, 425, 429, 500, 502, 503, 504)
-        private const val MIN_FILE_SIZE = 4_096L
         private const val METADATA_TIMEOUT_MS = 90L * 1000L
         private const val DOWNLOAD_TIMEOUT_MS = 6L * 60L * 60L * 1000L
         private const val STALL_WARNING_MS = 60L * 1000L

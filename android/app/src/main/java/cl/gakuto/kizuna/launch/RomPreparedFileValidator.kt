@@ -13,7 +13,8 @@ object RomPreparedFileValidator {
         require(!isOzVirtualDescriptor(file)) {
             "iiSU entregó un descriptor virtual de Oz en vez de la ROM real. Oz detuvo el lanzamiento antes de entrar al core para evitar un cierre nativo. Vuelve a publicar la plataforma/colección en iiSU y reintenta."
         }
-        RomPreparedPayloadValidator.validate(file)
+        RomPayloadPolicy.requireNotHtml(file, "El archivo preparado")
+        RomPreparedPayloadValidator.validate(file, game.systemId)
         if (RomArchivePreparer.needsNativeExtraction(game.systemId, file.extension)) {
             require(!file.extension.equals("zip", true)) {
                 "El ZIP no pudo convertirse a la ROM nativa requerida por ${game.platform}. Oz detuvo el lanzamiento para proteger el core."

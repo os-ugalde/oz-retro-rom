@@ -72,11 +72,20 @@ object RomDownloadScheduler {
         val appContext = context.applicationContext
         val store = RomDownloadTaskStore(appContext)
         val snapshot = store.get(gameId) ?: return
+        // Mark cancelled first so stopping workers never leave the task as RUNNING.
+        store.markCancelled(gameId)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             appContext.getSystemService(JobScheduler::class.java)?.cancel(jobId(snapshot))
+        } else {
+            // Cancel only this game's download on pre-14; other queued downloads keep going.
+            runCatching {
+                appContext.startService(
+                    Intent(appContext, RomDownloadForegroundService::class.java)
+                        .setAction(RomDownloadForegroundService.ACTION_CANCEL)
+                        .putExtra(RomDownloadForegroundService.EXTRA_GAME_ID, gameId),
+                )
+            }
         }
-        appContext.stopService(Intent(appContext, RomDownloadForegroundService::class.java))
-        store.markCancelled(gameId)
         if (!keepPartial) store.deletePartial(gameId)
     }
 
