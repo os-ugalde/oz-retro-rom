@@ -6,6 +6,14 @@ Aplicación Android en **Kotlin + Jetpack Compose** acompañada de un **Python H
 
 *Android app in **Kotlin + Jetpack Compose** paired with a **LAN Python Hub** and a shared catalog to organize, download, verify, and preserve retro collections (including multi-disc titles).*
 
+## Screenshots / Capturas
+
+| Tema Oscuro (*Cyber Vault*) / Dark Theme | Tema Claro Morado / Light Purple Theme |
+| :---: | :---: |
+| ![Home Cyber Vault](docs/ui-captures/home_landscape.png) | ![Home Light Purple](docs/ui-captures/home_light_landscape.png) |
+| **Detalle de Juego / Game Detail** | **Overlay HUD en Partida / In-Game HUD** |
+| ![Game Detail](docs/ui-captures/game_detail_landscape.png) | ![In-Game Overlay](docs/ui-captures/ingame_overlay_landscape.png) |
+
 ---
 
 ## Arquitectura del Monorepo / Monorepo Architecture
