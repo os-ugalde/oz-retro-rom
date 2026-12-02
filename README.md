@@ -8,11 +8,19 @@ Aplicación Android en **Kotlin + Jetpack Compose** acompañada de un **Python H
 
 ## Screenshots / Capturas
 
+### Horizontal / Landscape
+
 | Tema Oscuro (*Cyber Vault*) / Dark Theme | Tema Claro Morado / Light Purple Theme |
 | :---: | :---: |
 | ![Home Cyber Vault](docs/ui-captures/home_landscape.png) | ![Home Light Purple](docs/ui-captures/home_light_landscape.png) |
 | **Detalle de Juego / Game Detail** | **Overlay HUD en Partida / In-Game HUD** |
 | ![Game Detail](docs/ui-captures/game_detail_landscape.png) | ![In-Game Overlay](docs/ui-captures/ingame_overlay_landscape.png) |
+
+### Vertical / Portrait
+
+| *Cyber Vault* (Oscuro / Dark) | Claro Morado / Light Purple | Detalle / Game Detail | Overlay HUD |
+| :---: | :---: | :---: | :---: |
+| ![Home Portrait Dark](docs/ui-captures/home_portrait.png) | ![Home Portrait Light](docs/ui-captures/home_light_portrait.png) | ![Game Detail Portrait](docs/ui-captures/game_detail_portrait.png) | ![In-Game Overlay Portrait](docs/ui-captures/ingame_overlay_portrait.png) |
 
 ---
 
