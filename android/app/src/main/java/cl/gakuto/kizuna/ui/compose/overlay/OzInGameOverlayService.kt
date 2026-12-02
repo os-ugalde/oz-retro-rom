@@ -9,10 +9,13 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ComposeView
@@ -43,9 +46,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -69,7 +69,8 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
     private var composeView: ComposeView? = null
     private var expanded = MutableStateFlow(false)
     private val uiState = MutableStateFlow(OzInGameOverlayState())
-    private var pausedByOverlay = false
+    private val udpClient = DefaultRetroArchUdpClient()
+    private val coordinator = OverlayCommandCoordinator(udpClient)
     private val prefs: AppPreferences by lazy { AppPreferences(applicationContext) }
 
     override fun onCreate() {
@@ -210,7 +211,6 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
                             onResume = { setExpanded(false) },
                             onSelectSlot = { slot ->
                                 uiState.update { it.copy(activeSlot = slot, statusBanner = "Slot $slot seleccionado") }
-                                sendRetroArchCommand("STATE_SLOT $slot")
                             },
                             onQuickSave = { slot -> handleQuickSave(slot) },
                             onQuickLoad = { slot -> handleQuickLoad(slot) },
@@ -226,12 +226,22 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
                                 uiState.update { it.copy(autoPauseOnMenu = enabled) }
                             },
                             onToggleFastForward = { enabled ->
-                                uiState.update { it.copy(fastForwardEnabled = enabled, statusBanner = if (enabled) "Fast-Forward activado" else "Velocidad normal") }
-                                sendRetroArchCommand("FAST_FORWARD")
+                                dispatchActionWithFeedback(
+                                    command = RetroArchNetworkCommands.FAST_FORWARD,
+                                    sentLabel = if (enabled) "Enviado: Fast-Forward" else "Enviado: Velocidad normal",
+                                    confirmedLabel = if (enabled) "Confirmado: Fast-Forward" else "Confirmado: Velocidad normal",
+                                ) {
+                                    it.copy(fastForwardEnabled = enabled)
+                                }
                             },
                             onToggleMute = { muted ->
-                                uiState.update { it.copy(audioMuted = muted, statusBanner = if (muted) "Audio silenciado" else "Audio restaurado") }
-                                sendRetroArchCommand("MUTE")
+                                dispatchActionWithFeedback(
+                                    command = RetroArchNetworkCommands.MUTE,
+                                    sentLabel = if (muted) "Enviado: Silenciar" else "Enviado: Audio",
+                                    confirmedLabel = if (muted) "Confirmado: Silenciado" else "Confirmado: Audio",
+                                ) {
+                                    it.copy(audioMuted = muted)
+                                }
                             },
                             onToggleTouchPill = { visible ->
                                 prefs.overlayTouchPillVisible = visible
@@ -245,20 +255,19 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
                                     )
                                 }
                             },
-                            onSelectVideoSignal = { signal ->
-                                prefs.overlayVideoSignal = signal.name
-                                uiState.update { it.copy(videoSignalPreset = signal, statusBanner = "Señal: ${signal.label}") }
-                                sendRetroArchCommand("SHADER_NEXT")
+                            onPrevShader = {
+                                dispatchActionWithFeedback(
+                                    command = RetroArchNetworkCommands.SHADER_PREV,
+                                    sentLabel = "Enviado: Shader anterior",
+                                    confirmedLabel = "Confirmado: Shader anterior",
+                                )
                             },
-                            onSelectShader = { preset ->
-                                prefs.overlayShaderPreset = preset.name
-                                uiState.update { it.copy(shaderPreset = preset, statusBanner = "Shader: ${preset.label}") }
-                                sendRetroArchCommand("SHADER_NEXT")
-                            },
-                            onSelectAspectRatio = { ratio ->
-                                prefs.overlayAspectRatio = ratio.name
-                                uiState.update { it.copy(aspectRatioPreset = ratio, statusBanner = "Aspecto: ${ratio.label}") }
-                                sendRetroArchCommand("ASPECT_RATIO_TOGGLE")
+                            onNextShader = {
+                                dispatchActionWithFeedback(
+                                    command = RetroArchNetworkCommands.SHADER_NEXT,
+                                    sentLabel = "Enviado: Siguiente shader",
+                                    confirmedLabel = "Confirmado: Siguiente shader",
+                                )
                             },
                             onSelectScreenScale = { scale ->
                                 uiState.update { it.copy(screenScalePreset = scale, statusBanner = "Pantalla: ${scale.label}") }
@@ -295,16 +304,23 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
             if (expand) {
                 view.isFocusableInTouchMode = true
                 view.requestFocus()
-                if (uiState.value.autoPauseOnMenu && !pausedByOverlay) {
-                    pausedByOverlay = true
-                    sendRetroArchCommand("PAUSE_TOGGLE")
+                val autoPause = uiState.value.autoPauseOnMenu
+                serviceScope.launch {
+                    val status = coordinator.onMenuOpened(autoPause)
+                    if (status?.content != null) {
+                        uiState.update { cur ->
+                            cur.copy(
+                                gameTitle = status.content,
+                                coreName = status.core ?: cur.coreName,
+                            )
+                        }
+                    }
                 }
             } else {
                 view.clearFocus()
                 view.isFocusableInTouchMode = false
-                if (pausedByOverlay) {
-                    pausedByOverlay = false
-                    sendRetroArchCommand("PAUSE_TOGGLE")
+                serviceScope.launch {
+                    coordinator.onMenuClosed()
                 }
             }
         }
@@ -346,14 +362,26 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
         uiState.update { cur ->
             cur.copy(
                 activeSlot = slot,
-                statusBanner = "Guardado en Slot $slot ($stamp)",
+                statusBanner = "Enviado · Guardando Slot $slot ($stamp)",
                 saveSlots = cur.saveSlots.map { s ->
-                    if (s.slot == slot) s.copy(occupied = true, timestampLabel = "Hoy · $stamp") else s
+                    if (s.slot == slot) s.copy(occupied = true, timestampLabel = "Enviado · $stamp") else s
                 },
             )
         }
-        sendRetroArchCommand("STATE_SLOT $slot")
-        sendRetroArchCommand("SAVE_STATE")
+
+        serviceScope.launch {
+            val sent = coordinator.quickSave(slot)
+            val confirmed = sent && udpClient.queryStatus() != null
+            val stateLabel = if (confirmed) "Confirmado" else "Enviado"
+            uiState.update { cur ->
+                cur.copy(
+                    statusBanner = if (sent) "$stateLabel · Slot $slot ($stamp)" else "Error al enviar comando UDP",
+                    saveSlots = cur.saveSlots.map { s ->
+                        if (s.slot == slot && sent) s.copy(occupied = true, timestampLabel = "$stateLabel · $stamp") else s
+                    },
+                )
+            }
+        }
 
         val current = uiState.value
         if (current.gameId.isNotBlank()) {
@@ -373,34 +401,57 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
     }
 
     private fun handleQuickLoad(slot: Int) {
-        uiState.update { it.copy(activeSlot = slot, statusBanner = "Cargando Slot $slot…") }
-        sendRetroArchCommand("STATE_SLOT $slot")
-        sendRetroArchCommand("LOAD_STATE")
-        setExpanded(false)
+        uiState.update { it.copy(activeSlot = slot, statusBanner = "Enviado · Cargando Slot $slot…") }
+        expanded.value = false
+        composeView?.let { view ->
+            runCatching {
+                view.clearFocus()
+                view.isFocusableInTouchMode = false
+                windowManager?.updateViewLayout(view, buildLayoutParams(isExpanded = false))
+            }
+        }
+        serviceScope.launch {
+            coordinator.quickLoadAndResume(slot)
+        }
     }
 
     private fun handleScreenshot() {
-        uiState.update { it.copy(statusBanner = "Captura enviada a la bóveda Oz") }
-        sendRetroArchCommand("SCREENSHOT")
+        dispatchActionWithFeedback(
+            command = RetroArchNetworkCommands.SCREENSHOT,
+            sentLabel = "Enviado: Captura de pantalla",
+            confirmedLabel = "Confirmado: Captura de pantalla",
+        )
     }
 
     private fun handleExitToOz() {
-        sendRetroArchCommand("QUIT")
-        val returnIntent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        serviceScope.launch {
+            coordinator.sendAction(RetroArchNetworkCommands.QUIT)
+            val returnIntent = Intent(this@OzInGameOverlayService, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            runCatching { startActivity(returnIntent) }
+            stopSelf()
         }
-        runCatching { startActivity(returnIntent) }
-        stopSelf()
     }
 
-    private fun sendRetroArchCommand(command: String) {
-        serviceScope.launch(Dispatchers.IO) {
-            runCatching {
-                DatagramSocket().use { socket ->
-                    val payload = "$command\n".toByteArray(Charsets.UTF_8)
-                    val packet = DatagramPacket(payload, payload.size, InetAddress.getByName("127.0.0.1"), 55355)
-                    socket.send(packet)
-                }
+    private fun dispatchActionWithFeedback(
+        command: String,
+        sentLabel: String,
+        confirmedLabel: String,
+        transformState: (OzInGameOverlayState) -> OzInGameOverlayState = { it },
+    ) {
+        uiState.update { cur -> transformState(cur).copy(statusBanner = sentLabel) }
+        serviceScope.launch {
+            val sent = coordinator.sendAction(command)
+            val confirmed = sent && udpClient.queryStatus() != null
+            uiState.update { cur ->
+                cur.copy(
+                    statusBanner = when {
+                        !sent -> "Error al enviar comando UDP"
+                        confirmed -> confirmedLabel
+                        else -> sentLabel
+                    },
+                )
             }
         }
     }
@@ -441,7 +492,17 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
             coreName: String,
         ) {
             val prefs = AppPreferences(context)
-            if (!prefs.inGameOverlayEnabled || !canDrawOverlays(context)) return
+            if (!prefs.inGameOverlayEnabled) return
+            if (!canDrawOverlays(context)) {
+                Handler(Looper.getMainLooper()).post {
+                    Toast.makeText(
+                        context.applicationContext,
+                        "Activa el permiso 'Mostrar sobre otras apps' en Ajustes para usar el menú flotante OZ.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+                return
+            }
             val intent = Intent(context, OzInGameOverlayService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_GAME_ID, gameId)

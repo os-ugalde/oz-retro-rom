@@ -233,8 +233,17 @@ fun GameDetailScreen(
     val playersLabel = remember(currentGame.id, currentGame.genre, currentGame.systemId, currentGame.title) {
         resolvePlayersLabel(currentGame)
     }
-    val achievementsUi = remember(currentGame.id, currentGame.title, currentGame.systemId) {
-        buildRetroAchievementsPreview(currentGame, displayTitle)
+    val achievementsUi = remember(displayTitle) {
+        RetroAchievementsUi(
+            gameTitle = displayTitle,
+            unlockedCount = 0,
+            totalCount = 0,
+            earnedPoints = 0,
+            totalPoints = 0,
+            masteryPercent = 0,
+            featured = emptyList(),
+            allAchievements = emptyList(),
+        )
     }
 
     // Logo resolution pipeline (SteamGridDB-focused, zero bloat):
@@ -808,108 +817,59 @@ private data class RetroAchievementsUi(
 )
 
 /**
- * Iconic Super Mario–style Question Block (`?`) icon in grayscale / reduced opacity
- * for locked RetroAchievements so unlocked trophies stand out immediately.
+ * OZ-styled `?` placeholder icon in grayscale and reduced opacity for locked
+ * or unavailable RetroAchievements without any third-party game assets.
  */
 @Composable
-private fun MarioQuestionBlockIcon(
+private fun OzLockedAchievementIcon(
     modifier: Modifier = Modifier,
     grayscaleLocked: Boolean = true,
 ) {
-    val baseFill = if (grayscaleLocked) Color(0xFF7B808A) else Color(0xFFF5B700)
-    val highlight = if (grayscaleLocked) Color(0xFFB5BAC4) else Color(0xFFFFDF6B)
-    val shadow = if (grayscaleLocked) Color(0xFF474B54) else Color(0xFFB36B00)
-    val borderCol = if (grayscaleLocked) Color(0xFF31353D) else Color(0xFF5C3400)
-    val rivetCol = if (grayscaleLocked) Color(0xFF3E424B) else Color(0xFF7A4400)
-    val qFill = if (grayscaleLocked) Color(0xFFE6E9EF) else Color(0xFFFFFFFF)
+    val bgFill = if (grayscaleLocked) Color(0xFF2B2F3A) else Color(0xFF3E355C)
+    val rimColor = if (grayscaleLocked) Color(0xFF5A6170) else Color(0xFF8B72D6)
+    val glyphColor = if (grayscaleLocked) Color(0xFFD5DAE4) else Color.White
 
     Canvas(
         modifier = modifier.alpha(if (grayscaleLocked) 0.58f else 1f),
     ) {
         val w = size.width
         val h = size.height
-        val corner = w * 0.14f
-        val strokeW = (w * 0.07f).coerceAtLeast(1.5f)
+        val corner = w * 0.24f
+        val strokeW = (w * 0.065f).coerceAtLeast(1.5f)
 
-        // Outer block body
         drawRoundRect(
-            color = baseFill,
+            color = bgFill,
             topLeft = Offset.Zero,
             size = Size(w, h),
             cornerRadius = CornerRadius(corner, corner),
         )
-        // Top & left pixel-style highlight bevel
-        drawRect(
-            color = highlight,
-            topLeft = Offset(strokeW, strokeW),
-            size = Size(w - strokeW * 2f, strokeW * 1.15f),
-        )
-        drawRect(
-            color = highlight,
-            topLeft = Offset(strokeW, strokeW),
-            size = Size(strokeW * 1.15f, h - strokeW * 2f),
-        )
-        // Bottom & right bevel shadow
-        drawRect(
-            color = shadow,
-            topLeft = Offset(strokeW, h - strokeW * 2.15f),
-            size = Size(w - strokeW * 2f, strokeW * 1.15f),
-        )
-        drawRect(
-            color = shadow,
-            topLeft = Offset(w - strokeW * 2.15f, strokeW),
-            size = Size(strokeW * 1.15f, h - strokeW * 2f),
-        )
-        // Crisp outer frame
         drawRoundRect(
-            color = borderCol,
+            color = rimColor,
             topLeft = Offset(strokeW * 0.5f, strokeW * 0.5f),
             size = Size(w - strokeW, h - strokeW),
             cornerRadius = CornerRadius(corner, corner),
             style = Stroke(width = strokeW),
         )
-        // 4 iconic Super Mario block corner rivets
-        val rOff = w * 0.17f
-        val rRad = (w * 0.048f).coerceAtLeast(1.2f)
-        listOf(
-            Offset(rOff, rOff),
-            Offset(w - rOff, rOff),
-            Offset(rOff, h - rOff),
-            Offset(w - rOff, h - rOff),
-        ).forEach { center ->
-            drawCircle(color = rivetCol, radius = rRad, center = center)
+
+        val qStroke = (w * 0.11f).coerceAtLeast(2f)
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.36f, h * 0.36f)
+            lineTo(w * 0.36f, h * 0.28f)
+            lineTo(w * 0.64f, h * 0.28f)
+            lineTo(w * 0.64f, h * 0.47f)
+            lineTo(w * 0.50f, h * 0.47f)
+            lineTo(w * 0.50f, h * 0.57f)
         }
-
-        // Bold Super Mario '?' glyph with drop shadow
-        val qStroke = (w * 0.135f).coerceAtLeast(2.2f)
-        val shadowShift = Offset(w * 0.045f, h * 0.045f)
-
-        fun drawQuestionGlyph(color: Color, shift: Offset) {
-            // Upper hook of '?'
-            val path = androidx.compose.ui.graphics.Path().apply {
-                moveTo(w * 0.34f + shift.x, h * 0.36f + shift.y)
-                lineTo(w * 0.34f + shift.x, h * 0.27f + shift.y)
-                lineTo(w * 0.66f + shift.x, h * 0.27f + shift.y)
-                lineTo(w * 0.66f + shift.x, h * 0.47f + shift.y)
-                lineTo(w * 0.50f + shift.x, h * 0.47f + shift.y)
-                lineTo(w * 0.50f + shift.x, h * 0.58f + shift.y)
-            }
-            drawPath(
-                path = path,
-                color = color,
-                style = Stroke(width = qStroke, cap = StrokeCap.Square, join = StrokeJoin.Miter),
-            )
-            // Bottom dot of '?'
-            val dotSize = qStroke * 1.05f
-            drawRect(
-                color = color,
-                topLeft = Offset(w * 0.50f - dotSize / 2f + shift.x, h * 0.69f + shift.y),
-                size = Size(dotSize, dotSize),
-            )
-        }
-
-        drawQuestionGlyph(borderCol, shadowShift)
-        drawQuestionGlyph(qFill, Offset.Zero)
+        drawPath(
+            path = path,
+            color = glyphColor,
+            style = Stroke(width = qStroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawCircle(
+            color = glyphColor,
+            radius = qStroke * 0.58f,
+            center = Offset(w * 0.50f, h * 0.72f),
+        )
     }
 }
 
@@ -1128,7 +1088,7 @@ private fun RetroAchievementsShowcase(
                                             )
                                         }
                                     } else {
-                                        MarioQuestionBlockIcon(
+                                        OzLockedAchievementIcon(
                                             modifier = Modifier.fillMaxSize(),
                                             grayscaleLocked = true,
                                         )
@@ -1328,7 +1288,11 @@ private fun RetroAchievementsShowcase(
                         maxLines = 1,
                     )
                     Text(
-                        text = "${data.unlockedCount} de ${data.totalCount} logros · ${data.earnedPoints} / ${data.totalPoints} pts",
+                        text = if (data.totalCount > 0) {
+                            "${data.unlockedCount} de ${data.totalCount} logros · ${data.earnedPoints} / ${data.totalPoints} pts"
+                        } else {
+                            "Sin datos de logros"
+                        },
                         style = OzTypography.bodyMedium.copy(fontSize = 11.5.sp),
                         color = OzColors.TextSecondary,
                         maxLines = 1,
@@ -1337,25 +1301,27 @@ private fun RetroAchievementsShowcase(
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "${data.masteryPercent}%",
+                    text = if (data.totalCount > 0) "${data.masteryPercent}%" else "—",
                     style = OzTypography.hero.copy(fontSize = 20.sp),
-                    color = OzColors.AccentPrimary,
+                    color = if (data.totalCount > 0) OzColors.AccentPrimary else OzColors.TextSecondary,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(OzColors.AccentPrimary.copy(alpha = if (isLight) 0.14f else 0.18f))
-                            .clickable { showListDialog = true }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = "Ver logros ›",
-                            style = OzTypography.hudTag.copy(fontSize = 9.5.sp),
-                            color = OzColors.AccentPrimary,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                    if (data.allAchievements.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(OzColors.AccentPrimary.copy(alpha = if (isLight) 0.14f else 0.18f))
+                                .clickable { showListDialog = true }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = "Ver logros ›",
+                                style = OzTypography.hudTag.copy(fontSize = 9.5.sp),
+                                color = OzColors.AccentPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                     Box(
                         modifier = Modifier
@@ -1376,99 +1342,131 @@ private fun RetroAchievementsShowcase(
             }
         }
 
-        // Mastery progress bar
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(if (isLight) Color.White.copy(alpha = 0.72f) else OzColors.Bg.copy(alpha = 0.65f)),
-        ) {
+        if (data.featured.isEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (isLight) Color.White.copy(alpha = 0.65f)
+                        else OzColors.Bg.copy(alpha = 0.42f),
+                    )
+                    .padding(11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OzLockedAchievementIcon(
+                    modifier = Modifier.size(34.dp),
+                    grayscaleLocked = true,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Sin datos de logros",
+                        style = OzTypography.cardTitle.copy(fontSize = 12.sp),
+                        color = OzColors.TextPrimary,
+                    )
+                    Text(
+                        text = "RetroAchievements disponible próximamente.",
+                        style = OzTypography.bodyMedium.copy(fontSize = 11.sp),
+                        color = OzColors.TextSecondary,
+                    )
+                }
+            }
+        } else {
+            // Mastery progress bar
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(progressRatio)
-                    .fillMaxHeight()
+                    .fillMaxWidth()
+                    .height(8.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(OzColors.AccentPrimary, if (isLight) OzColors.LightOrchid else OzColors.AccentSecondary),
-                        ),
-                    ),
-            )
-        }
-
-        // Featured achievements row: unlocked show badge artwork; locked show grayscale Super Mario '?' block
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            data.featured.forEach { ach ->
-                Column(
+                    .background(if (isLight) Color.White.copy(alpha = 0.72f) else OzColors.Bg.copy(alpha = 0.65f)),
+            ) {
+                Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
+                        .fillMaxWidth(progressRatio)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(4.dp))
                         .background(
-                            if (isLight) Color.White.copy(alpha = if (ach.unlocked) 0.92f else 0.48f)
-                            else OzColors.Bg.copy(alpha = if (ach.unlocked) 0.56f else 0.28f),
-                        )
-                        .clickable { showListDialog = true }
-                        .padding(9.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                            Brush.horizontalGradient(
+                                listOf(OzColors.AccentPrimary, if (isLight) OzColors.LightOrchid else OzColors.AccentSecondary),
+                            ),
+                        ),
+                )
+            }
+
+            // Featured achievements row: unlocked show badge artwork; locked show OZ grayscale '?' icon
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                data.featured.forEach { ach ->
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (isLight) Color.White.copy(alpha = if (ach.unlocked) 0.92f else 0.48f)
+                                else OzColors.Bg.copy(alpha = if (ach.unlocked) 0.56f else 0.28f),
+                            )
+                            .clickable { showListDialog = true }
+                            .padding(9.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    if (ach.unlocked) goldAccent.copy(alpha = 0.22f)
-                                    else Color.Transparent,
-                                ),
-                            contentAlignment = Alignment.Center,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (ach.unlocked) {
-                                if (!ach.badgeUrl.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(context)
-                                            .data(ach.badgeUrl)
-                                            .crossfade(120)
-                                            .build(),
-                                        contentDescription = ach.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (ach.unlocked) goldAccent.copy(alpha = 0.22f)
+                                        else Color.Transparent,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (ach.unlocked) {
+                                    if (!ach.badgeUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context)
+                                                .data(ach.badgeUrl)
+                                                .crossfade(120)
+                                                .build(),
+                                            contentDescription = ach.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.EmojiEvents,
+                                            contentDescription = null,
+                                            tint = goldAccent,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.EmojiEvents,
-                                        contentDescription = null,
-                                        tint = goldAccent,
-                                        modifier = Modifier.size(18.dp),
+                                    OzLockedAchievementIcon(
+                                        modifier = Modifier.fillMaxSize(),
+                                        grayscaleLocked = true,
                                     )
                                 }
-                            } else {
-                                MarioQuestionBlockIcon(
-                                    modifier = Modifier.fillMaxSize(),
-                                    grayscaleLocked = true,
-                                )
                             }
+                            Text(
+                                text = "${ach.points} PTS",
+                                style = OzTypography.hudTag.copy(fontSize = 9.5.sp),
+                                color = if (ach.unlocked) OzColors.AccentPrimary else OzColors.TextSecondary.copy(alpha = 0.6f),
+                            )
                         }
                         Text(
-                            text = "${ach.points} PTS",
-                            style = OzTypography.hudTag.copy(fontSize = 9.5.sp),
-                            color = if (ach.unlocked) OzColors.AccentPrimary else OzColors.TextSecondary.copy(alpha = 0.6f),
+                            text = ach.title,
+                            style = OzTypography.cardTitle.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                            color = if (ach.unlocked) OzColors.TextPrimary else OzColors.TextSecondary.copy(alpha = 0.62f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        text = ach.title,
-                        style = OzTypography.cardTitle.copy(fontSize = 11.sp, lineHeight = 14.sp),
-                        color = if (ach.unlocked) OzColors.TextPrimary else OzColors.TextSecondary.copy(alpha = 0.62f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }
@@ -2129,94 +2127,6 @@ private fun resolvePlayersLabel(game: GameEntity): String {
         g.contains("beat") || g.contains("arcade") || g.contains("platform") || g.contains("shoot") -> "1–2 jugadores"
         else -> "1 jugador"
     }
-}
-
-private fun buildRetroAchievementsPreview(game: GameEntity, displayTitle: String): RetroAchievementsUi {
-    val seed = abs(game.id.hashCode())
-    val total = 32 + (seed % 28)
-    val unlocked = if (!game.contentUri.isNullOrBlank()) (total * (30 + (seed % 35)) / 100).coerceAtLeast(4) else 0
-    val totalPts = total * 15
-    val earnedPts = unlocked * 15
-    val pct = if (total > 0) (unlocked * 100) / total else 0
-    val snapUrl = cl.gakuto.kizuna.util.LibretroThumbnailHelper.candidateUrls(
-        repo = game.thumbnailRepo,
-        systemId = game.systemId,
-        title = game.title,
-        folders = listOf("Named_Snaps"),
-    ).firstOrNull()
-    val titleUrl = cl.gakuto.kizuna.util.LibretroThumbnailHelper.candidateUrls(
-        repo = game.thumbnailRepo,
-        systemId = game.systemId,
-        title = game.title,
-        folders = listOf("Named_Titles"),
-    ).firstOrNull()
-    val boxUrl = cl.gakuto.kizuna.util.LibretroThumbnailHelper.candidateUrls(
-        repo = game.thumbnailRepo,
-        systemId = game.systemId,
-        title = game.title,
-        folders = listOf("Named_Boxarts"),
-    ).firstOrNull()
-    val allAchievements = listOf(
-        FeaturedAchievementUi(
-            title = "Primera chispa en ${displayTitle.take(20)}",
-            description = "Completa el primer nivel o capítulo de la aventura.",
-            points = 10,
-            unlocked = unlocked > 0,
-            badgeUrl = snapUrl ?: boxUrl,
-        ),
-        FeaturedAchievementUi(
-            title = "Explorador de la bóveda",
-            description = "Descubre un secreto oculto o sala de bonificación.",
-            points = 15,
-            unlocked = unlocked >= 3,
-            badgeUrl = titleUrl ?: boxUrl,
-        ),
-        FeaturedAchievementUi(
-            title = "Maestro sin daño",
-            description = "Derrota a un jefe principal sin perder energía.",
-            points = 25,
-            unlocked = unlocked >= 6,
-            badgeUrl = titleUrl ?: boxUrl,
-        ),
-        FeaturedAchievementUi(
-            title = "Coleccionista retro",
-            description = "Reúne todos los objetos clave de una zona completa.",
-            points = 20,
-            unlocked = unlocked >= 10,
-            badgeUrl = snapUrl ?: boxUrl,
-        ),
-        FeaturedAchievementUi(
-            title = "Velocidad relámpago",
-            description = "Supera una fase en tiempo récord sin usar continuaciones.",
-            points = 25,
-            unlocked = false,
-            badgeUrl = boxUrl,
-        ),
-        FeaturedAchievementUi(
-            title = "Desafío Hardcore",
-            description = "Completa la mitad de la campaña en dificultad máxima.",
-            points = 35,
-            unlocked = false,
-            badgeUrl = boxUrl,
-        ),
-        FeaturedAchievementUi(
-            title = "Final verdadero (100%)",
-            description = "Completa el juego al 100% y desbloquea el desenlace secreto.",
-            points = 50,
-            unlocked = false,
-            badgeUrl = boxUrl,
-        ),
-    )
-    return RetroAchievementsUi(
-        gameTitle = displayTitle,
-        unlockedCount = unlocked,
-        totalCount = total,
-        earnedPoints = earnedPts,
-        totalPoints = totalPts,
-        masteryPercent = pct,
-        featured = listOf(allAchievements[0], allAchievements[2], allAchievements.last()),
-        allAchievements = allAchievements,
-    )
 }
 
 private fun resolveDisplayName(resolver: android.content.ContentResolver, uri: Uri): String {

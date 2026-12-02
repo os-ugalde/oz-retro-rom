@@ -150,10 +150,10 @@ data class OzInGameOverlayState(
 ) {
     companion object {
         fun defaultSaveSlots(): List<OzSaveSlotUi> = listOf(
-            OzSaveSlotUi(slot = 1, label = "Slot 1", timestampLabel = "Hace 4 min", occupied = true),
-            OzSaveSlotUi(slot = 2, label = "Slot 2", timestampLabel = "Ayer · 22:14", occupied = true),
-            OzSaveSlotUi(slot = 3, label = "Slot 3", timestampLabel = "Vacío", occupied = false),
-            OzSaveSlotUi(slot = 4, label = "Slot 4", timestampLabel = "Vacío", occupied = false),
+            OzSaveSlotUi(slot = 1, label = "Slot 1", timestampLabel = "Sin datos", occupied = false),
+            OzSaveSlotUi(slot = 2, label = "Slot 2", timestampLabel = "Sin datos", occupied = false),
+            OzSaveSlotUi(slot = 3, label = "Slot 3", timestampLabel = "Sin datos", occupied = false),
+            OzSaveSlotUi(slot = 4, label = "Slot 4", timestampLabel = "Sin datos", occupied = false),
         )
     }
 }
@@ -243,6 +243,8 @@ fun OzInGameMenuContent(
     onSelectShader: (OzShaderPreset) -> Unit = {},
     onSelectAspectRatio: (OzAspectRatioPreset) -> Unit = {},
     onSelectScreenScale: (OzScreenScalePreset) -> Unit = {},
+    onPrevShader: () -> Unit = {},
+    onNextShader: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val consoleVisual = remember(state.systemId) { ConsolePalette.forSystem(state.systemId) }
@@ -426,10 +428,8 @@ fun OzInGameMenuContent(
                                 compact = true,
                             )
                             OzOverlayTab.VIDEO_DISPLAY -> OzVideoShadersDeck(
-                                state = state,
-                                onSelectVideoSignal = onSelectVideoSignal,
-                                onSelectShader = onSelectShader,
-                                onSelectAspectRatio = onSelectAspectRatio,
+                                onPrevShader = onPrevShader,
+                                onNextShader = onNextShader,
                             )
                             OzOverlayTab.SESSION_TUNING -> OzSessionTuningDeck(
                                 state = state,
@@ -525,10 +525,8 @@ fun OzInGameMenuContent(
                             compact = false,
                         )
                         OzOverlayTab.VIDEO_DISPLAY -> OzVideoShadersDeck(
-                            state = state,
-                            onSelectVideoSignal = onSelectVideoSignal,
-                            onSelectShader = onSelectShader,
-                            onSelectAspectRatio = onSelectAspectRatio,
+                            onPrevShader = onPrevShader,
+                            onNextShader = onNextShader,
                         )
                         OzOverlayTab.SESSION_TUNING -> OzSessionTuningDeck(
                             state = state,
@@ -854,115 +852,43 @@ private fun OzSaveStatesDeck(
 
 @Composable
 private fun OzVideoShadersDeck(
-    state: OzInGameOverlayState,
-    onSelectVideoSignal: (OzVideoSignalPreset) -> Unit,
-    onSelectShader: (OzShaderPreset) -> Unit,
-    onSelectAspectRatio: (OzAspectRatioPreset) -> Unit,
+    onPrevShader: () -> Unit,
+    onNextShader: () -> Unit,
 ) {
     Column(
         modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            text = "VIDEO, SEÑAL Y SHADERS CRT",
+            text = "SHADERS RETROARCH (UDP)",
             style = OzTypography.section.copy(fontSize = 11.5.sp),
             color = OzColors.TextPrimary,
         )
 
-        // 1. Señal de video (RF, Compuesto, S-Video, RGB)
         Text(
-            text = "SEÑAL DE VIDEO",
-            style = OzTypography.hudTag.copy(fontSize = 9.sp),
+            text = "RetroArch permite cambiar el shader activo vía UDP (`SHADER_PREV` / `SHADER_NEXT`). La relación de aspecto y la señal se configuran directamente dentro de RetroArch.",
+            style = OzTypography.bodyMedium.copy(fontSize = 11.sp, lineHeight = 15.sp),
             color = OzColors.TextSecondary,
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OzVideoSignalPreset.entries.forEach { signal ->
-                OzHudChip(
-                    label = signal.label,
-                    selected = state.videoSignalPreset == signal,
-                    compact = true,
-                    accent = Color(0xFF22D3EE),
-                    onClick = { onSelectVideoSignal(signal) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
 
-        // 2. Shader CRT (Zfast-CRT, CRT-Easymode, CRT-Geom, CRT-Royale, CRT-HyLLian, Sin Shader)
-        Text(
-            text = "SHADER CRT",
-            style = OzTypography.hudTag.copy(fontSize = 9.sp),
-            color = OzColors.TextSecondary,
-        )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OzShaderPreset.entries.take(3).forEach { preset ->
-                OzHudChip(
-                    label = preset.label,
-                    selected = state.shaderPreset == preset,
-                    compact = true,
-                    accent = Color(0xFF22D3EE),
-                    onClick = { onSelectShader(preset) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OzShaderPreset.entries.drop(3).forEach { preset ->
-                OzHudChip(
-                    label = preset.label,
-                    selected = state.shaderPreset == preset,
-                    compact = true,
-                    accent = Color(0xFF22D3EE),
-                    onClick = { onSelectShader(preset) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
-        // 3. Aspecto / Tamaño de pantalla (Original, 4:3, Entero (Pixel), Pantalla completa)
-        Text(
-            text = "ASPECTO Y TAMAÑO DE PANTALLA",
-            style = OzTypography.hudTag.copy(fontSize = 9.sp),
-            color = OzColors.TextSecondary,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OzAspectRatioPreset.entries.take(2).forEach { ratio ->
-                OzHudChip(
-                    label = ratio.label,
-                    selected = state.aspectRatioPreset == ratio,
-                    compact = true,
-                    accent = Color(0xFF22D3EE),
-                    onClick = { onSelectAspectRatio(ratio) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OzAspectRatioPreset.entries.drop(2).forEach { ratio ->
-                OzHudChip(
-                    label = ratio.label,
-                    selected = state.aspectRatioPreset == ratio,
-                    compact = true,
-                    accent = Color(0xFF22D3EE),
-                    onClick = { onSelectAspectRatio(ratio) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            OzHudButton(
+                text = "Shader anterior",
+                primary = false,
+                compact = true,
+                onClick = onPrevShader,
+                modifier = Modifier.weight(1f),
+            )
+            OzHudButton(
+                text = "Siguiente shader",
+                primary = true,
+                compact = true,
+                onClick = onNextShader,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
