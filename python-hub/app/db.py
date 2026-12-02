@@ -843,6 +843,7 @@ class HubDatabase:
         source_device: str = "android",
     ) -> dict[str, Any]:
         applied = 0
+        applied_ids: list[str] = []
         revisions: list[int] = []
         now = datetime.now(timezone.utc).isoformat()
         with self._lock:
@@ -947,8 +948,10 @@ class HubDatabase:
                 )
                 revisions.append(rev)
                 applied += 1
+                applied_ids.append(entity_id)
         return {
             "applied": applied,
+            "appliedIds": applied_ids,
             "latestRevision": self.get_latest_sync_revision(),
             "revisions": revisions,
         }

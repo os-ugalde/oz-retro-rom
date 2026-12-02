@@ -122,7 +122,9 @@ class AuthorizedSourceDownloader internal constructor(
                     copyWithProgress(input, output, selected.length(), target.name, "Copiando ROM compartida con iiSU…", onProgress)
                 }
             }
-            require(target.length() > MIN_FILE_SIZE) { "La ROM entregada por iiSU está vacía o incompleta." }
+            require(RomPayloadPolicy.isPlausibleSize(game.systemId, target.length(), target.extension)) {
+                "La ROM entregada por iiSU está vacía o incompleta."
+            }
             diagnostics.info("IISU_FILE_SOURCE_READY", "file=${target.name} bytes=${target.length()}")
             target
         }
@@ -146,7 +148,9 @@ class AuthorizedSourceDownloader internal constructor(
                     }
                 }
             } ?: error("Android no pudo abrir el archivo seleccionado.")
-            require(target.length() > MIN_FILE_SIZE) { "El archivo seleccionado está vacío o incompleto." }
+            require(RomPayloadPolicy.isPlausibleSize(game.systemId, target.length(), target.extension)) {
+                "El archivo seleccionado está vacío o incompleto."
+            }
             diagnostics.info("LOCAL_SOURCE_READY", "file=${target.name} bytes=${target.length()}")
             target
         }
@@ -385,6 +389,14 @@ class AuthorizedSourceDownloader internal constructor(
                 } else if (canAppend) {
                     diagnostics.info("HTTP_RESUME_ACCEPTED", "host=${currentUrl.host} file=$displayName offset=$resumeOffset total=$total")
                 }
+                if (RomPayloadPolicy.isHtmlContentType(active.contentType)) {
+                    diagnostics.info("HTTP_SOURCE_HTML_REJECTED", "host=${currentUrl.host} status=$responseCode type=${active.contentType}")
+                    throw TransferFailureException(
+                        failure = TransferFailure.UnexpectedHtml(currentUrl.host),
+                        message = "${currentUrl.host} respondió con una página web en vez del juego. No se guardó nada; " +
+                            "prueba otra fuente o revisa tu sesión.",
+                    )
+                }
                 diagnostics.info("HTTP_SOURCE_BEGIN", "host=${currentUrl.host} file=$displayName expected=$total redirects=$redirects resume=$resumeOffset")
                 BufferedInputStream(active.inputStream, BUFFER_SIZE).use { input ->
                     BufferedOutputStream(java.io.FileOutputStream(target, canAppend), BUFFER_SIZE).use { output ->
@@ -400,11 +412,32 @@ class AuthorizedSourceDownloader internal constructor(
                         )
                     }
                 }
-                require(target.length() > MIN_FILE_SIZE) { "La descarga está vacía o incompleta." }
+                if (RomPayloadPolicy.looksLikeHtml(target)) {
+                    // Never keep a saved web page as a resumable partial.
+                    runCatching { target.delete() }
+                    throw TransferFailureException(
+                        failure = TransferFailure.UnexpectedHtml(currentUrl.host),
+                        message = "${currentUrl.host} entregó una página web en vez del juego (login, error o aviso). " +
+                            "No se guardó nada; prueba otra fuente o revisa tu sesión.",
+                    )
+                }
+                require(RomPayloadPolicy.isPlausibleSize(game.systemId, target.length(), target.extension)) {
+                    "La descarga está vacía o incompleta."
+                }
                 if (total > 0L) {
                     require(target.length() >= total) {
                         "La conexión terminó antes de completar la ROM (${target.length()} de $total bytes)."
                     }
+                }
+                try {
+                    RomPayloadPolicy.verifyExpectedHash(
+                        file = target,
+                        expectedSha1 = source.expectedSha1,
+                        expectedCrc32 = source.expectedCrc32,
+                    )
+                } catch (mismatch: TransferFailureException) {
+                    runCatching { target.delete() }
+                    throw mismatch
                 }
                 diagnostics.info("HTTP_SOURCE_READY", "host=${currentUrl.host} file=${target.name} bytes=${target.length()}")
                 target
@@ -476,7 +509,8 @@ class AuthorizedSourceDownloader internal constructor(
             val settings = buildSettings()
             manager.start(SessionParams(settings))
             manager.applySettings(settings)
-            manager.download(source.value, temporary, torrent_flags_t())
+            val enrichedMagnet = ensureMagnetTrackers(source.value)
+            manager.download(enrichedMagnet, temporary, torrent_flags_t())
             diagnostics.info("TORRENT_STARTED", "infohash=$infohash")
 
             val handle = try {
@@ -485,8 +519,8 @@ class AuthorizedSourceDownloader internal constructor(
                 }
             } catch (_: TimeoutCancellationException) {
                 error(
-                    "El torrent no entregó metadatos en 45 segundos. Oz detuvo la espera para evitar bloqueos de varios minutos; " +
-                        "reintenta o usa una fuente HTTPS/Internet Archive.",
+                    "El torrent no entregó metadatos en ${METADATA_TIMEOUT_MS / 1000L} segundos. " +
+                        "Reintenta o usa una fuente HTTPS/Internet Archive o MiNERVA.",
                 )
             }
             val info = requireNotNull(handle.torrentFile()) { "El torrent no entregó metadatos." }
@@ -566,7 +600,9 @@ class AuthorizedSourceDownloader internal constructor(
             sourceFile.inputStream().buffered(BUFFER_SIZE).use { input ->
                 target.outputStream().buffered(BUFFER_SIZE).use { output -> input.copyTo(output, BUFFER_SIZE) }
             }
-            require(target.length() > MIN_FILE_SIZE) { "El archivo torrent copiado está incompleto." }
+            require(RomPayloadPolicy.isPlausibleSize(game.systemId, target.length(), target.extension)) {
+                "El archivo torrent copiado está incompleto."
+            }
             scheduleCleanup(manager, temporary)
             cleanupScheduled = true
             target
@@ -725,7 +761,7 @@ class AuthorizedSourceDownloader internal constructor(
             else if (stem.contains(wanted) || wanted.contains(stem)) score += 100
             if (base.contains("readme", true) || base.contains("manual", true) || base.contains("bios", true)) score -= 150
             Triple(index, score, info.files().fileSize(index))
-        }.filter { it.third > MIN_FILE_SIZE }
+        }.filter { RomPayloadPolicy.isPlausibleSize(game.systemId, it.third) }
         val winner = candidates.maxWithOrNull(compareBy<Triple<Int, Int, Long>> { it.second }.thenBy { it.third })
             ?: error("No se encontró un archivo jugable dentro del torrent.")
         require(winner.second >= 30) {
@@ -751,18 +787,32 @@ class AuthorizedSourceDownloader internal constructor(
 
     private fun parseInfoHash(magnet: String): String = MagnetInfoHashParser.parse(magnet)
 
+    private fun ensureMagnetTrackers(magnet: String): String {
+        val sb = StringBuilder(magnet)
+        FALLBACK_TRACKERS.forEach { tracker ->
+            val encoded = java.net.URLEncoder.encode(tracker, Charsets.UTF_8.name())
+            if (!magnet.contains(tracker, ignoreCase = true) && !magnet.contains(encoded, ignoreCase = true)) {
+                sb.append("&tr=").append(encoded)
+            }
+        }
+        return sb.toString()
+    }
+
     private fun buildSettings(): SettingsPack = SettingsPack()
-        .connectionsLimit(180)
+        .connectionsLimit(200)
         .uploadRateLimit(0)
         .downloadRateLimit(0)
         .apply {
             setBoolean(org.libtorrent4j.swig.settings_pack.bool_types.enable_dht.swigValue(), true)
-            setBoolean(org.libtorrent4j.swig.settings_pack.bool_types.enable_upnp.swigValue(), false)
-            setBoolean(org.libtorrent4j.swig.settings_pack.bool_types.enable_natpmp.swigValue(), false)
-            setBoolean(org.libtorrent4j.swig.settings_pack.bool_types.enable_lsd.swigValue(), false)
+            setBoolean(org.libtorrent4j.swig.settings_pack.bool_types.enable_upnp.swigValue(), true)
+            setBoolean(org.libtorrent4j.swig.settings_pack.bool_types.enable_natpmp.swigValue(), true)
+            setBoolean(org.libtorrent4j.swig.settings_pack.bool_types.enable_lsd.swigValue(), true)
+            // Huge Redump collections (e.g. PS1 11,170 files) have multi-megabyte .torrent metadata;
+            // default 2 MiB causes an infinite discard/redownload loop at ~800 KB/s!
+            setInteger(org.libtorrent4j.swig.settings_pack.int_types.max_metadata_size.swigValue(), 64 * 1024 * 1024)
             setString(
                 org.libtorrent4j.swig.settings_pack.string_types.dht_bootstrap_nodes.swigValue(),
-                "router.bittorrent.com:6881,router.utorrent.com:6881,dht.transmissionbt.com:6881,dht.libtorrent.org:25401",
+                "router.bittorrent.com:6881,router.utorrent.com:6881,dht.transmissionbt.com:6881,dht.libtorrent.org:25401,dht.aelitis.com:6881",
             )
             setString(org.libtorrent4j.swig.settings_pack.string_types.listen_interfaces.swigValue(), "0.0.0.0:0")
         }
@@ -795,12 +845,20 @@ class AuthorizedSourceDownloader internal constructor(
         private const val HTTP_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 OzRetroRom/0.6.0-beta.4"
         private val RETRYABLE_HTTP_STATUS = setOf(408, 425, 429, 500, 502, 503, 504)
-        private const val MIN_FILE_SIZE = 4_096L
-        private const val METADATA_TIMEOUT_MS = 45L * 1000L
+        private const val METADATA_TIMEOUT_MS = 90L * 1000L
         private const val DOWNLOAD_TIMEOUT_MS = 6L * 60L * 60L * 1000L
         private const val STALL_WARNING_MS = 60L * 1000L
-        private const val METADATA_WARNING_MS = 12L * 1000L
+        private const val METADATA_WARNING_MS = 18L * 1000L
         private const val STALL_TIMEOUT_MS = 15L * 60L * 1000L
+        private val FALLBACK_TRACKERS = listOf(
+            "udp://tracker.opentrackr.org:1337/announce",
+            "udp://bt1.archive.org:6969/announce",
+            "udp://bt2.archive.org:6969/announce",
+            "udp://open.stealth.si:80/announce",
+            "udp://tracker.torrent.eu.org:451/announce",
+            "udp://exodus.desync.com:6969/announce",
+            "https://tracker.tamersunion.org:443/announce",
+        )
         private val ROM_EXTENSIONS = setOf(
             "zip", "7z", "chd", "iso", "bin", "cue", "sfc", "smc", "nes", "gb", "gbc", "gba",
             "z64", "n64", "v64", "md", "gen", "32x", "gg", "pce", "a26", "a52", "a78", "3ds", "cia",

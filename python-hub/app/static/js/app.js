@@ -492,6 +492,7 @@ $('#settings-sync-covers-btn')?.addEventListener('click', () => libraryView.sync
 
 $('#copy-local-url-btn')?.addEventListener('click', () => copyText($('#share-local-url')?.value || '', 'URL local'));
 $('#copy-lan-url-btn')?.addEventListener('click', () => copyText($('#share-lan-url')?.value || '', 'URL LAN'));
+$('#copy-pairing-btn')?.addEventListener('click', () => copyText($('#hub-pairing-code')?.value || '', 'Código de emparejamiento'));
 $('#toggle-sgdb-vis')?.addEventListener('click', () => {
   const inp = $('#setting-sgdb-key'); if (!inp) return;
   inp.type = inp.type === 'password' ? 'text' : 'password';

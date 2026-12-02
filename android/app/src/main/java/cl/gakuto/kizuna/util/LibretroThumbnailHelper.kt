@@ -55,15 +55,53 @@ object LibretroThumbnailHelper {
         "pce" to "NEC_-_PC_Engine_-_TurboGrafx_16",
         "pc-engine" to "NEC_-_PC_Engine_-_TurboGrafx_16",
         "pc-engine-cd" to "NEC_-_PC_Engine_CD_-_TurboGrafx-CD",
+        "pc-fx" to "NEC_-_PC-FX",
         "atari-2600" to "Atari_-_2600",
+        "atari-5200" to "Atari_-_5200",
         "atari-7800" to "Atari_-_7800",
+        "atari-jaguar" to "Atari_-_Jaguar",
         "atari-lynx" to "Atari_-_Lynx",
+        "colecovision" to "Coleco_-_ColecoVision",
+        "commodore-64" to "Commodore_-_64",
+        "amiga" to "Commodore_-_Amiga",
+        "msx" to "Microsoft_-_MSX",
+        "msx2" to "Microsoft_-_MSX2",
+        "scummvm" to "ScummVM",
+        "n3ds" to "Nintendo_-_Nintendo_3DS",
+        "vb" to "Nintendo_-_Virtual_Boy",
+        "virtual-boy" to "Nintendo_-_Virtual_Boy",
         "wonderswan" to "Bandai_-_WonderSwan",
         "wonderswan-color" to "Bandai_-_WonderSwan_Color",
     )
 
+    /** Canonical FBNeo/MAME thumbnail stems for untagged classic arcade titles that require region/date suffixes on libretro-thumbnails. */
+    private val arcadeCanonicalStems = mapOf(
+        "cadillacs and dinosaurs" to listOf(
+            "Cadillacs and Dinosaurs (World 930201)",
+            "Cadillacs and Dinosaurs (USA 930201)",
+            "Cadillacs and Dinosaurs (Japan 930201)",
+        ),
+        "alien vs. predator" to listOf("Alien vs. Predator (Euro 940520)", "Alien vs. Predator (USA 940520)"),
+        "alien vs predator" to listOf("Alien vs. Predator (Euro 940520)", "Alien vs. Predator (USA 940520)"),
+        "captain commando" to listOf("Captain Commando (World 911202)", "Captain Commando (USA 910928)"),
+        "final fight" to listOf("Final Fight (World, set 1)", "Final Fight (USA, set 1)"),
+        "the punisher" to listOf("The Punisher (World 930422)", "The Punisher (USA 930422)"),
+        "punisher" to listOf("The Punisher (World 930422)", "The Punisher (USA 930422)"),
+        "metal slug" to listOf("Metal Slug - Super Vehicle-001"),
+        "metal slug x" to listOf("Metal Slug X - Super Vehicle-001 (NGM-2500 ~ NGH-2500)"),
+        "metal slug 3" to listOf("Metal Slug 3 (NGM-2560)"),
+        "street fighter ii" to listOf("Street Fighter II - The World Warrior (World 910522)"),
+        "street fighter iii 3rd strike" to listOf("Street Fighter III 3rd Strike - Fight for the Future (Euro 990608)"),
+        "marvel vs. capcom" to listOf("Marvel Vs. Capcom - Clash of Super Heroes (Euro 980123)", "Marvel Vs. Capcom - Clash of Super Heroes (USA 980123)"),
+        "dungeons & dragons shadow over mystara" to listOf("Dungeons & Dragons - Shadow over Mystara (Euro 960619)"),
+        "darkstalkers the night warriors" to listOf("Darkstalkers - The Night Warriors (Euro 940705)"),
+    )
+
     private val defaultRegionSuffixes = listOf(
         "(USA)",
+        "(USA) (En,Fr)",
+        "(USA) (En,Fr) (Rev 1)",
+        "(USA) (Rev 1)",
         "(USA, Europe)",
         "(World)",
         "(Japan, USA)",
@@ -162,11 +200,20 @@ object LibretroThumbnailHelper {
             val transforms = baseTransforms(rawTitle)
             if (!isArcade) {
                 val suffixes = when (sys) {
-                    "ps1" -> listOf("(USA)", "(USA) (Disc 1)", "(USA, Europe)", "(Europe)", "(World)")
+                    "ps1", "psx" -> listOf("(USA)", "(USA) (Disc 1)", "(USA) (En,Fr,Es)", "(USA, Europe)", "(Europe)", "(Europe) (En,Fr,De,Es,It)", "(Japan)", "(World)")
                     else -> defaultRegionSuffixes
                 }
                 for (suffix in suffixes) {
                     for (stem in transforms) {
+                        out += "$stem $suffix"
+                    }
+                }
+            } else {
+                // Arcade FBNeo/MAME titles on libretro-thumbnails require canonical region/date stems
+                val normKey = rawTitle.lowercase(Locale.ROOT).replace(Regex("""[:\-]+"""), " ").replace(Regex("""\s+"""), " ").trim()
+                arcadeCanonicalStems[normKey]?.let { out.addAll(it) }
+                for (suffix in listOf("(World)", "(USA)", "(Euro)", "(Japan)")) {
+                    for (stem in transforms.take(1)) {
                         out += "$stem $suffix"
                     }
                 }

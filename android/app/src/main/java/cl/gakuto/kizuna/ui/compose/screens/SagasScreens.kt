@@ -18,10 +18,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -29,10 +31,16 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Launch
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -53,16 +61,30 @@ import androidx.compose.foundation.focusable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cl.gakuto.kizuna.data.AppPreferences
 import cl.gakuto.kizuna.data.GameEntity
+import cl.gakuto.kizuna.launch.SteamGridDbClient
 import cl.gakuto.kizuna.sagas.SagaEntryItem
 import cl.gakuto.kizuna.sagas.SagaSnapshot
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import cl.gakuto.kizuna.ui.compose.OzViewModel
 import cl.gakuto.kizuna.ui.compose.components.ConsoleBadge
 import cl.gakuto.kizuna.ui.compose.components.OZ_NDS_COVER_ASPECT_RATIO
+import cl.gakuto.kizuna.ui.compose.components.OzFanartBackdrop
+import cl.gakuto.kizuna.ui.compose.components.OzHudCard
+import cl.gakuto.kizuna.ui.compose.components.OzHudChip
+import cl.gakuto.kizuna.ui.compose.components.OzHudSearchField
+import cl.gakuto.kizuna.ui.compose.components.OzHudTag
 import cl.gakuto.kizuna.ui.compose.components.OzCoverImage
 import cl.gakuto.kizuna.ui.compose.components.OzStatusPill
 import cl.gakuto.kizuna.ui.compose.theme.ConsolePalette
@@ -171,7 +193,21 @@ fun SagasGalleryScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            if (filtered.isEmpty()) {
+            if (sagas.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            color = OzColors.AccentPrimary,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(28.dp),
+                        )
+                        Text("Abriendo bóveda de sagas…", style = OzTypography.bodyMedium, color = OzColors.TextSecondary)
+                    }
+                }
+            } else if (filtered.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("No hay sagas con ese filtro", style = OzTypography.section, color = OzColors.TextPrimary)
@@ -217,20 +253,11 @@ private fun SagaSearchInput(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    OutlinedTextField(
+    OzHudSearchField(
         value = value,
         onValueChange = onValueChange,
-        placeholder = { Text("Buscar saga, creador o consola…", style = OzTypography.body) },
-        singleLine = true,
-        shape = OzShapes.medium,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = OzColors.Cyan,
-            unfocusedBorderColor = OzColors.Outline.copy(alpha = 0.45f),
-            focusedContainerColor = OzColors.Panel.copy(alpha = 0.9f),
-            unfocusedContainerColor = OzColors.Panel.copy(alpha = 0.72f),
-            focusedTextColor = OzColors.TextPrimary,
-            unfocusedTextColor = OzColors.TextPrimary,
-        ),
+        placeholder = "Buscar saga, creador o consola…",
+        onClear = if (value.isNotBlank()) ({ onValueChange("") }) else null,
         modifier = modifier,
     )
 }
@@ -242,24 +269,11 @@ private fun SagaScopeRow(
 ) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(SagasFilterScope.entries) { entry ->
-            val selected = entry == scope
-            FilterChip(
-                selected = selected,
+            OzHudChip(
+                label = entry.label,
+                selected = entry == scope,
+                compact = true,
                 onClick = { onSelect(entry) },
-                label = { Text(entry.label, style = OzTypography.meta) },
-                shape = OzShapes.pill,
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = OzColors.Cyan.copy(alpha = 0.18f),
-                    selectedLabelColor = OzColors.Cyan,
-                    containerColor = OzColors.Panel,
-                    labelColor = OzColors.TextSecondary,
-                ),
-                border = FilterChipDefaults.filterChipBorder(
-                    enabled = true,
-                    selected = selected,
-                    borderColor = OzColors.Outline.copy(alpha = 0.35f),
-                    selectedBorderColor = OzColors.Cyan.copy(alpha = 0.75f),
-                ),
             )
         }
     }
@@ -282,94 +296,74 @@ private fun SagaSpotlightCard(
     }
     val primaryConsole = saga.consoles.firstOrNull() ?: "snes"
 
-    Surface(
+    val spotlightShape = remember { RoundedCornerShape(16.dp) }
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(OzShapes.hero)
+            .height(148.dp)
+            .clip(spotlightShape)
+            .background(OzColors.SurfaceElevated)
             .clickable(onClick = onClick),
-        shape = OzShapes.hero,
-        color = OzColors.Panel,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
     ) {
-        Box(modifier = Modifier.fillMaxWidth().height(152.dp)) {
-            OzCoverImage(
-                candidates = bannerCands,
-                title = saga.name,
-                systemId = primaryConsole,
-                contentScale = ContentScale.Crop,
-                showTitleOnFallback = false,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                OzColors.DeepSpace.copy(alpha = 0.94f),
-                                OzColors.DeepSpace.copy(alpha = 0.80f),
-                                OzColors.DeepSpace.copy(alpha = 0.42f),
-                            ),
+        OzCoverImage(
+            candidates = bannerCands,
+            title = saga.name,
+            systemId = primaryConsole,
+            contentScale = ContentScale.Crop,
+            adaptiveBlur = false,
+            showTitleOnFallback = false,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            OzColors.Bg.copy(alpha = if (OzColors.isLightTheme) 0.92f else 0.90f),
+                            OzColors.Bg.copy(alpha = if (OzColors.isLightTheme) 0.72f else 0.68f),
+                            OzColors.Bg.copy(alpha = 0.28f),
                         ),
                     ),
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .height(114.dp)
-                        .aspectRatio(OZ_NDS_COVER_ASPECT_RATIO)
-                        .clip(OzShapes.medium)
-                        .border(1.5.dp, accent.copy(alpha = 0.8f), OzShapes.medium),
-                ) {
-                    OzCoverImage(
-                        candidates = keyArtCands,
-                        title = saga.name,
-                        systemId = primaryConsole,
-                        contentScale = ContentScale.Crop,
-                        showTitleOnFallback = true,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OzStatusPill("DESTACADA", accent)
-                        if (saga.localOwnedCount > 0) {
-                            OzStatusPill("${saga.localOwnedCount}/${saga.totalCount}", OzColors.Positive)
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        saga.name,
-                        style = OzTypography.hero,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        saga.tagline,
-                        style = OzTypography.meta,
-                        color = OzColors.TextPrimary.copy(alpha = 0.85f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        color = accent,
-                        trackColor = OzColors.PanelRaised.copy(alpha = 0.85f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(OzShapes.pill),
-                    )
+                ),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OzHudTag(text = "DESTACADA", accent = accent)
+                if (saga.localOwnedCount > 0) {
+                    OzHudTag(text = "${saga.localOwnedCount}/${saga.totalCount}", accent = OzColors.Positive)
                 }
             }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    saga.name.uppercase(),
+                    style = OzTypography.hero.copy(fontSize = 20.sp),
+                    color = OzColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    saga.tagline,
+                    style = OzTypography.bodyMedium.copy(fontSize = 12.sp),
+                    color = OzColors.TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            LinearProgressIndicator(
+                progress = { progress },
+                color = accent,
+                trackColor = OzColors.Surface.copy(alpha = 0.75f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp)),
+            )
         }
     }
 }
@@ -380,7 +374,7 @@ fun SagaBannerCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accent = remember(saga.accentHex) { ConsolePalette.parseHexColor(saga.accentHex, OzColors.HylianEmerald) }
+    val accent = remember(saga.accentHex) { ConsolePalette.parseHexColor(saga.accentHex, OzColors.AccentPrimary) }
     val progress = remember(saga.localOwnedCount, saga.totalCount) {
         if (saga.totalCount <= 0) 0f else (saga.localOwnedCount.toFloat() / saga.totalCount.toFloat()).coerceIn(0f, 1f)
     }
@@ -392,96 +386,87 @@ fun SagaBannerCard(
     val primaryConsole = saga.consoles.firstOrNull() ?: "snes"
     var focused by remember(saga.id) { mutableStateOf(false) }
     val scale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (focused) 1.05f else 1f,
+        targetValue = if (focused) 1.04f else 1f,
         animationSpec = androidx.compose.animation.core.tween(150),
         label = "saga-card-focus",
     )
+    val cardShape = remember { RoundedCornerShape(14.dp) }
 
-    Surface(
+    // Borderless rounded Saga tile (zero wireframe outlines in idle, soft purple glow on focus)
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(cl.gakuto.kizuna.ui.compose.components.OZ_IMMERSIVE_COVER_ASPECT_RATIO)
+            .aspectRatio(1f)
             .scale(scale)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
-            .clip(OzShapes.large)
+            .clip(cardShape)
+            .background(OzColors.SurfaceElevated)
             .clickable(onClick = onClick),
-        shape = OzShapes.large,
-        color = OzColors.Panel,
-        border = BorderStroke(if (focused) 2.5.dp else 1.dp, if (focused) OzColors.HylianGold else OzColors.HylianBorder),
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            OzCoverImage(
-                candidates = bannerCands,
-                title = saga.name,
-                systemId = primaryConsole,
-                contentScale = ContentScale.Crop,
-                adaptiveBlur = false,
-                showTitleOnFallback = true,
-                modifier = Modifier.fillMaxSize(),
-            )
+        OzCoverImage(
+            candidates = bannerCands,
+            title = saga.name,
+            systemId = primaryConsole,
+            contentScale = ContentScale.Crop,
+            adaptiveBlur = false,
+            showTitleOnFallback = true,
+            modifier = Modifier.fillMaxSize(),
+        )
 
-            // Readable dark Hylian gradient over official libretroArt background
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0f to OzColors.HylianBg.copy(alpha = 0.14f),
-                            0.46f to OzColors.HylianBg.copy(alpha = 0.45f),
-                            1f to OzColors.HylianBg.copy(alpha = 0.95f),
-                        ),
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.48f to Color(0xFF0A0D18).copy(alpha = 0.42f),
+                        1f to Color(0xFF0A0D18).copy(alpha = 0.92f),
                     ),
-            )
+                ),
+        )
 
-            // Owned progress / year badge in top-right corner
-            val badgeText = if (saga.localOwnedCount > 0) "${saga.localOwnedCount}/${saga.totalCount}" else "${saga.foundedYear}"
-            val badgeColor = if (saga.localOwnedCount > 0) OzColors.Positive else accent
+        val badgeText = if (saga.localOwnedCount > 0) "${saga.localOwnedCount}/${saga.totalCount}" else "${saga.foundedYear}"
+        val badgeColor = if (saga.localOwnedCount > 0) OzColors.Positive else accent
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp),
+        ) {
+            OzHudTag(text = badgeText, accent = badgeColor)
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(10.dp),
+        ) {
             Text(
-                text = badgeText,
-                style = OzTypography.meta.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                color = badgeColor,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(7.dp)
-                    .clip(OzShapes.pill)
-                    .background(OzColors.DeepSpace.copy(alpha = 0.86f))
-                    .border(1.dp, badgeColor.copy(alpha = 0.6f), OzShapes.pill)
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                saga.name,
+                style = OzTypography.cardTitle,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-
-            Column(
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "${saga.foundedYear} · ${saga.totalCount} juegos",
+                style = OzTypography.meta.copy(fontSize = 10.sp),
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(5.dp))
+            LinearProgressIndicator(
+                progress = { progress },
+                color = accent,
+                trackColor = Color.White.copy(alpha = 0.18f),
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(10.dp),
-            ) {
-                Text(
-                    saga.name,
-                    style = OzTypography.cardTitle,
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "${saga.foundedYear} · ${saga.totalCount} juegos",
-                    style = OzTypography.meta.copy(fontSize = 10.sp),
-                    color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(5.dp))
-                LinearProgressIndicator(
-                    progress = { progress },
-                    color = accent,
-                    trackColor = OzColors.PanelRaised.copy(alpha = 0.8f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(OzShapes.pill),
-                )
-            }
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp)),
+            )
         }
     }
 }
@@ -499,6 +484,7 @@ fun SagaDetailScreen(
     val auditReport by viewModel.sagaAuditReport.collectAsState()
     val isAuditing by viewModel.isAuditingSaga.collectAsState()
     val saga = remember(sagas, sagaId) { sagas.firstOrNull { it.id == sagaId } }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var onlyOwned by remember(sagaId) { mutableStateOf(false) }
     var ftpTargetGame by remember { mutableStateOf<GameEntity?>(null) }
 
@@ -516,7 +502,12 @@ fun SagaDetailScreen(
     }
 
     if (saga == null) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(OzColors.Bg),
+            contentAlignment = Alignment.Center,
+        ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Cargando saga…", style = OzTypography.section, color = OzColors.TextPrimary)
                 Spacer(Modifier.height(10.dp))
@@ -555,11 +546,11 @@ fun SagaDetailScreen(
                     item {
                         SagaHeroHeader(
                             saga = saga,
+                            preferences = viewModel.preferences,
                             accent = accent,
                             onlyOwned = onlyOwned,
                             onToggleOwned = { onlyOwned = it },
                             onBack = onBack,
-                            onPublishIisu = { viewModel.publishSagaToIisu(saga) },
                             isAuditing = isAuditing,
                             onAuditAi = { viewModel.auditSagaWithAi(saga) },
                         )
@@ -594,8 +585,12 @@ fun SagaDetailScreen(
                                 entries = rows[idx],
                                 columns = eraColumns,
                                 accent = accent,
-                                onOpenGame = onOpenGame,
-                                onSearchCatalog = onOpenCatalogSearch,
+                                onOpenEntry = { entry ->
+                                    scope.launch {
+                                        val game = viewModel.openOrMaterializeSagaEntry(entry)
+                                        onOpenGame(game.id)
+                                    }
+                                },
                             )
                         }
                     }
@@ -610,11 +605,11 @@ fun SagaDetailScreen(
                 item {
                     SagaHeroHeader(
                         saga = saga,
+                        preferences = viewModel.preferences,
                         accent = accent,
                         onlyOwned = onlyOwned,
                         onToggleOwned = { onlyOwned = it },
                         onBack = onBack,
-                        onPublishIisu = { viewModel.publishSagaToIisu(saga) },
                         isAuditing = isAuditing,
                         onAuditAi = { viewModel.auditSagaWithAi(saga) },
                     )
@@ -641,8 +636,12 @@ fun SagaDetailScreen(
                             entries = rows[idx],
                             columns = 3,
                             accent = accent,
-                            onOpenGame = onOpenGame,
-                            onSearchCatalog = onOpenCatalogSearch,
+                            onOpenEntry = { entry ->
+                                scope.launch {
+                                    val game = viewModel.openOrMaterializeSagaEntry(entry)
+                                    onOpenGame(game.id)
+                                }
+                            },
                         )
                     }
                 }
@@ -656,14 +655,15 @@ fun SagaDetailScreen(
 @Composable
 private fun SagaHeroHeader(
     saga: SagaSnapshot,
+    preferences: AppPreferences,
     accent: Color,
     onlyOwned: Boolean,
     onToggleOwned: (Boolean) -> Unit,
     onBack: () -> Unit,
-    onPublishIisu: () -> Unit,
     isAuditing: Boolean,
     onAuditAi: () -> Unit,
 ) {
+    val context = LocalContext.current
     val progress = if (saga.totalCount <= 0) 0f else (saga.localOwnedCount.toFloat() / saga.totalCount.toFloat()).coerceIn(0f, 1f)
     val bannerCands = remember(saga.id, saga.heroBannerUrl, saga.heroBannerCandidates) {
         saga.heroBannerCandidates.ifEmpty { listOf(saga.heroBannerUrl, saga.keyArtUrl) }
@@ -673,170 +673,305 @@ private fun SagaHeroHeader(
     }
     val primaryConsole = saga.consoles.firstOrNull() ?: "snes"
 
-    Surface(
-        shape = OzShapes.hero,
-        color = OzColors.Panel,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Box(modifier = Modifier.fillMaxWidth().height(210.dp)) {
-                OzCoverImage(
-                    candidates = bannerCands,
-                    title = saga.name,
-                    systemId = primaryConsole,
-                    contentScale = ContentScale.Crop,
-                    showTitleOnFallback = false,
-                    modifier = Modifier.fillMaxSize(),
+    // Official franchise logo via local cache -> SteamGridDB /logos (when API key is set) -> stylized franchise wordmark fallback
+    val sagaLogoKey = remember(saga.id) { "saga-${saga.id}" }
+    var franchiseLogoUrl by remember(saga.id) { mutableStateOf(preferences.cachedLogoUrl(sagaLogoKey)) }
+    var franchiseHeroes by remember(saga.id) { mutableStateOf<List<String>>(emptyList()) }
+    var franchiseLogoLoaded by remember(saga.id, franchiseLogoUrl) { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(saga.id, preferences.steamGridDbApiKey) {
+        val apiKey = preferences.steamGridDbApiKey.trim()
+        if (apiKey.isBlank()) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val matches = SteamGridDbClient.searchGames(saga.name, apiKey)
+                val normTarget = saga.name.trim().lowercase()
+                // Prefer exact or shortest franchise match (avoid sequels like "Super Mario Galaxy 2" for "Super Mario")
+                val match = matches.minByOrNull { candidate ->
+                    val normName = candidate.name.trim().lowercase()
+                    when {
+                        normName == normTarget -> 0
+                        normName == "$normTarget bros." || normName == "$normTarget bros" -> 1
+                        normName.startsWith(normTarget) && !Regex("""\b(2|3|4|ii|iii|galaxy|deluxe|remake|hd|collection)\b""").containsMatchIn(normName) -> 2 + normName.length
+                        normName.startsWith(normTarget) -> 50 + normName.length
+                        else -> 200 + normName.length
+                    }
+                } ?: return@runCatching
+                val logos = SteamGridDbClient.fetchAssets(match.id, "logos", apiKey)
+                val heroes = SteamGridDbClient.fetchAssets(match.id, "heroes", apiKey)
+                val resolvedLogo = logos.firstOrNull()?.url
+                if (!resolvedLogo.isNullOrBlank()) {
+                    franchiseLogoUrl = resolvedLogo
+                    preferences.setCachedLogoUrl(sagaLogoKey, resolvedLogo)
+                }
+                franchiseHeroes = heroes.take(4).map { it.url }.distinct()
+            }
+        }
+    }
+
+    val unifiedBannerCands = remember(franchiseHeroes, bannerCands) {
+        (franchiseHeroes + bannerCands).distinct()
+    }
+
+    val actionShape = remember { RoundedCornerShape(9.dp) }
+    // Unified frameless flagship Saga banner melting directly into OzColors.Bg (zero separated box)
+    Box(modifier = Modifier.fillMaxWidth()) {
+        OzFanartBackdrop(
+            candidates = unifiedBannerCands,
+            title = saga.name,
+            systemId = primaryConsole,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(276.dp),
+            rotateMillis = 6_500L,
+            fullBleedBottomMelt = true,
+            blurRadius = 6.dp,
+        )
+
+        Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(actionShape)
+                        .background(OzColors.SurfaceElevated.copy(alpha = 0.88f))
+                        .clickable(onClick = onBack)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Volver",
+                        tint = OzColors.AccentPrimary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        "VOLVER",
+                        style = OzTypography.meta.copy(fontSize = 10.sp),
+                        color = OzColors.TextPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .clip(actionShape)
+                            .background(OzColors.SurfaceElevated.copy(alpha = 0.90f))
+                            .clickable(enabled = !isAuditing, onClick = onAuditAi)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Revisar con IA",
+                            tint = OzColors.AccentPrimary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            if (isAuditing) "ANALIZANDO…" else "IA",
+                            style = OzTypography.meta.copy(fontSize = 10.sp),
+                            color = OzColors.AccentPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Unified Flagship Sagas Crest: Book icon + OZ SAGAS emblem + mastery badge (no floating card wrapper)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(OzColors.AccentPrimary, OzColors.AccentSecondary),
+                                ),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoStories,
+                            contentDescription = "Oz Sagas",
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                            Text(
+                                text = "OZ ARCHIVE",
+                                style = OzTypography.hudTag.copy(fontSize = 8.sp, letterSpacing = 1.6.sp),
+                                color = OzColors.AccentPrimary,
+                            )
+                            Text(
+                                text = "SAGAS",
+                                style = OzTypography.hero.copy(fontSize = 15.5.sp, letterSpacing = 2.8.sp),
+                                color = OzColors.TextPrimary,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(22.dp)
+                                .background(OzColors.TextSecondary.copy(alpha = 0.28f)),
+                        )
+                        Text(
+                            text = "${saga.totalCount} ENTREGAS",
+                            style = OzTypography.hudTag.copy(fontSize = 9.sp),
+                            color = OzColors.TextSecondary,
+                        )
+                    }
+                }
+                OzHudTag(
+                    text = "${(progress * 100).toInt()}% COMPLETADA",
+                    accent = if (OzColors.isLightTheme) OzColors.AccentPrimary else accent,
                 )
             }
+
+            Spacer(Modifier.height(8.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp)
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(1.dp))
                     .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                OzColors.DeepSpace.copy(alpha = 0.55f),
-                                OzColors.Panel.copy(alpha = 0.92f),
-                                OzColors.Panel,
+                        Brush.horizontalGradient(
+                            listOf(
+                                if (OzColors.isLightTheme) OzColors.AccentPrimary else accent,
+                                OzColors.AccentSecondary.copy(alpha = 0.45f),
+                                Color.Transparent,
                             ),
                         ),
                     ),
             )
 
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
+            Spacer(Modifier.height(12.dp))
+
+            // Centered Official Franchise Logo / Emblem directly over the fanart canvas
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        "‹ Volver",
-                        style = OzTypography.meta,
-                        color = OzColors.Cyan,
-                        modifier = Modifier
-                            .clip(OzShapes.pill)
-                            .background(OzColors.DeepSpace.copy(alpha = 0.72f))
-                            .border(1.dp, OzColors.Cyan.copy(alpha = 0.45f), OzShapes.pill)
-                            .clickable(onClick = onBack)
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = onAuditAi,
-                            enabled = !isAuditing,
-                            shape = OzShapes.pill,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = OzColors.PanelRaised.copy(alpha = 0.92f),
-                                contentColor = OzColors.Cyan,
-                            ),
-                            border = BorderStroke(1.dp, OzColors.Cyan.copy(alpha = 0.55f)),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text(if (isAuditing) "Analizando…" else "✨ Revisar con IA", style = OzTypography.meta)
-                        }
-                        Button(
-                            onClick = onPublishIisu,
-                            shape = OzShapes.pill,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = OzColors.PanelRaised.copy(alpha = 0.92f),
-                                contentColor = OzColors.Gold,
-                            ),
-                            border = BorderStroke(1.dp, OzColors.Gold.copy(alpha = 0.55f)),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text("📂 Publicar en iiSU", style = OzTypography.meta)
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .width(92.dp)
-                            .aspectRatio(OZ_NDS_COVER_ASPECT_RATIO)
-                            .clip(OzShapes.medium)
-                            .background(OzColors.PanelRaised)
-                            .border(1.5.dp, accent.copy(alpha = 0.75f), OzShapes.medium),
-                    ) {
-                        OzCoverImage(
-                            candidates = keyArtCands,
-                            title = saga.name,
-                            systemId = primaryConsole,
-                            contentScale = ContentScale.Crop,
-                            showTitleOnFallback = true,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("SAGA CRONOLÓGICA", style = OzTypography.meta.copy(fontSize = 10.sp), color = accent)
-                        Text(saga.name, style = OzTypography.hero, color = OzColors.TextPrimary)
+                    if (!franchiseLogoLoaded) {
                         Text(
-                            "Desde ${saga.foundedYear} · ${saga.creator}",
-                            style = OzTypography.meta,
-                            color = OzColors.TextSecondary,
+                            text = saga.name.uppercase(),
+                            style = OzTypography.hero.copy(
+                                fontSize = 28.sp,
+                                lineHeight = 32.sp,
+                                letterSpacing = 2.4.sp,
+                                fontWeight = FontWeight.Black,
+                            ),
+                            color = OzColors.TextPrimary,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(6.dp))
-                        Text(saga.tagline, style = OzTypography.body, color = OzColors.TextPrimary.copy(alpha = 0.9f))
+                    }
+                    if (!franchiseLogoUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(franchiseLogoUrl)
+                                .crossfade(180)
+                                .build(),
+                            contentDescription = saga.name,
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.Center,
+                            onSuccess = { franchiseLogoLoaded = true },
+                            onError = { franchiseLogoLoaded = false },
+                            modifier = Modifier
+                                .fillMaxWidth(0.86f)
+                                .heightIn(max = 64.dp),
+                        )
                     }
                 }
-
-                Spacer(Modifier.height(12.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    saga.consoles.forEach { sys -> ConsoleBadge(systemId = sys) }
-                }
-
-                Spacer(Modifier.height(12.dp))
-                LinearProgressIndicator(
-                    progress = { progress },
-                    color = accent,
-                    trackColor = OzColors.PanelRaised,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(7.dp)
-                        .clip(OzShapes.pill),
-                )
-                Spacer(Modifier.height(6.dp))
                 Text(
-                    "${saga.localOwnedCount} de ${saga.totalCount} entregas en tu bóveda · ${saga.catalogCount} en catálogo",
-                    style = OzTypography.meta,
+                    "Desde ${saga.foundedYear} · ${saga.creator}",
+                    style = OzTypography.meta.copy(fontSize = 10.5.sp),
                     color = OzColors.TextSecondary,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
+                Text(
+                    saga.tagline,
+                    style = OzTypography.body.copy(fontSize = 12.5.sp, lineHeight = 17.5.sp),
+                    color = OzColors.TextPrimary.copy(alpha = 0.88f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
 
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = !onlyOwned,
-                        onClick = { onToggleOwned(false) },
-                        label = { Text("Cronología (${saga.totalCount})", style = OzTypography.meta) },
-                        shape = OzShapes.pill,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = accent.copy(alpha = 0.22f),
-                            selectedLabelColor = accent,
-                            containerColor = OzColors.PanelRaised,
-                            labelColor = OzColors.TextSecondary,
-                        ),
-                    )
-                    FilterChip(
-                        selected = onlyOwned,
-                        onClick = { onToggleOwned(true) },
-                        label = { Text("Disponibles (${saga.catalogCount + saga.localOwnedCount})", style = OzTypography.meta) },
-                        shape = OzShapes.pill,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = OzColors.Positive.copy(alpha = 0.22f),
-                            selectedLabelColor = OzColors.Positive,
-                            containerColor = OzColors.PanelRaised,
-                            labelColor = OzColors.TextSecondary,
-                        ),
-                    )
+            Spacer(Modifier.height(10.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                saga.consoles.forEach { sys ->
+                    val meta = ConsolePalette.forSystem(sys)
+                    OzHudTag(text = meta.shortLabel, accent = meta.accent)
                 }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            LinearProgressIndicator(
+                progress = { progress },
+                color = accent,
+                trackColor = OzColors.SurfaceElevated,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(4.dp)),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "${saga.localOwnedCount} de ${saga.totalCount} entregas en tu bóveda · ${saga.catalogCount} en catálogo",
+                style = OzTypography.meta.copy(fontSize = 10.sp),
+                color = OzColors.TextSecondary,
+            )
+
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OzHudChip(
+                    label = "Cronología (${saga.totalCount})",
+                    selected = !onlyOwned,
+                    compact = true,
+                    accent = accent,
+                    onClick = { onToggleOwned(false) },
+                )
+                OzHudChip(
+                    label = "Disponibles (${saga.catalogCount + saga.localOwnedCount})",
+                    selected = onlyOwned,
+                    compact = true,
+                    accent = OzColors.Positive,
+                    onClick = { onToggleOwned(true) },
+                )
             }
         }
     }
@@ -844,17 +979,25 @@ private fun SagaHeroHeader(
 
 @Composable
 private fun SagaHistoryBox(saga: SagaSnapshot, accent: Color) {
-    Surface(
-        shape = OzShapes.large,
-        color = OzColors.PanelRaised.copy(alpha = 0.72f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
-        modifier = Modifier.fillMaxWidth(),
+    val headingColor = if (OzColors.isLightTheme) OzColors.AccentPrimary else accent
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text("Sobre la saga", style = OzTypography.cardTitle, color = accent)
-            Spacer(Modifier.height(6.dp))
-            Text(saga.history, style = OzTypography.body, color = OzColors.TextPrimary.copy(alpha = 0.92f))
-        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(OzColors.TextSecondary.copy(alpha = 0.14f)),
+        )
+        Text("SOBRE LA SAGA", style = OzTypography.meta.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold), color = headingColor)
+        Text(
+            saga.history,
+            style = OzTypography.body.copy(fontSize = 13.5.sp, lineHeight = 20.sp),
+            color = OzColors.TextPrimary.copy(alpha = 0.92f),
+        )
     }
 }
 
@@ -863,14 +1006,14 @@ private fun SagaEraHeader(era: String, accent: Color) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 2.dp),
+            .padding(top = 10.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .width(4.dp)
-                .height(16.dp)
-                .clip(OzShapes.pill)
+                .width(3.dp)
+                .height(15.dp)
+                .clip(RoundedCornerShape(2.dp))
                 .background(accent),
         )
         Spacer(Modifier.width(8.dp))
@@ -887,8 +1030,7 @@ private fun SagaEraGridRow(
     entries: List<SagaEntryItem>,
     columns: Int,
     accent: Color,
-    onOpenGame: (String) -> Unit,
-    onSearchCatalog: (String) -> Unit,
+    onOpenEntry: (SagaEntryItem) -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -899,10 +1041,7 @@ private fun SagaEraGridRow(
                 entry = entry,
                 accent = accent,
                 modifier = Modifier.weight(1f),
-                onClick = {
-                    val game = entry.game
-                    if (game != null) onOpenGame(game.id) else onSearchCatalog(entry.minervaQuery)
-                },
+                onClick = { onOpenEntry(entry) },
             )
         }
         repeat((columns - entries.size).coerceAtLeast(0)) {
@@ -934,59 +1073,56 @@ private fun SagaEraCoverCard(
     val statusLabel = when {
         entry.localOwned -> "Listo"
         entry.inCatalog -> "Catálogo"
-        else -> "Buscar"
+        else -> "Descargar"
     }
 
-    Surface(
-        shape = OzShapes.medium,
-        color = OzColors.PanelRaised.copy(alpha = if (entry.game != null) 0.88f else 0.48f),
-        border = BorderStroke(1.dp, borderColor),
+    Column(
         modifier = modifier
-            .clip(OzShapes.medium)
-            .clickable(onClick = onClick),
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (entry.game != null) OzColors.Surface else OzColors.Surface.copy(alpha = 0.55f))
+            .clickable(onClick = onClick)
+            .padding(8.dp),
     ) {
-        Column(modifier = Modifier.padding(8.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(OZ_NDS_COVER_ASPECT_RATIO)
+                .clip(RoundedCornerShape(8.dp))
+                .background(OzColors.Bg.copy(alpha = 0.65f)),
+        ) {
+            OzCoverImage(
+                candidates = coverCands,
+                title = entry.title,
+                systemId = entry.consoleKey,
+                contentScale = ContentScale.Crop,
+                showTitleOnFallback = true,
+                modifier = Modifier.fillMaxSize(),
+            )
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(OZ_NDS_COVER_ASPECT_RATIO)
-                    .clip(OzShapes.small)
-                    .background(OzColors.DeepSpace.copy(alpha = 0.65f)),
-            ) {
-                OzCoverImage(
-                    candidates = coverCands,
-                    title = entry.title,
-                    systemId = entry.consoleKey,
-                    contentScale = ContentScale.Crop,
-                    showTitleOnFallback = true,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(statusDotColor),
-                )
-            }
-            Spacer(Modifier.height(7.dp))
-            Text(
-                entry.title,
-                style = OzTypography.cardTitle.copy(fontSize = 12.sp, lineHeight = 15.sp),
-                color = OzColors.TextPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                statusLabel,
-                style = OzTypography.meta.copy(fontSize = 10.sp),
-                color = statusDotColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(statusDotColor),
             )
         }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            entry.title,
+            style = OzTypography.cardTitle.copy(fontSize = 11.5.sp, lineHeight = 14.5.sp),
+            color = OzColors.TextPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            statusLabel,
+            style = OzTypography.meta.copy(fontSize = 9.5.sp),
+            color = statusDotColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

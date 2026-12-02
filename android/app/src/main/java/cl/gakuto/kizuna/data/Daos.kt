@@ -218,6 +218,12 @@ interface SyncMetadataDao {
     @Query("UPDATE game_sync_metadata SET dirty = 0, hubRevision = :revision WHERE gameId IN (:gameIds)")
     suspend fun markSynced(gameIds: List<String>, revision: Long)
 
+    @Query(
+        "UPDATE game_sync_metadata SET dirty = 0, hubRevision = :revision " +
+            "WHERE gameId = :gameId AND localUpdatedAt = :localUpdatedAt",
+    )
+    suspend fun markSyncedIfUnchanged(gameId: String, localUpdatedAt: Long, revision: Long): Int
+
     @Query("SELECT * FROM sync_state WHERE hubId = :hubId LIMIT 1")
     suspend fun getSyncState(hubId: String): SyncStateEntity?
 

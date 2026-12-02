@@ -317,11 +317,11 @@ internal val GbaSourceIndexCatalog = CartridgeSourceIndexCatalog(
     SourceIndexCatalogConfig(
         platformId = "gba", platformName = "Game Boy Advance",
         thumbnailRepo = "Nintendo_-_Game_Boy_Advance",
-        coreId = "mgba_libretro_android.so", virtualExtension = "gba", launchValidated = false,
+        coreId = "mgba_libretro_android.so", virtualExtension = "gba", launchValidated = true,
         shardAsset = "source-index/gba.json.gz.bin",
         shardSha256 = "6ff70a3763fbbd6871c7e9a29135161c84deec4144d470ff5bb993d519d2af50",
         projectionPrefix = "oz-source-index-gba-game-",
-        acquisitionEnabled = false,
+        acquisitionEnabled = true,
     ),
 )
 

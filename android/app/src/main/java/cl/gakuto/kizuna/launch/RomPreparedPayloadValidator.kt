@@ -10,17 +10,17 @@ import java.io.File
  * disc instead of applying the binary-size threshold to the playlist itself.
  */
 object RomPreparedPayloadValidator {
-    fun validate(file: File) {
+    fun validate(file: File, systemId: String? = null) {
         if (file.extension.equals("m3u", ignoreCase = true)) {
-            validateMultiDiscPlaylist(file)
+            validateMultiDiscPlaylist(file, systemId)
         } else {
-            require(file.length() > MIN_BINARY_PAYLOAD_BYTES) {
+            require(RomPayloadPolicy.isPlausibleSize(systemId, file.length(), file.extension)) {
                 "El archivo preparado está vacío o incompleto."
             }
         }
     }
 
-    private fun validateMultiDiscPlaylist(playlist: File) {
+    private fun validateMultiDiscPlaylist(playlist: File, systemId: String?) {
         require(playlist.length() in 1..MAX_PLAYLIST_BYTES) {
             "La lista multidisco está vacía o tiene un tamaño inválido."
         }
@@ -46,7 +46,7 @@ object RomPreparedPayloadValidator {
             require(disc.isFile && disc.canRead()) {
                 "No se encontró el disco ${index + 1} junto a la lista multidisco."
             }
-            require(disc.length() > MIN_BINARY_PAYLOAD_BYTES) {
+            require(RomPayloadPolicy.isPlausibleSize(systemId, disc.length(), disc.extension)) {
                 "El disco ${index + 1} está vacío o incompleto."
             }
         }
@@ -61,6 +61,5 @@ object RomPreparedPayloadValidator {
             value != "." &&
             value != ".."
 
-    private const val MIN_BINARY_PAYLOAD_BYTES = 4_096L
     private const val MAX_PLAYLIST_BYTES = 64L * 1_024L
 }

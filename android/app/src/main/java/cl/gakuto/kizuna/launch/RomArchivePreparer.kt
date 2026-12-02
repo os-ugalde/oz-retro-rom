@@ -120,6 +120,13 @@ object RomArchivePreparer {
             }
             val target = targetForName(safeName)
             target.parentFile?.mkdirs()
+            // Check StatFs against the exact uncompressed entry size declared in the ZIP central directory.
+            if (selected.size > 0L) {
+                RomPayloadPolicy.requireSpace(
+                    target.parentFile ?: downloaded.parentFile ?: File("."),
+                    RomPayloadPolicy.requiredExtractionBytes(selected.size),
+                )
+            }
             var copied = 0L
             zip.getInputStream(selected).buffered().use { input ->
                 FileOutputStream(target, false).buffered().use { output ->
@@ -135,7 +142,10 @@ object RomArchivePreparer {
                     }
                 }
             }
-            require(copied > 4_096L) { "La ROM extraída está vacía o incompleta." }
+            val extractedExt = safeName.substringAfterLast('.', "")
+            require(RomPayloadPolicy.isPlausibleSize(systemId, copied, extractedExt)) {
+                "La ROM extraída está vacía o incompleta."
+            }
             PreparedZipEntry(selected.name, target)
         }
     }

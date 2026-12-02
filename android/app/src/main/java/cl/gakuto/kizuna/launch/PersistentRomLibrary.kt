@@ -234,11 +234,7 @@ class PersistentRomLibrary(
             }
         try {
             writePreparedDurably(target.uri, prepared)
-
-            val written = queryLength(target.uri)
-            require(written <= 0L || written == prepared.length()) {
-                "La copia persistente quedó incompleta ($written de ${prepared.length()} bytes)."
-            }
+            verifyWritten(target.uri, prepared.length(), expectedSha, "La copia persistente")
 
             val record = StoredRom(
                 gameId = game.id,
@@ -262,10 +258,10 @@ class PersistentRomLibrary(
             }
             val finalUri = target.uri
             val finalDisplayName = target.name ?: targetName
-            val persistedLength = queryLength(finalUri)
-            require(canRead(finalUri) && (persistedLength <= 0L || persistedLength == record.bytes)) {
-                "La ROM persistida no coincide con el tamaÃ±o esperado."
+            require(canRead(finalUri)) {
+                "La ROM persistida no se puede leer tras completar el guardado."
             }
+            verifyWritten(finalUri, record.bytes, record.sha256, "La ROM persistida")
             val complete = record.copy(
                 state = LocalReleaseState.COMPLETE,
                 displayName = finalDisplayName,
@@ -317,39 +313,65 @@ class PersistentRomLibrary(
                 ?: error("No pude crear la carpeta $folderName dentro de la biblioteca ROMs.")
         }
 
+        // Clean any leftover pending markers from an interrupted previous attempt for this game.
+        reconcilePendingMarkers(game)
+
+        // Crash protection matching persist(): write every disc and the M3U under hidden pending
+        // markers, verify every artifact, and rename to final names only after verification succeeds.
+        val recordKey = legacyRecordKey(game.id)
+        val pendingKey = pendingIntentKey(recordKey)
+        val discMarkers = preparedDiscs.map { (item, _) -> pendingMarkerName(recordKey, "d${item.discIndex}") }
+        val playlistMarker = pendingMarkerName(recordKey, "m3u")
+        savePendingIntent(pendingKey, game.id, markerNames = discMarkers + playlistMarker)
         val created = mutableListOf<DocumentFile>()
         try {
-            val storedMembers = preparedDiscs.map { (item, prepared) ->
-                val desiredName = safeFileName(prepared.name)
-                val targetName = if (destination.findFile(desiredName) == null) desiredName
-                    else uniqueFileName(destination, desiredName)
-                val target = destination.createFile(mimeType(targetName), targetName)
-                    ?: error("Android no permitió crear $targetName en la biblioteca ROMs.")
+            val writtenDiscs = preparedDiscs.mapIndexed { index, (item, prepared) ->
+                val target = destination.createFile(mimeType(prepared.name), discMarkers[index])
+                    ?: error("Android no permitió crear el ${item.discLabel.lowercase()} en la biblioteca ROMs.")
                 created += target
                 writePreparedDurably(target.uri, prepared)
-                val written = queryLength(target.uri)
-                require(written <= 0L || written == prepared.length()) {
-                    "La copia del ${item.discLabel.lowercase()} quedó incompleta ($written de ${prepared.length()} bytes)."
+                val expectedSha = sha256(prepared)
+                verifyWritten(target.uri, prepared.length(), expectedSha, "La copia del ${item.discLabel.lowercase()}")
+                WrittenDisc(item, prepared, target, expectedSha)
+            }
+
+            val storedMembers = writtenDiscs.map { disc ->
+                val desiredName = safeFileName(disc.prepared.name)
+                val targetName = if (destination.findFile(desiredName) == null) desiredName
+                    else uniqueFileName(destination, desiredName)
+                require(disc.target.renameTo(targetName)) {
+                    "Android no pudo completar el rename del ${disc.item.discLabel.lowercase()}."
                 }
+                val finalDiscUri = disc.target.uri
+                require(canRead(finalDiscUri)) {
+                    "El ${disc.item.discLabel.lowercase()} no se puede leer tras completar el guardado."
+                }
+                verifyWritten(finalDiscUri, disc.prepared.length(), disc.sha256, "El ${disc.item.discLabel.lowercase()}")
                 StoredRomMember(
-                    discIndex = item.discIndex,
-                    discLabel = item.discLabel,
-                    displayName = target.name ?: targetName,
-                    uri = target.uri,
-                    bytes = prepared.length(),
-                    sha256 = sha256(prepared),
+                    discIndex = disc.item.discIndex,
+                    discLabel = disc.item.discLabel,
+                    displayName = disc.target.name ?: targetName,
+                    uri = finalDiscUri,
+                    bytes = disc.prepared.length(),
+                    sha256 = disc.sha256,
                 )
             }
 
             val playlistText = M3uPlaylist.content(storedMembers.map { it.displayName })
+            val playlistBytesArray = playlistText.toByteArray(Charsets.UTF_8)
+            val playlistBytes = playlistBytesArray.size.toLong()
+            val playlistSha = sha256(playlistBytesArray)
             val desiredPlaylistName = safeFileName(set.playlistName)
-            val playlistName = if (destination.findFile(desiredPlaylistName) == null) desiredPlaylistName
-                else uniqueFileName(destination, desiredPlaylistName)
-            val playlist = destination.createFile("audio/x-mpegurl", playlistName)
-                ?: error("Android no permitió crear la lista multidisco $playlistName.")
+            val playlist = destination.createFile("audio/x-mpegurl", playlistMarker)
+                ?: error("Android no permitió crear la lista multidisco $desiredPlaylistName.")
             created += playlist
             writeTextDurably(playlist.uri, playlistText)
-            val playlistBytes = playlistText.toByteArray(Charsets.UTF_8).size.toLong()
+            verifyWritten(playlist.uri, playlistBytes, playlistSha, "La lista multidisco")
+            val playlistName = if (destination.findFile(desiredPlaylistName) == null) desiredPlaylistName
+                else uniqueFileName(destination, desiredPlaylistName)
+            require(playlist.renameTo(playlistName)) { "Android no pudo completar el rename de la lista multidisco." }
+            require(canRead(playlist.uri)) { "La lista multidisco no se puede leer tras completar el guardado." }
+            verifyWritten(playlist.uri, playlistBytes, playlistSha, "La lista multidisco")
             val record = StoredRom(
                 gameId = game.id,
                 systemId = game.systemId,
@@ -358,11 +380,12 @@ class PersistentRomLibrary(
                 uri = playlist.uri,
                 treeUri = treeUri,
                 bytes = storedMembers.sumOf { it.bytes } + playlistBytes,
-                sha256 = sha256(playlistText.toByteArray(Charsets.UTF_8)),
+                sha256 = playlistSha,
                 savedAt = System.currentTimeMillis(),
                 members = storedMembers,
             )
             saveRecord(record)
+            clearPendingIntent(pendingKey)
             database.gameDao().updateLocalState(
                 game.id,
                 record.uri.toString(),
@@ -371,7 +394,32 @@ class PersistentRomLibrary(
             record
         } catch (error: Throwable) {
             created.asReversed().forEach { document -> runCatching { document.delete() } }
+            clearPendingIntent(pendingKey)
             throw error
+        }
+    }
+
+    private class WrittenDisc(
+        val item: RomDownloadSetItem,
+        val prepared: File,
+        val target: DocumentFile,
+        val sha256: String,
+    )
+
+    /**
+     * Verifies a SAF file really contains [expectedBytes] (> 0).
+     * Never trusts size <= 0: if the provider reports 0 or unknown (-1), reads back and checks SHA-256.
+     */
+    private fun verifyWritten(uri: Uri, expectedBytes: Long, expectedSha: String, label: String) {
+        require(expectedBytes > 0L) { "$label está vacía (0 bytes)." }
+        val written = queryLength(uri)
+        if (written > 0L) {
+            require(written == expectedBytes) { "$label quedó incompleta ($written de $expectedBytes bytes)." }
+            return
+        }
+        val actualSha = sha256(uri)
+        require(actualSha != null && actualSha.equals(expectedSha, ignoreCase = true)) {
+            "$label quedó vacía o corrupta: el tamaño informado es $written y el contenido no coincide."
         }
     }
 
@@ -691,12 +739,20 @@ class PersistentRomLibrary(
 
     private fun pendingIntentKey(recordKey: String): String = "pending.$recordKey"
 
-    private fun pendingMarkerName(recordKey: String): String = ".oz-pending-${recordKey.removePrefix("rom.v3.")}.part"
+    private fun pendingMarkerName(recordKey: String, part: String? = null): String =
+        ".oz-pending-${recordKey.removePrefix("rom.v3.")}${part?.let { "-$it" }.orEmpty()}.part"
 
-    private fun savePendingIntent(key: String, gameId: String, markerName: String) {
+    private fun savePendingIntent(key: String, gameId: String, markerName: String) =
+        savePendingIntent(key, gameId, listOf(markerName))
+
+    private fun savePendingIntent(key: String, gameId: String, markerNames: List<String>) {
         records.edit().putString(
             key,
-            JSONObject().put("gameId", gameId).put("markerName", markerName).toString(),
+            JSONObject()
+                .put("gameId", gameId)
+                .put("markerName", markerNames.first())
+                .put("markerNames", org.json.JSONArray(markerNames))
+                .toString(),
         ).commit()
     }
 
@@ -714,8 +770,13 @@ class PersistentRomLibrary(
             .mapNotNull { (key, raw) -> runCatching { key to JSONObject(raw as String) }.getOrNull() }
             .filter { (_, json) -> json.optString("gameId") == game.id }
             .forEach { (key, json) ->
-                destination.findFile(json.optString("markerName"))?.let { marker ->
-                    if (marker.name?.startsWith(".oz-pending-") == true) runCatching { marker.delete() }
+                val names = json.optJSONArray("markerNames")
+                    ?.let { array -> (0 until array.length()).map(array::optString) }
+                    ?: listOf(json.optString("markerName"))
+                names.filter(String::isNotBlank).forEach { name ->
+                    destination.findFile(name)?.let { marker ->
+                        if (marker.name?.startsWith(".oz-pending-") == true) runCatching { marker.delete() }
+                    }
                 }
                 clearPendingIntent(key)
             }

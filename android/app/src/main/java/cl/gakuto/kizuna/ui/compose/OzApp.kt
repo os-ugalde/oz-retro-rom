@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,8 +36,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LocalLibrary
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.ui.input.pointer.pointerInput
+import cl.gakuto.kizuna.ui.InternetArchiveLoginActivity
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -91,6 +101,7 @@ import cl.gakuto.kizuna.ui.compose.components.OzArtworkPicker
 import cl.gakuto.kizuna.ui.compose.components.OzBrandEmblem
 import cl.gakuto.kizuna.ui.compose.components.OzChamferShape
 import cl.gakuto.kizuna.ui.compose.components.OzCollectionPicker
+import cl.gakuto.kizuna.ui.compose.components.OzOnboardingTutorial
 import cl.gakuto.kizuna.ui.compose.components.ozHudBorderBrush
 import cl.gakuto.kizuna.ui.compose.components.ozNeonGlow
 import cl.gakuto.kizuna.ui.compose.screens.CatalogHubScreen
@@ -107,9 +118,11 @@ import cl.gakuto.kizuna.ui.compose.screens.SmartListDetailScreen
 import cl.gakuto.kizuna.ui.compose.surface.OzQuickMenu
 import cl.gakuto.kizuna.ui.compose.surface.OzTileSize
 import cl.gakuto.kizuna.ui.compose.theme.LocalOzShellLayout
+import cl.gakuto.kizuna.ui.compose.theme.LocalOzStrings
 import cl.gakuto.kizuna.ui.compose.theme.OzColors
 import cl.gakuto.kizuna.ui.compose.theme.OzShellLayout
 import cl.gakuto.kizuna.ui.compose.theme.OzTypography
+import cl.gakuto.kizuna.ui.compose.theme.ozStringsFor
 import cl.gakuto.kizuna.ui.compose.screens.GameDetailScreen as VaultGameDetailScreen
 
 private sealed class TopDestination(val route: String, val label: String, val shortLabel: String) {
@@ -150,6 +163,7 @@ fun OzApp(viewModel: OzViewModel) {
     val navController = rememberNavController()
     val context = LocalContext.current
     var showSplash by rememberSaveable { mutableStateOf(true) }
+    var showOnboarding by rememberSaveable { mutableStateOf(!viewModel.preferences.onboardingCompleted) }
     var searchFocusCommand by remember { mutableStateOf(0) }
     var activitySheetExpanded by remember { mutableStateOf(false) }
 
@@ -169,7 +183,10 @@ fun OzApp(viewModel: OzViewModel) {
     val pcHubSseConnected by viewModel.pcHubSseConnected.collectAsStateWithLifecycle()
     val latestHubEvent by viewModel.latestHubEvent.collectAsStateWithLifecycle()
     val quickResumeHero by viewModel.quickResumeHero.collectAsStateWithLifecycle()
+    val inlineDownloads by viewModel.inlineDownloads.collectAsStateWithLifecycle()
     val themeMode by viewModel.appThemeMode.collectAsStateWithLifecycle()
+    val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
+    val ozStrings = remember(appLanguage) { ozStringsFor(appLanguage) }
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { message ->
@@ -219,6 +236,13 @@ fun OzApp(viewModel: OzViewModel) {
             expanded = activitySheetExpanded,
             onToggleExpanded = { activitySheetExpanded = !activitySheetExpanded },
             onOpenFtpModal = { showFtpConfig = true },
+            inlineDownloads = inlineDownloads,
+            onOpenGame = { gameId ->
+                activitySheetExpanded = false
+                viewModel.openGame(gameId)
+                navController.navigate("game/$gameId")
+            },
+            onCancelInlineDownload = { gameId -> viewModel.cancelInlineDownload(gameId) },
         )
     }
 
@@ -286,7 +310,10 @@ fun OzApp(viewModel: OzViewModel) {
         // Dedicated landscape branch: maxWidth > maxHeight && maxHeight < 540.dp → left rail.
         val shellLayout = resolveOzShellLayout(maxWidth, maxHeight)
 
-        CompositionLocalProvider(LocalOzShellLayout provides shellLayout) {
+        CompositionLocalProvider(
+            LocalOzShellLayout provides shellLayout,
+            LocalOzStrings provides ozStrings,
+        ) {
             when (shellLayout) {
                 OzShellLayout.LANDSCAPE_HANDHELD -> {
                     Row(Modifier.fillMaxSize()) {
@@ -344,11 +371,34 @@ fun OzApp(viewModel: OzViewModel) {
                     Column(Modifier.fillMaxSize()) {
                         OzMobileHeader(
                             sseConnected = pcHubSseConnected,
+                            isSyncing = artworkSyncUi.running,
                             onHome = { navController.navigateTop(TopDestination.Home.route) },
+                            onSync = { viewModel.syncAllArtwork(includePcHub = true) },
                             onOpenPcHub = openPcHub,
                             onOpenSettings = openSettings,
                         )
-                        navHostContent(Modifier.weight(1f).fillMaxWidth())
+                        val swipeModifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .pointerInput(currentRoute) {
+                                val currentIdx = dockDestinations.indexOfFirst { it.route == currentRoute }
+                                if (currentIdx < 0) return@pointerInput
+                                var totalDrag = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = { totalDrag = 0f },
+                                    onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
+                                    onDragEnd = {
+                                        val thresholdPx = 72.dp.toPx()
+                                        if (totalDrag < -thresholdPx && currentIdx < dockDestinations.lastIndex) {
+                                            navController.navigateTop(dockDestinations[currentIdx + 1].route)
+                                        } else if (totalDrag > thresholdPx && currentIdx > 0) {
+                                            navController.navigateTop(dockDestinations[currentIdx - 1].route)
+                                        }
+                                        totalDrag = 0f
+                                    },
+                                )
+                            }
+                        navHostContent(swipeModifier)
                         activitySheet()
                         OzCenterDock(
                             navController = navController,
@@ -421,6 +471,25 @@ fun OzApp(viewModel: OzViewModel) {
                 )
             }
 
+            if (!showSplash && showOnboarding) {
+                OzOnboardingTutorial(
+                    onFinish = {
+                        viewModel.preferences.onboardingCompleted = true
+                        showOnboarding = false
+                    },
+                    initialSteamGridKey = viewModel.preferences.steamGridDbApiKey,
+                    onSaveSteamGridKey = { key -> viewModel.preferences.steamGridDbApiKey = key },
+                    onOpenInternetArchiveLogin = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(context, InternetArchiveLoginActivity::class.java)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    },
+                )
+            }
+
             HylianSplashOverlay(
                 visible = showSplash,
                 onDismiss = { showSplash = false },
@@ -442,7 +511,23 @@ private fun OzNavHost(
     val launchRetroArch: (GameEntity) -> Unit = { g ->
         context.startActivity(Intent(context, SessionActivity::class.java).putExtra(SessionActivity.EXTRA_GAME_ID, g.id))
     }
-    NavHost(navController, startDestination = TopDestination.Home.route, modifier = modifier) {
+    NavHost(
+        navController = navController,
+        startDestination = TopDestination.Home.route,
+        modifier = modifier,
+        enterTransition = {
+            fadeIn(animationSpec = tween(220)) + scaleIn(initialScale = 0.97f, animationSpec = tween(220))
+        },
+        exitTransition = {
+            fadeOut(animationSpec = tween(170))
+        },
+        popEnterTransition = {
+            fadeIn(animationSpec = tween(200)) + scaleIn(initialScale = 0.98f, animationSpec = tween(200))
+        },
+        popExitTransition = {
+            fadeOut(animationSpec = tween(160)) + scaleOut(targetScale = 0.97f, animationSpec = tween(160))
+        },
+    ) {
         composable(TopDestination.Home.route) {
             OzHomeScreen(
                 viewModel = viewModel,
@@ -612,37 +697,24 @@ private fun OzRailItem(
 ) {
     var focused by remember { mutableStateOf(false) }
     val active = selected || focused
-    val chipShape = remember { OzChamferShape(5.dp) }
+    val shadowTone = if (OzColors.isLightTheme) OzColors.AccentPrimary else OzColors.AccentSecondary
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .width(OZ_LANDSCAPE_RAIL_WIDTH)
-            .height(42.dp)
+            .height(44.dp)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) {
-            Box(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .width(2.5.dp)
-                    .height(26.dp)
-                    .background(Brush.verticalGradient(listOf(OzColors.AccentPrimary, OzColors.AccentSecondary))),
-            )
-        }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier
-                    .size(width = 30.dp, height = 22.dp)
-                    .then(if (selected) Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 6.dp, alpha = 0.22f) else Modifier)
-                    .clip(chipShape)
-                    .background(
-                        when {
-                            selected -> OzColors.AccentPrimary.copy(alpha = 0.14f)
-                            focused -> OzColors.SurfaceElevated
-                            else -> Color.Transparent
-                        },
+                    .size(width = 34.dp, height = 24.dp)
+                    .then(
+                        if (active) Modifier.ozNeonGlow(shadowTone, radius = 14.dp, alpha = if (selected) 0.50f else 0.30f)
+                        else Modifier,
                     ),
                 contentAlignment = Alignment.Center,
             ) {
@@ -664,7 +736,7 @@ private fun OzRailItem(
     }
 }
 
-/** Vector PC Hub button: clean Canvas monitor + SSE status dot (green when connected). */
+/** Vector PC Hub button: clean Canvas monitor + SSE status dot (zero idle wireframe border). */
 @Composable
 private fun OzPcHubButton(
     sseConnected: Boolean,
@@ -672,27 +744,35 @@ private fun OzPcHubButton(
     size: Dp,
     bordered: Boolean = true,
 ) {
-    val shape = remember { OzChamferShape(6.dp) }
+    val shape = remember { RoundedCornerShape(10.dp) }
+    var focused by remember { mutableStateOf(false) }
+    val bg = when {
+        focused -> OzColors.AccentPrimary.copy(alpha = 0.16f)
+        bordered -> if (OzColors.isLightTheme) OzColors.LightLilacWash.copy(alpha = 0.72f) else OzColors.SurfaceElevated.copy(alpha = 0.88f)
+        else -> Color.Transparent
+    }
     Box(
         modifier = Modifier
             .size(size)
             .clip(shape)
-            .background(if (bordered) OzColors.Bg.copy(alpha = 0.6f) else Color.Transparent)
-            .then(if (bordered) Modifier.border(1.dp, ozHudBorderBrush(if (sseConnected) 0.7f else 0.32f), shape) else Modifier)
+            .background(bg)
+            .then(if (focused) Modifier.border(1.4.dp, ozHudBorderBrush(0.95f), shape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         OzMonitorGlyph(
             tint = if (sseConnected) OzColors.AccentPrimary else OzColors.TextPrimary,
-            modifier = Modifier.size(size * 0.56f),
+            modifier = Modifier.size(size * 0.54f),
         )
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 4.dp, end = 4.dp)
-                .size(7.dp)
+                .size(6.5.dp)
                 .clip(CircleShape)
-                .background(if (sseConnected) OzColors.Positive else OzColors.Border),
+                .background(if (sseConnected) OzColors.Positive else OzColors.TextSecondary.copy(alpha = 0.45f)),
         )
     }
 }
@@ -703,13 +783,21 @@ private fun OzSettingsButton(
     size: Dp,
     bordered: Boolean = true,
 ) {
-    val shape = remember { OzChamferShape(6.dp) }
+    val shape = remember { RoundedCornerShape(10.dp) }
+    var focused by remember { mutableStateOf(false) }
+    val bg = when {
+        focused -> OzColors.AccentPrimary.copy(alpha = 0.16f)
+        bordered -> if (OzColors.isLightTheme) OzColors.LightLilacWash.copy(alpha = 0.72f) else OzColors.SurfaceElevated.copy(alpha = 0.88f)
+        else -> Color.Transparent
+    }
     Box(
         modifier = Modifier
             .size(size)
             .clip(shape)
-            .background(if (bordered) OzColors.Bg.copy(alpha = 0.6f) else Color.Transparent)
-            .then(if (bordered) Modifier.border(1.dp, ozHudBorderBrush(0.32f), shape) else Modifier)
+            .background(bg)
+            .then(if (focused) Modifier.border(1.4.dp, ozHudBorderBrush(0.95f), shape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -769,13 +857,47 @@ private fun OzThemeGlyph(light: Boolean, tint: Color, background: Color, modifie
  * Right: chamfered 34dp module with vector PC Hub monitor (+ SSE dot) and Settings.
  */
 @Composable
+private fun OzSyncButton(
+    isSyncing: Boolean,
+    onClick: () -> Unit,
+    size: Dp,
+) {
+    val shape = remember { RoundedCornerShape(10.dp) }
+    var focused by remember { mutableStateOf(false) }
+    val bg = when {
+        focused || isSyncing -> OzColors.AccentPrimary.copy(alpha = 0.16f)
+        else -> if (OzColors.isLightTheme) OzColors.LightLilacWash.copy(alpha = 0.72f) else OzColors.SurfaceElevated.copy(alpha = 0.88f)
+    }
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(shape)
+            .background(bg)
+            .then(if (focused) Modifier.border(1.4.dp, ozHudBorderBrush(0.95f), shape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Sync,
+            contentDescription = "Sincronizar carátulas",
+            tint = if (isSyncing) OzColors.AccentPrimary else OzColors.TextPrimary,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+@Composable
 private fun OzMobileHeader(
     sseConnected: Boolean,
+    isSyncing: Boolean,
     onHome: () -> Unit,
+    onSync: () -> Unit,
     onOpenPcHub: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    val moduleShape = remember { OzChamferShape(8.dp) }
+    val brandShape = remember { RoundedCornerShape(10.dp) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -788,22 +910,35 @@ private fun OzMobileHeader(
         Row(
             modifier = Modifier
                 .weight(1f)
-                .clickable(onClick = onHome),
+                .clip(brandShape)
+                .clickable(onClick = onHome)
+                .padding(end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            OzBrandEmblem(size = 32.dp)
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(brandShape)
+                    .background(
+                        if (OzColors.isLightTheme) OzColors.LightLilacWash.copy(alpha = 0.72f)
+                        else OzColors.SurfaceElevated.copy(alpha = 0.90f),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                OzBrandEmblem(size = 28.dp, circular = true, glow = true)
+            }
             Column {
                 Text(
-                    text = "R E T R O R O M",
-                    style = OzTypography.tileTitle.copy(letterSpacing = 2.2.sp, fontSize = 13.sp),
+                    text = "OZ RETROROM",
+                    style = OzTypography.tileTitle.copy(letterSpacing = 1.8.sp, fontSize = 13.sp),
                     color = OzColors.TextPrimary,
                     maxLines = 1,
                     softWrap = false,
                 )
                 Text(
                     text = "PLAY. PRESERVE. REMEMBER.",
-                    style = OzTypography.hudTag.copy(fontSize = 8.sp, letterSpacing = 1.2.sp),
+                    style = OzTypography.hudTag.copy(fontSize = 7.8.sp, letterSpacing = 1.1.sp),
                     color = OzColors.AccentPrimary,
                     maxLines = 1,
                     softWrap = false,
@@ -812,23 +947,12 @@ private fun OzMobileHeader(
         }
 
         Row(
-            modifier = Modifier
-                .height(34.dp)
-                .clip(moduleShape)
-                .background(OzColors.Surface)
-                .border(1.dp, ozHudBorderBrush(0.45f), moduleShape)
-                .padding(horizontal = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            OzPcHubButton(sseConnected = sseConnected, onClick = onOpenPcHub, size = 28.dp, bordered = false)
-            Box(
-                Modifier
-                    .width(1.dp)
-                    .height(18.dp)
-                    .background(OzColors.Border),
-            )
-            OzSettingsButton(onClick = onOpenSettings, size = 28.dp, bordered = false)
+            OzSyncButton(isSyncing = isSyncing, onClick = onSync, size = 34.dp)
+            OzPcHubButton(sseConnected = sseConnected, onClick = onOpenPcHub, size = 34.dp, bordered = true)
+            OzSettingsButton(onClick = onOpenSettings, size = 34.dp, bordered = true)
         }
     }
 }
@@ -976,22 +1100,10 @@ private fun OzCenterDock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                dockDestinations.take(2).forEach { destination ->
-                    val selected = current?.hierarchy?.any { it.route == destination.route } == true
-                    OzDockTabItem(
-                        destination = destination,
-                        selected = selected,
-                        onClick = { navController.navigateTop(destination.route) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                Spacer(Modifier.width(OZ_CENTER_DOCK_EMBLEM + 14.dp))
-
-                dockDestinations.drop(2).forEach { destination ->
+                dockDestinations.forEach { destination ->
                     val selected = current?.hierarchy?.any { it.route == destination.route } == true
                     OzDockTabItem(
                         destination = destination,
@@ -1002,17 +1114,6 @@ private fun OzCenterDock(
                 }
             }
         }
-
-        OzBrandEmblem(
-            size = OZ_CENTER_DOCK_EMBLEM,
-            circular = true,
-            glow = true,
-            onClick = onCenterOzAction,
-            contentDescription = "Quick Resume",
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = (-12).dp),
-        )
     }
 }
 
@@ -1024,36 +1125,37 @@ private fun OzDockTabItem(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.04f else 1f, label = "oz-dock-focus")
-    val shape = remember { OzChamferShape(6.dp) }
+    val scale by animateFloatAsState(if (focused) 1.06f else 1f, label = "oz-dock-focus")
     val active = selected || focused
+    // Pure purple drop-shadow selection (zero enclosing box, zero grey square press ripple)
+    val shadowTone = if (OzColors.isLightTheme) OzColors.AccentPrimary else OzColors.AccentSecondary
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .fillMaxHeight()
             .scale(scale)
             .onFocusChanged { focused = it.isFocused }
-            .clip(shape)
-            .background(if (selected) OzColors.AccentPrimary.copy(alpha = 0.12f) else Color.Transparent)
-            .border(
-                width = if (focused) 1.5.dp else 1.dp,
-                brush = when {
-                    focused -> ozHudBorderBrush(0.95f)
-                    selected -> ozHudBorderBrush(0.45f)
-                    else -> Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
-                },
-                shape = shape,
-            )
             .focusable()
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            OzNavGlyph(destination.route, active, glyphSize = 18.dp)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.then(
+                if (active) Modifier.ozNeonGlow(shadowTone, radius = 16.dp, alpha = if (selected) 0.48f else 0.30f)
+                else Modifier,
+            ),
+        ) {
+            OzNavGlyph(destination.route, active, glyphSize = 19.dp)
             Spacer(Modifier.height(2.dp))
             Text(
                 text = destination.shortLabel.uppercase(),
-                style = OzTypography.hudTag.copy(fontSize = 9.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold),
+                style = OzTypography.hudTag.copy(
+                    fontSize = 9.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                ),
                 color = if (active) OzColors.AccentPrimary else OzColors.TextSecondary,
                 maxLines = 1,
                 softWrap = false,
@@ -1066,46 +1168,16 @@ private fun OzDockTabItem(
 @Composable
 private fun OzNavGlyph(route: String, active: Boolean, glyphSize: Dp = 20.dp) {
     val tint = if (active) OzColors.AccentPrimary else OzColors.TextSecondary
-    Canvas(Modifier.size(glyphSize)) {
-        val sw = 1.8.dp.toPx()
-        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        when (route) {
-            TopDestination.Home.route -> {
-                val p = Path().apply {
-                    moveTo(size.width * .18f, size.height * .48f)
-                    lineTo(size.width * .50f, size.height * .18f)
-                    lineTo(size.width * .82f, size.height * .48f)
-                    lineTo(size.width * .82f, size.height * .82f)
-                    lineTo(size.width * .18f, size.height * .82f)
-                    close()
-                }
-                drawPath(p, tint, style = stroke)
-            }
-            TopDestination.Library.route -> {
-                drawLine(tint, Offset(size.width * .24f, size.height * .20f), Offset(size.width * .24f, size.height * .82f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(size.width * .50f, size.height * .20f), Offset(size.width * .50f, size.height * .82f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(size.width * .76f, size.height * .20f), Offset(size.width * .76f, size.height * .82f), sw, StrokeCap.Round)
-            }
-            TopDestination.Collections.route -> {
-                val cell = size.width * .28f
-                val gap = size.width * .12f
-                val s = size.width * .16f
-                repeat(2) { r ->
-                    repeat(2) { c ->
-                        drawRoundRect(
-                            tint,
-                            topLeft = Offset(s + c * (cell + gap), s + r * (cell + gap)),
-                            size = Size(cell, cell),
-                            cornerRadius = CornerRadius(2.dp.toPx()),
-                            style = stroke,
-                        )
-                    }
-                }
-            }
-            else -> {
-                drawCircle(tint, radius = size.minDimension * .28f, center = Offset(size.width * .44f, size.height * .44f), style = stroke)
-                drawLine(tint, Offset(size.width * .64f, size.height * .64f), Offset(size.width * .84f, size.height * .84f), sw, StrokeCap.Round)
-            }
-        }
+    val icon = when (route) {
+        TopDestination.Home.route -> Icons.Rounded.Home
+        TopDestination.Library.route -> Icons.Rounded.LocalLibrary
+        TopDestination.Collections.route -> Icons.Rounded.AutoStories
+        else -> Icons.Rounded.Search
     }
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = tint,
+        modifier = Modifier.size(glyphSize + 2.dp),
+    )
 }

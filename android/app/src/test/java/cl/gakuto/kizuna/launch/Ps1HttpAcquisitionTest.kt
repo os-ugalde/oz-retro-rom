@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
 
 /** Real loopback HTTP transfer through the production downloader; synthetic, unplayable bytes. */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [25])
+@Config(application = Application::class, sdk = [26])
 class Ps1HttpAcquisitionTest {
     @Test fun partialZipResumesWithValidatorThenPreparesAndCheckpointsExactPayload() = runBlocking {
         val context = RuntimeEnvironment.getApplication()

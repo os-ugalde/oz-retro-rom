@@ -4893,6 +4893,23 @@
           "minervaQuery": "Super Butouden 3"
         },
         {
+          "title": "Dragon Ball Z: Ultimate Battle 22",
+          "year": 1995,
+          "consoleKey": "ps1",
+          "era": "PlayStation",
+          "matchRegex": [
+            "\\bultimate battle 22\\b"
+          ],
+          "excludeMatchRegex": [],
+          "snesAliasRegex": [],
+          "excludeConsoles": [],
+          "preferConsoles": [
+            "ps1"
+          ],
+          "allowCombo": false,
+          "minervaQuery": "Ultimate Battle 22"
+        },
+        {
           "title": "Dragon Ball Z: Hyper Dimension",
           "year": 1996,
           "consoleKey": "snes",
@@ -4908,6 +4925,25 @@
           ],
           "allowCombo": false,
           "minervaQuery": "Hyper Dimension"
+        },
+        {
+          "title": "Dragon Ball Z: The Legend (Idainaru Dragon Ball Densetsu)",
+          "year": 1996,
+          "consoleKey": "ps1",
+          "era": "PlayStation",
+          "matchRegex": [
+            "\\bidainaru dragon ball densetsu\\b",
+            "\\bdragon ball z.*the legend\\b"
+          ],
+          "excludeMatchRegex": [],
+          "snesAliasRegex": [],
+          "excludeConsoles": [],
+          "preferConsoles": [
+            "ps1",
+            "saturn"
+          ],
+          "allowCombo": false,
+          "minervaQuery": "Idainaru Dragon Ball Densetsu"
         },
         {
           "title": "Dragon Ball GT: Final Bout",
@@ -4961,6 +4997,23 @@
           ],
           "allowCombo": false,
           "minervaQuery": "Legacy of Goku II"
+        },
+        {
+          "title": "Dragon Ball Z: Buu's Fury",
+          "year": 2004,
+          "consoleKey": "gba",
+          "era": "Action RPG GBA",
+          "matchRegex": [
+            "\\bbuu.?s fury\\b"
+          ],
+          "excludeMatchRegex": [],
+          "snesAliasRegex": [],
+          "excludeConsoles": [],
+          "preferConsoles": [
+            "gba"
+          ],
+          "allowCombo": false,
+          "minervaQuery": "Buu's Fury"
         },
         {
           "title": "Dragon Ball Z: Supersonic Warriors",

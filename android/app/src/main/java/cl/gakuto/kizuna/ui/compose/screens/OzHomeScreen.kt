@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -53,6 +54,7 @@ import cl.gakuto.kizuna.ui.compose.components.HylianGameCard
 import cl.gakuto.kizuna.ui.compose.components.OZ_IMMERSIVE_COVER_ASPECT_RATIO
 import cl.gakuto.kizuna.ui.compose.components.OzChamferShape
 import cl.gakuto.kizuna.ui.compose.components.OzCoverImage
+import cl.gakuto.kizuna.ui.compose.components.OzFanartBackdrop
 import cl.gakuto.kizuna.ui.compose.components.OzHudButton
 import cl.gakuto.kizuna.ui.compose.components.OzHudCard
 import cl.gakuto.kizuna.ui.compose.components.OzHudChip
@@ -90,6 +92,8 @@ fun OzHomeScreen(
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val local by viewModel.local.collectAsStateWithLifecycle()
     val quickResumeHero by viewModel.quickResumeHero.collectAsStateWithLifecycle()
+    val artworkSyncUi by viewModel.artworkSyncUi.collectAsStateWithLifecycle()
+    val artworkSyncVersion = artworkSyncUi.resolved
     val favoriteIds = remember(favorites) { favorites.mapTo(hashSetOf()) { it.id } }
 
     val platformSystems = remember(viewModel.systems) { viewModel.systems.take(10) }
@@ -105,9 +109,9 @@ fun OzHomeScreen(
     }
     val verticalGap = if (isLandscape) 12.dp else 16.dp
     val cardWidth = when (shellLayout) {
-        OzShellLayout.LANDSCAPE_HANDHELD -> 112.dp
-        OzShellLayout.DESKTOP_WIDE -> 160.dp
-        OzShellLayout.PORTRAIT_PHONE -> 124.dp
+        OzShellLayout.LANDSCAPE_HANDHELD -> 126.dp
+        OzShellLayout.DESKTOP_WIDE -> 164.dp
+        OzShellLayout.PORTRAIT_PHONE -> 138.dp
     }
 
     LazyColumn(
@@ -115,8 +119,7 @@ fun OzHomeScreen(
             .fillMaxSize()
             .background(OzColors.Bg),
         contentPadding = PaddingValues(
-            horizontal = horizontalPad,
-            vertical = if (isLandscape) 10.dp else 12.dp,
+            bottom = if (isDesktop) 16.dp else 12.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(verticalGap),
     ) {
@@ -125,7 +128,9 @@ fun OzHomeScreen(
                 hero = quickResumeHero,
                 fallbackGame = heroTargetGame,
                 preferences = viewModel.preferences,
+                artworkSyncVersion = artworkSyncVersion,
                 shellLayout = shellLayout,
+                horizontalPad = horizontalPad,
                 onContinueNow = onLaunchGame,
                 onOpenGame = { g -> onOpenGame(g.id) },
                 onMoreActions = onStartGameMenu,
@@ -141,7 +146,9 @@ fun OzHomeScreen(
                     games = recent.take(12),
                     favoriteIds = favoriteIds,
                     preferences = viewModel.preferences,
+                    artworkSyncVersion = artworkSyncVersion,
                     cardWidth = cardWidth,
+                    horizontalPad = horizontalPad,
                     onOpen = onOpenGame,
                     onStart = onStartGameMenu,
                     onToggleFavorite = viewModel::toggleFavorite,
@@ -157,8 +164,12 @@ fun OzHomeScreen(
                         title = "Colecciones",
                         actionLabel = "Ver todo",
                         onAction = onOpenExplore,
+                        modifier = Modifier.padding(horizontal = horizontalPad),
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = horizontalPad),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         items(platformSystems, key = { it.id }) { sys ->
                             val meta = ConsolePalette.forSystem(sys.id)
                             OzHudChip(
@@ -181,7 +192,9 @@ fun OzHomeScreen(
                     games = recommendedPool,
                     favoriteIds = favoriteIds,
                     preferences = viewModel.preferences,
+                    artworkSyncVersion = artworkSyncVersion,
                     cardWidth = cardWidth,
+                    horizontalPad = horizontalPad,
                     onOpen = onOpenGame,
                     onStart = onStartGameMenu,
                     onToggleFavorite = viewModel::toggleFavorite,
@@ -201,7 +214,9 @@ private fun OzHomeHeroBanner(
     hero: QuickResumeHero?,
     fallbackGame: GameEntity?,
     preferences: AppPreferences,
+    artworkSyncVersion: Int,
     shellLayout: OzShellLayout,
+    horizontalPad: Dp,
     onContinueNow: (GameEntity) -> Unit,
     onOpenGame: (GameEntity) -> Unit,
     onMoreActions: (GameEntity) -> Unit,
@@ -210,13 +225,16 @@ private fun OzHomeHeroBanner(
 ) {
     val context = LocalContext.current
     val game = hero?.game ?: fallbackGame
-    val heroShape = remember { OzChamferShape(12.dp) }
-    val thumbShape = remember { OzChamferShape(8.dp) }
+    val thumbShape = remember { RoundedCornerShape(10.dp) }
     val isLandscape = shellLayout == OzShellLayout.LANDSCAPE_HANDHELD
     val isDesktop = shellLayout == OzShellLayout.DESKTOP_WIDE
 
     if (game == null) {
-        OzHudCard(cut = 12.dp, elevated = true) {
+        OzHudCard(
+            cut = 12.dp,
+            elevated = true,
+            modifier = Modifier.padding(horizontal = horizontalPad, vertical = 8.dp),
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -262,6 +280,7 @@ private fun OzHomeHeroBanner(
         preferences.artworkMode,
         preferences.customArtworkUrl(game.id),
         preferences.syncedArtworkLocalUri(game.id),
+        artworkSyncVersion,
     ) {
         ArtworkResolver.tileCandidates(context, preferences, game)
     }
@@ -275,86 +294,59 @@ private fun OzHomeHeroBanner(
         }
     }
     val heroHeight = when (shellLayout) {
-        OzShellLayout.LANDSCAPE_HANDHELD -> 148.dp
-        OzShellLayout.DESKTOP_WIDE -> 196.dp
-        OzShellLayout.PORTRAIT_PHONE -> 176.dp
+        OzShellLayout.LANDSCAPE_HANDHELD -> 160.dp
+        OzShellLayout.DESKTOP_WIDE -> 212.dp
+        OzShellLayout.PORTRAIT_PHONE -> 196.dp
     }
 
+    // Frameless full-bleed cinematic hero melting seamlessly into OzColors.Bg (zero outer box/border)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(heroHeight)
-            .clip(heroShape)
-            .background(OzColors.Surface)
-            .border(1.dp, ozHudBorderBrush(0.45f), heroShape),
+            .height(heroHeight),
     ) {
-        // Real box-art panoramic backdrop (or stylized ConsolePalette fallback when missing)
-        OzCoverImage(
+        OzFanartBackdrop(
             candidates = candidates,
             title = displayTitle,
             systemId = game.systemId,
-            adaptiveBlur = false,
-            contentScale = ContentScale.Crop,
-            showTitleOnFallback = false,
-            showConsoleBadgeOnFallback = false,
-            modifier = Modifier
-                .matchParentSize()
-                .graphicsLayer(alpha = 0.72f)
-                .blur(14.dp),
-        )
-
-        // High-contrast dual scrim: guarantees 100% readable typography even when blur is unavailable (Android < 12)
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    Brush.horizontalGradient(
-                        0.0f to OzColors.Bg.copy(alpha = 0.90f),
-                        0.48f to OzColors.Bg.copy(alpha = 0.80f),
-                        1.0f to OzColors.Bg.copy(alpha = 0.62f),
-                    ),
-                ),
-        )
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to OzColors.Bg.copy(alpha = 0.28f),
-                        0.60f to OzColors.Bg.copy(alpha = 0.52f),
-                        1.0f to OzColors.Bg.copy(alpha = 0.88f),
-                    ),
-                ),
+            modifier = Modifier.matchParentSize(),
+            rotateMillis = 6_500L,
+            fullBleedBottomMelt = true,
         )
 
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = if (isLandscape) 12.dp else 14.dp, vertical = if (isLandscape) 10.dp else 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 14.dp else 12.dp),
+                .padding(
+                    start = horizontalPad,
+                    end = horizontalPad,
+                    top = if (isLandscape) 12.dp else 16.dp,
+                    bottom = if (isLandscape) 12.dp else 16.dp,
+                ),
+            horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 16.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Crisp 3:4 cover thumbnail on the left
+            // Crisp 3:4 full-bleed cover thumbnail with clean 10.dp rounded corners (zero wireframe border)
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
                     .aspectRatio(OZ_IMMERSIVE_COVER_ASPECT_RATIO)
                     .clip(thumbShape)
-                    .border(1.dp, ozHudBorderBrush(0.70f), thumbShape)
                     .clickable { onOpenGame(game) },
             ) {
                 OzCoverImage(
                     candidates = candidates,
                     title = displayTitle,
                     systemId = game.systemId,
-                    adaptiveBlur = true,
+                    contentScale = ContentScale.Crop,
+                    adaptiveBlur = false,
                     showTitleOnFallback = true,
                     showConsoleBadgeOnFallback = true,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
 
-            // Metadata + CTA column on the right
+            // Metadata + CTA column floating cleanly over backdrop
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -382,7 +374,7 @@ private fun OzHomeHeroBanner(
                             fontSize = when (shellLayout) {
                                 OzShellLayout.DESKTOP_WIDE -> 22.sp
                                 OzShellLayout.LANDSCAPE_HANDHELD -> 18.sp
-                                OzShellLayout.PORTRAIT_PHONE -> 17.sp
+                                OzShellLayout.PORTRAIT_PHONE -> 17.5.sp
                             },
                             lineHeight = if (isLandscape) 21.sp else 22.sp,
                         ),
@@ -427,15 +419,16 @@ private fun OzHeroOverflowButton(
     size: Dp,
     onClick: () -> Unit,
 ) {
-    val shape = remember { OzChamferShape(8.dp) }
+    val shape = remember { RoundedCornerShape(10.dp) }
     var focused by remember { mutableStateOf(false) }
+    val bgColor = if (OzColors.isLightTheme) OzColors.LightLilacWash.copy(alpha = 0.82f) else OzColors.SurfaceElevated.copy(alpha = 0.90f)
     Box(
         modifier = Modifier
             .size(size)
             .then(if (focused) Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 10.dp, alpha = 0.30f) else Modifier)
             .clip(shape)
-            .background(OzColors.SurfaceElevated.copy(alpha = 0.92f))
-            .border(if (focused) 1.5.dp else 1.dp, ozHudBorderBrush(if (focused) 0.95f else 0.40f), shape)
+            .background(bgColor)
+            .then(if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), shape) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable(onClick = onClick),
@@ -456,7 +449,9 @@ private fun OzHomeCarousel(
     games: List<GameEntity>,
     favoriteIds: Set<String>,
     preferences: AppPreferences,
+    artworkSyncVersion: Int,
     cardWidth: Dp,
+    horizontalPad: Dp,
     onOpen: (String) -> Unit,
     onStart: (GameEntity) -> Unit,
     onToggleFavorite: (String) -> Unit,
@@ -467,13 +462,18 @@ private fun OzHomeCarousel(
             title = title,
             actionLabel = "Ver todo",
             onAction = onViewAll,
+            modifier = Modifier.padding(horizontal = horizontalPad),
         )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = horizontalPad),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             items(games, key = { it.id }) { game ->
                 HylianGameCard(
                     game = game,
                     preferences = preferences,
                     isFavorite = game.id in favoriteIds,
+                    artworkSyncVersion = artworkSyncVersion,
                     onToggleFavorite = { onToggleFavorite(game.id) },
                     onOpen = { onOpen(game.id) },
                     onStart = { onStart(game) },

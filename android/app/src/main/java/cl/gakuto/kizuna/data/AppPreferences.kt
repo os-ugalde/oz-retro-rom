@@ -27,6 +27,62 @@ enum class GameTileStyle(val key: String, val label: String) {
     }
 }
 
+enum class AppLanguage(
+    val code: String,
+    val nativeName: String,
+    val shortBadge: String,
+    val patchQueryTerms: String,
+    val patchFileHints: List<String>,
+) {
+    ES(
+        code = "es",
+        nativeName = "Español",
+        shortBadge = "ES",
+        patchQueryTerms = "(spanish OR espanol OR castellano OR traduccion OR \"t-es\" OR parche)",
+        patchFileHints = listOf("espanol", "spanish", "castellano", "traduccion", "trad", "[es]", "(es)", "_es", "-es", "esp", "spa", "t-es", "t+es"),
+    ),
+    EN(
+        code = "en",
+        nativeName = "English",
+        shortBadge = "EN",
+        patchQueryTerms = "(english OR \"t-en\" OR \"t+eng\" OR translation OR patch)",
+        patchFileHints = listOf("english", "eng", "t-en", "t+eng", "[en]", "(en)", "_en", "-en", "translation"),
+    ),
+    ZH(
+        code = "zh",
+        nativeName = "中文",
+        shortBadge = "ZH",
+        patchQueryTerms = "(chinese OR zhongwen OR chs OR cht OR \"t-chs\" OR \"t-cht\" OR hanhua)",
+        patchFileHints = listOf("chinese", "chs", "cht", "cn", "zh", "t-chs", "t-cht", "hanhua", "[cn]", "(cn)"),
+    ),
+    JA(
+        code = "ja",
+        nativeName = "日本語",
+        shortBadge = "JA",
+        patchQueryTerms = "(japanese OR nihongo OR jpn OR \"t-ja\" OR patch)",
+        patchFileHints = listOf("japanese", "jpn", "jp", "ja", "nihongo", "[jp]", "(jp)"),
+    ),
+    DE(
+        code = "de",
+        nativeName = "Deutsch",
+        shortBadge = "DE",
+        patchQueryTerms = "(german OR deutsch OR \"t-ger\" OR \"t-de\" OR ubersetzung)",
+        patchFileHints = listOf("german", "deutsch", "ger", "deu", "t-ger", "[de]", "(de)", "_de", "-de"),
+    ),
+    FR(
+        code = "fr",
+        nativeName = "Français",
+        shortBadge = "FR",
+        patchQueryTerms = "(french OR francais OR \"t-fre\" OR \"t-fr\" OR traduction)",
+        patchFileHints = listOf("french", "francais", "fre", "fra", "traduction", "t-fre", "[fr]", "(fr)", "_fr", "-fr"),
+    );
+
+    companion object {
+        fun fromCode(code: String?): AppLanguage =
+            entries.firstOrNull { it.code.equals(code?.trim(), ignoreCase = true) } ?: ES
+    }
+}
+
 enum class AppThemeMode(val key: String, val label: String) {
     SYSTEM("system", "Sistema"),
     DARK("dark", "Oscuro"),
@@ -109,6 +165,8 @@ data class AuthorizedSource(
     val expectedSize: Long = -1L,
     val sourceLabel: String? = null,
     val requiresInternetArchiveAuth: Boolean = false,
+    val expectedSha1: String? = null,
+    val expectedCrc32: String? = null,
 ) {
     val isMagnet: Boolean get() = value.startsWith("magnet:", ignoreCase = true)
     val isHttp: Boolean get() = value.startsWith("http://", true) || value.startsWith("https://", true)
@@ -124,6 +182,34 @@ data class AuthorizedSource(
 class AppPreferences(context: Context) {
     internal val settingsStore = OzSettingsDataStore.get(context)
     private val gameStore = GameMetadataStore.get(context)
+
+    /** Reads a Keystore-encrypted secret; legacy plain-text values are migrated encrypted on first read. */
+    private fun getSecret(key: String): String {
+        val stored = settingsStore.getString(key, "").orEmpty()
+        if (stored.isEmpty()) return ""
+        secretCache[stored]?.let { return it }
+        val plain = cl.gakuto.kizuna.security.LocalSecretCipher.decryptOrNull(stored) ?: return ""
+        if (!cl.gakuto.kizuna.security.LocalSecretCipher.isEncrypted(stored)) {
+            cl.gakuto.kizuna.security.LocalSecretCipher.encryptOrNull(plain)?.let { encrypted ->
+                settingsStore.putString(key, encrypted)
+                secretCache[encrypted] = plain
+            }
+        } else {
+            secretCache[stored] = plain
+        }
+        return plain
+    }
+
+    /** Stores a secret encrypted with AndroidKeyStore AES-GCM; falls back to plain text only if unavailable (JVM tests). */
+    private fun putSecret(key: String, value: String) {
+        if (value.isEmpty()) {
+            settingsStore.putString(key, "")
+            return
+        }
+        val encrypted = cl.gakuto.kizuna.security.LocalSecretCipher.encryptOrNull(value)
+        settingsStore.putString(key, encrypted ?: value)
+        if (encrypted != null) secretCache[encrypted] = value
+    }
 
     init {
         migrateLegacyKizunaIfNeeded(context)
@@ -304,8 +390,8 @@ class AppPreferences(context: Context) {
         settingsStore.putString("$KEY_SURFACE_PLACEMENT$gameId", null)
 
     var steamGridDbApiKey: String
-        get() = settingsStore.getString(KEY_STEAMGRIDDB_API_KEY, "").orEmpty()
-        set(value) = settingsStore.putString(KEY_STEAMGRIDDB_API_KEY, value.trim())
+        get() = getSecret(KEY_STEAMGRIDDB_API_KEY)
+        set(value) = putSecret(KEY_STEAMGRIDDB_API_KEY, value.trim())
 
     fun gameArtworkMode(gameId: String): ArtworkMode? =
         settingsStore.getString("$KEY_GAME_ARTWORK_MODE$gameId", null)?.let(ArtworkMode::fromKey)
@@ -435,21 +521,80 @@ class AppPreferences(context: Context) {
         get() = settingsStore.getBoolean(KEY_RETROARCH_AUTO_INSTALL_CORES, true)
         set(value) = settingsStore.putBoolean(KEY_RETROARCH_AUTO_INSTALL_CORES, value)
 
+    var inGameOverlayEnabled: Boolean
+        get() = settingsStore.getBoolean(KEY_IN_GAME_OVERLAY_ENABLED, true)
+        set(value) = settingsStore.putBoolean(KEY_IN_GAME_OVERLAY_ENABLED, value)
+
+    var overlayVideoSignal: String
+        get() = settingsStore.getString(KEY_OVERLAY_VIDEO_SIGNAL, "RGB").orEmpty().ifBlank { "RGB" }
+        set(value) = settingsStore.putString(KEY_OVERLAY_VIDEO_SIGNAL, value.trim())
+
+    var overlayShaderPreset: String
+        get() = settingsStore.getString(KEY_OVERLAY_SHADER_PRESET, "CRT_GEOM").orEmpty().ifBlank { "CRT_GEOM" }
+        set(value) = settingsStore.putString(KEY_OVERLAY_SHADER_PRESET, value.trim())
+
+    var overlayAspectRatio: String
+        get() = settingsStore.getString(KEY_OVERLAY_ASPECT_RATIO, "RATIO_4_3").orEmpty().ifBlank { "RATIO_4_3" }
+        set(value) = settingsStore.putString(KEY_OVERLAY_ASPECT_RATIO, value.trim())
+
+    var overlayBackdropOpacity: Float
+        get() = settingsStore.getString(KEY_OVERLAY_BACKDROP_OPACITY, "0.80")?.toFloatOrNull()?.coerceIn(0.55f, 0.96f) ?: 0.80f
+        set(value) = settingsStore.putString(KEY_OVERLAY_BACKDROP_OPACITY, value.coerceIn(0.55f, 0.96f).toString())
+
+    var overlayAutoPause: Boolean
+        get() = settingsStore.getBoolean(KEY_OVERLAY_AUTO_PAUSE, true)
+        set(value) = settingsStore.putBoolean(KEY_OVERLAY_AUTO_PAUSE, value)
+
+    var overlayTouchPillVisible: Boolean
+        get() = settingsStore.getBoolean(KEY_OVERLAY_TOUCH_PILL, true)
+        set(value) = settingsStore.putBoolean(KEY_OVERLAY_TOUCH_PILL, value)
+
+    /** Active UI & translation language (ES, EN, ZH, JA, DE, FR). */
+    var appLanguage: AppLanguage
+        get() = AppLanguage.fromCode(settingsStore.getString(KEY_APP_LANGUAGE, AppLanguage.ES.code))
+        set(value) = settingsStore.putString(KEY_APP_LANGUAGE, value.code)
+
+    /** Optional user-selected animated GIF / image URI for the game launch loading screen. */
+    var customLoadingGifUri: String?
+        get() = settingsStore.getString(KEY_CUSTOM_LOADING_GIF_URI, null)?.takeIf { it.isNotBlank() }
+        set(value) = settingsStore.putString(KEY_CUSTOM_LOADING_GIF_URI, value?.trim()?.takeIf { it.isNotBlank() })
+
+    /** Overlay collapsed handle mode: DISCREET (default edge tab), HIDDEN (notification/hotkey only), PILL (full badge). */
+    var overlayPillMode: String
+        get() = settingsStore.getString(KEY_OVERLAY_PILL_MODE, "DISCREET").orEmpty().ifBlank { "DISCREET" }
+        set(value) = settingsStore.putString(KEY_OVERLAY_PILL_MODE, value.trim())
+
+    var onboardingCompleted: Boolean
+        get() = settingsStore.getBoolean(KEY_ONBOARDING_COMPLETED, false)
+        set(value) = settingsStore.putBoolean(KEY_ONBOARDING_COMPLETED, value)
+
+    fun cachedLogoUrl(gameId: String): String? =
+        settingsStore.getString(KEY_CACHED_LOGO_URL + gameId, null)?.takeIf { it.isNotBlank() }
+
+    fun setCachedLogoUrl(gameId: String, url: String?) {
+        settingsStore.putString(KEY_CACHED_LOGO_URL + gameId, url?.trim()?.takeIf { it.isNotBlank() })
+    }
+
     var autoLaunchAfterDownload: Boolean
         get() = settingsStore.getBoolean(KEY_AUTO_LAUNCH_AFTER_DOWNLOAD, true)
         set(value) = settingsStore.putBoolean(KEY_AUTO_LAUNCH_AFTER_DOWNLOAD, value)
 
     var ftpTargetsJson: String
-        get() = settingsStore.getString(KEY_FTP_TARGETS_JSON, "").orEmpty()
-        set(value) = settingsStore.putString(KEY_FTP_TARGETS_JSON, value)
+        get() = getSecret(KEY_FTP_TARGETS_JSON)
+        set(value) = putSecret(KEY_FTP_TARGETS_JSON, value)
 
     var pcHubUrl: String
         get() = settingsStore.getString(KEY_PC_HUB_URL, "").orEmpty()
         set(value) = settingsStore.putString(KEY_PC_HUB_URL, value.trim())
 
+    /** Pairing code shown by the PC Hub (Ajustes › Red LAN); sent as X-Oz-Token. */
+    var pcHubPairingToken: String
+        get() = getSecret(KEY_PC_HUB_TOKEN)
+        set(value) = putSecret(KEY_PC_HUB_TOKEN, value.trim())
+
     var geminiApiKey: String
-        get() = settingsStore.getString(KEY_GEMINI_API_KEY, "").orEmpty()
-        set(value) = settingsStore.putString(KEY_GEMINI_API_KEY, value.trim())
+        get() = getSecret(KEY_GEMINI_API_KEY)
+        set(value) = putSecret(KEY_GEMINI_API_KEY, value.trim())
 
     var geminiModel: String
         get() = settingsStore.getString(KEY_GEMINI_MODEL, "gemini-2.5-flash").orEmpty().ifBlank { "gemini-2.5-flash" }
@@ -590,6 +735,7 @@ class AppPreferences(context: Context) {
     }
 
     companion object {
+        private val secretCache = java.util.concurrent.ConcurrentHashMap<String, String>()
         internal val SURFACE_SIZES = setOf("1x1", "2x1", "2x2")
 
         internal fun resizedSurfacePlacement(
@@ -653,9 +799,22 @@ class AppPreferences(context: Context) {
         internal const val KEY_RETROARCH_SYSTEM_TREE = "retroarch_system_tree"
         internal const val KEY_RETROARCH_OVERLAY_TREE = "retroarch_overlay_tree"
         internal const val KEY_RETROARCH_AUTO_INSTALL_CORES = "retroarch_auto_install_cores"
+        internal const val KEY_IN_GAME_OVERLAY_ENABLED = "in_game_overlay_enabled"
+        internal const val KEY_OVERLAY_VIDEO_SIGNAL = "overlay_video_signal"
+        internal const val KEY_OVERLAY_SHADER_PRESET = "overlay_shader_preset"
+        internal const val KEY_OVERLAY_ASPECT_RATIO = "overlay_aspect_ratio"
+        internal const val KEY_OVERLAY_BACKDROP_OPACITY = "overlay_backdrop_opacity"
+        internal const val KEY_OVERLAY_AUTO_PAUSE = "overlay_auto_pause"
+        internal const val KEY_OVERLAY_TOUCH_PILL = "overlay_touch_pill"
+        internal const val KEY_OVERLAY_PILL_MODE = "overlay_pill_mode"
+        internal const val KEY_CUSTOM_LOADING_GIF_URI = "custom_loading_gif_uri"
+        internal const val KEY_APP_LANGUAGE = "app_language"
+        internal const val KEY_ONBOARDING_COMPLETED = "oz_onboarding_completed"
+        internal const val KEY_CACHED_LOGO_URL = "cached_logo_url_"
         internal const val KEY_AUTO_LAUNCH_AFTER_DOWNLOAD = "auto_launch_after_download"
         internal const val KEY_FTP_TARGETS_JSON = "ftp_targets_json"
         internal const val KEY_PC_HUB_URL = "pc_hub_url"
+        internal const val KEY_PC_HUB_TOKEN = "pc_hub_pairing_token"
         internal const val KEY_GAME_DESCRIPTION = "game_description_"
         internal const val KEY_PATCHED_ROM_PATH = "patched_rom_path_"
         internal const val KEY_PATCHED_ROM_LABEL = "patched_rom_label_"

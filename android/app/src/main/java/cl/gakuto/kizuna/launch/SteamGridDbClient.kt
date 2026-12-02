@@ -57,7 +57,7 @@ object SteamGridDbClient {
         connection.readTimeout = 15_000
         connection.setRequestProperty("Authorization", "Bearer $apiKey")
         connection.setRequestProperty("Accept", "application/json")
-        connection.setRequestProperty("User-Agent", "OzRetroRom/0.6.0-beta.4 SteamGridDB-Client")
+        connection.setRequestProperty("User-Agent", "OzRetroRom/1.0.0 SteamGridDB-Client")
         try {
             val code = connection.responseCode
             if (code !in 200..299) {

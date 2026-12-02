@@ -1,7 +1,14 @@
 package cl.gakuto.kizuna.ui.compose.components
 
+import android.os.Build
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +26,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Favorite
@@ -67,6 +76,7 @@ import cl.gakuto.kizuna.ui.compose.theme.OzTypography
 import cl.gakuto.kizuna.util.ArtworkResolver
 import cl.gakuto.kizuna.util.CatalogFilters
 import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 
@@ -75,6 +85,9 @@ const val OZ_NDS_COVER_ASPECT_RATIO = 1.11f
 
 /** Uniform immersive portrait cover ratio (3:4). */
 const val OZ_IMMERSIVE_COVER_ASPECT_RATIO = 0.75f
+
+/** Square 3DS-icon style ratio (1:1) for Home & Library game cards. */
+const val OZ_SQUARE_ICON_ASPECT_RATIO = 1f
 
 /**
  * Column count resolver for Library & Catalog grids.
@@ -148,7 +161,7 @@ fun OzCoverImage(
         modifier = modifier.background(
             Brush.verticalGradient(
                 listOf(
-                    consoleVisual.badgeBg.copy(alpha = 0.92f),
+                    consoleVisual.badgeBg.copy(alpha = 0.95f),
                     OzColors.SurfaceElevated,
                     OzColors.Bg,
                 ),
@@ -156,40 +169,20 @@ fun OzCoverImage(
         ),
         contentAlignment = Alignment.Center,
     ) {
-        // Technical HUD grid & inner frame when artwork is missing or still loading
+        // Sleek console-tinted radial glow fallback when artwork is missing or still loading (zero blueprint grid lines)
         if (!loaded) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val accent = consoleVisual.accent
-                val step = 18.dp.toPx()
-                val gridColor = accent.copy(alpha = 0.08f)
-                var x = step
-                while (x < size.width) {
-                    drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
-                    x += step
-                }
-                var y = step
-                while (y < size.height) {
-                    drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-                    y += step
-                }
-                val inset = 7.dp.toPx()
-                if (size.width > inset * 2 && size.height > inset * 2) {
-                    drawRect(
-                        color = accent.copy(alpha = 0.24f),
-                        topLeft = Offset(inset, inset),
-                        size = Size(size.width - inset * 2, size.height - inset * 2),
-                        style = Stroke(width = 1.dp.toPx()),
-                    )
-                    // Corner tech accents
-                    val tick = 10.dp.toPx().coerceAtMost(size.minDimension * 0.22f)
-                    val cornerColor = accent.copy(alpha = 0.65f)
-                    val sw = 1.6.dp.toPx()
-                    drawLine(cornerColor, Offset(inset, inset), Offset(inset + tick, inset), sw)
-                    drawLine(cornerColor, Offset(inset, inset), Offset(inset, inset + tick), sw)
-                    drawLine(cornerColor, Offset(size.width - inset, size.height - inset), Offset(size.width - inset - tick, size.height - inset), sw)
-                    drawLine(cornerColor, Offset(size.width - inset, size.height - inset), Offset(size.width - inset, size.height - inset - tick), sw)
-                }
-            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                consoleVisual.accent.copy(alpha = 0.22f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+            )
 
             if (showConsoleBadgeOnFallback || showTitleOnFallback) {
                 Column(
@@ -206,11 +199,11 @@ fun OzCoverImage(
                         )
                     }
                     if (showTitleOnFallback) {
-                        Spacer(Modifier.height(7.dp))
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            text = cleanTitle.uppercase(),
-                            style = OzTypography.meta.copy(fontSize = 10.sp, lineHeight = 13.sp),
-                            color = OzColors.TextPrimary.copy(alpha = 0.88f),
+                            text = cleanTitle,
+                            style = OzTypography.cardTitle.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                            color = OzColors.TextPrimary.copy(alpha = 0.90f),
                             textAlign = TextAlign.Center,
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
@@ -221,7 +214,7 @@ fun OzCoverImage(
         }
 
         if (activeUrl != null) {
-            if (adaptiveBlur) {
+            if (adaptiveBlur && loaded) {
                 AsyncImage(
                     model = ImageRequest.Builder(context)
                         .data(activeUrl)
@@ -231,20 +224,22 @@ fun OzCoverImage(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer(alpha = 0.55f)
-                        .blur(20.dp),
+                        .graphicsLayer(alpha = 0.52f)
+                        .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(20.dp) else Modifier),
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(OzColors.Bg.copy(alpha = 0.40f)),
+                        .background(OzColors.Bg.copy(alpha = 0.36f)),
                 )
             }
 
             AsyncImage(
                 model = ImageRequest.Builder(context)
                     .data(activeUrl)
-                    .crossfade(160)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .crossfade(100)
                     .build(),
                 contentDescription = cleanTitle,
                 contentScale = if (adaptiveBlur) ContentScale.Fit else contentScale,
@@ -263,6 +258,108 @@ fun OzCoverImage(
 }
 
 /**
+ * Full-bleed immersive fanart / artwork backdrop with smooth automatic rotation (`Crossfade`),
+ * safe `Modifier.blur(...)` (API 31+ with clean scrim fallback on API < 31 / headless Roborazzi),
+ * and theme-adaptive vertical + atmospheric scrims so text always maintains high contrast.
+ */
+@Composable
+fun OzFanartBackdrop(
+    candidates: List<String>,
+    title: String,
+    systemId: String,
+    modifier: Modifier = Modifier,
+    rotateMillis: Long = 6_000L,
+    initialIndex: Int = 0,
+    fullBleedBottomMelt: Boolean = true,
+    blurRadius: androidx.compose.ui.unit.Dp = 10.dp,
+) {
+    val distinctArt = remember(candidates) { candidates.distinct().take(6) }
+    var activeIndex by remember(distinctArt, initialIndex) {
+        mutableStateOf(if (distinctArt.isEmpty()) 0 else ((initialIndex % distinctArt.size) + distinctArt.size) % distinctArt.size)
+    }
+    val isLight = OzColors.isLightTheme
+
+    LaunchedEffect(distinctArt, rotateMillis) {
+        if (distinctArt.size > 1 && rotateMillis > 0L) {
+            while (true) {
+                delay(rotateMillis)
+                activeIndex = (activeIndex + 1) % distinctArt.size
+            }
+        }
+    }
+
+    Box(modifier = modifier) {
+        Crossfade(
+            targetState = distinctArt.getOrNull(activeIndex),
+            animationSpec = tween(durationMillis = 850),
+            label = "oz-fanart-rotate",
+            modifier = Modifier.fillMaxSize(),
+        ) { activeUrl ->
+            val ordered = remember(activeUrl, distinctArt) {
+                if (activeUrl != null) listOf(activeUrl) + distinctArt.filter { it != activeUrl }
+                else distinctArt
+            }
+            OzCoverImage(
+                candidates = ordered,
+                title = title,
+                systemId = systemId,
+                adaptiveBlur = false,
+                contentScale = ContentScale.Crop,
+                showTitleOnFallback = false,
+                showConsoleBadgeOnFallback = false,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(alpha = if (isLight) 0.64f else 0.84f)
+                    .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier),
+            )
+        }
+
+        // Intelligent horizontal scrim: stronger on text side, open over the fanart side
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        0.0f to OzColors.Bg.copy(alpha = if (isLight) 0.54f else 0.52f),
+                        0.50f to OzColors.Bg.copy(alpha = if (isLight) 0.42f else 0.34f),
+                        1.0f to OzColors.Bg.copy(alpha = if (isLight) 0.28f else 0.20f),
+                    ),
+                ),
+        )
+
+        // Progressive vertical scrim: open at top so artwork scenes/silhouettes shine, high contrast over text below
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to OzColors.Bg.copy(alpha = if (isLight) 0.34f else 0.14f),
+                        0.38f to OzColors.Bg.copy(alpha = if (isLight) 0.66f else 0.48f),
+                        0.76f to OzColors.Bg.copy(alpha = if (isLight) 0.90f else 0.88f),
+                        1.0f to if (fullBleedBottomMelt) OzColors.Bg else OzColors.Bg.copy(alpha = 0.95f),
+                    ),
+                ),
+        )
+
+        if (isLight) {
+            // Soft orchid/lilac atmospheric bloom in Light mode
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                OzColors.LightOrchid.copy(alpha = 0.12f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+            )
+        }
+    }
+}
+
+/**
  * Clean 3:4 chamfered HUD game card:
  * - Chamfered 45° corners (`OzChamferShape(10.dp)`), `ozHudBorderBrush`, neon glow on focus
  * - Vector icons only (`Icons.Rounded.*` and clean `Canvas` glyphs — zero Unicode symbols)
@@ -275,6 +372,7 @@ fun HylianGameCard(
     modifier: Modifier = Modifier,
     isRemoteHubOnly: Boolean = false,
     isFavorite: Boolean = false,
+    artworkSyncVersion: Int = 0,
     onToggleFavorite: (() -> Unit)? = null,
     onFocused: (String?) -> Unit = {},
     onOpen: () -> Unit,
@@ -291,34 +389,45 @@ fun HylianGameCard(
         preferences.artworkMode,
         preferences.customArtworkUrl(game.id),
         preferences.syncedArtworkLocalUri(game.id),
+        artworkSyncVersion,
     ) {
         ArtworkResolver.tileCandidates(context, preferences, game)
     }
     var focused by remember(game.id) { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.04f else 1f,
-        animationSpec = tween(150),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
         label = "oz-card-focus",
     )
+    val titleColor by animateColorAsState(
+        targetValue = if (focused) OzColors.AccentPrimary else OzColors.TextPrimary,
+        label = "oz-card-title",
+    )
     val isLocal = !game.contentUri.isNullOrBlank()
-    val cardShape = remember { OzChamferShape(10.dp) }
-    val favShape = remember { OzChamferShape(4.dp) }
-    val borderBrush = ozHudBorderBrush(if (focused) 0.95f else 0.30f)
+    val cardShape = remember { RoundedCornerShape(12.dp) }
 
     Column(
         modifier = modifier
-            .scale(scale)
-            .then(if (focused) Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 12.dp, alpha = 0.35f) else Modifier)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(if (focused) Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 14.dp, alpha = 0.36f) else Modifier)
             .clip(cardShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(OzColors.SurfaceElevated.copy(alpha = 0.65f), OzColors.Surface),
-                ),
-            )
-            .border(
-                width = if (focused) 1.5.dp else 1.dp,
-                brush = borderBrush,
-                shape = cardShape,
+            .background(OzColors.Surface)
+            .then(
+                if (focused) {
+                    Modifier.border(
+                        width = 1.5.dp,
+                        brush = ozHudBorderBrush(0.95f),
+                        shape = cardShape,
+                    )
+                } else {
+                    Modifier
+                },
             )
             .onFocusChanged {
                 focused = it.isFocused
@@ -341,13 +450,14 @@ fun HylianGameCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(OZ_IMMERSIVE_COVER_ASPECT_RATIO),
+                .aspectRatio(OZ_SQUARE_ICON_ASPECT_RATIO),
         ) {
             OzCoverImage(
                 candidates = candidates,
                 title = displayTitle,
                 systemId = game.systemId,
-                adaptiveBlur = true,
+                contentScale = ContentScale.Crop,
+                adaptiveBlur = false,
                 showTitleOnFallback = true,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -355,36 +465,31 @@ fun HylianGameCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(5.dp)
-                        .size(24.dp)
-                        .clip(favShape)
-                        .background(OzColors.Bg.copy(alpha = 0.80f))
-                        .border(
-                            width = 1.dp,
-                            color = if (isFavorite) OzColors.AccentSecondary else OzColors.Border,
-                            shape = favShape,
-                        )
+                        .padding(6.dp)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(OzColors.Bg.copy(alpha = 0.45f))
                         .let { if (onToggleFavorite != null) it.clickable { onToggleFavorite() } else it },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = if (isFavorite) "Quitar favorito" else "Favorito",
-                        tint = if (isFavorite) OzColors.AccentSecondary else OzColors.TextSecondary,
-                        modifier = Modifier.size(13.dp),
+                        tint = if (isFavorite) OzColors.AccentSecondary else Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(15.dp),
                     )
                 }
             }
         }
 
         Column(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = displayTitle.uppercase(),
                 style = OzTypography.cardTitle.copy(fontSize = 11.sp),
-                color = if (focused) OzColors.AccentPrimary else OzColors.TextPrimary,
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

@@ -84,6 +84,8 @@ data class HubSyncPushResult(
     val applied: Int,
     val latestRevision: Long,
     val serverTime: String,
+    /** Entity ids the Hub actually applied; null when talking to an older Hub. */
+    val appliedIds: Set<String>? = null,
 )
 
 /**
@@ -165,11 +167,70 @@ object GameVaultHubClient {
         chain.proceed(req)
     }
 
+    const val PAIRING_HEADER = "X-Oz-Token"
+
+    /** Pairing code from the PC Hub. Loaded at app start and updated whenever saved in UI. */
+    @Volatile
+    var pairingToken: String = ""
+
+    /** Last configured PC Hub base URL so Coil only attaches X-Oz-Token to Hub image requests. */
+    @Volatile
+    var configuredHubBaseUrl: String = ""
+
+    private val pairingInterceptor = Interceptor { chain ->
+        val token = pairingToken.trim()
+        val req = chain.request()
+        val withToken = if (token.isNotEmpty()) req.newBuilder().header(PAIRING_HEADER, token).build() else req
+        val resp = chain.proceed(withToken)
+        if (resp.code == 401) {
+            resp.close()
+            throw IOException(
+                if (token.isEmpty()) {
+                    "El Hub pide el código de emparejamiento. Cópialo en la web del Hub (Ajustes) y pégalo aquí."
+                } else {
+                    "El código de emparejamiento no coincide con el del Hub. Vuelve a copiarlo."
+                },
+            )
+        }
+        resp
+    }
+
+    internal fun shouldAttachHubToken(url: okhttp3.HttpUrl): Boolean {
+        if (pairingToken.trim().isEmpty()) return false
+        val logicalHost = decodeSyntheticLanHost(url.host) ?: url.host
+        val configured = configuredHubBaseUrl.trim()
+        if (configured.isNotEmpty()) {
+            val normalized = if ("://" !in configured) "http://$configured" else configured
+            val hubUri = runCatching { URI(normalized) }.getOrNull()
+            if (hubUri != null && !hubUri.host.isNullOrBlank()) {
+                val hubPort = if (hubUri.port > 0) hubUri.port else if (hubUri.scheme.equals("https", true)) 443 else 80
+                if (logicalHost.equals(hubUri.host, ignoreCase = true) && url.port == hubPort) {
+                    return true
+                }
+            }
+        }
+        val path = url.encodedPath
+        val isHubProtectedPath = path.startsWith("/api/v1/covers/") || path.startsWith("/oz/")
+        return isHubProtectedPath && isAllowedLanHost(logicalHost)
+    }
+
+    private val coilHubAuthInterceptor = Interceptor { chain ->
+        val req = chain.request()
+        val token = pairingToken.trim()
+        val out = if (token.isNotEmpty() && shouldAttachHubToken(req.url)) {
+            req.newBuilder().header(PAIRING_HEADER, token).build()
+        } else {
+            req
+        }
+        chain.proceed(out)
+    }
+
     private val sharedPool = ConnectionPool(5, 5, TimeUnit.MINUTES)
 
     internal val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectionPool(sharedPool)
         .dns(lanDns)
+        .addInterceptor(pairingInterceptor)
         .addNetworkInterceptor(lanGuardInterceptor)
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
@@ -179,6 +240,15 @@ object GameVaultHubClient {
 
     internal val sseClient: OkHttpClient = httpClient.newBuilder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
+        .build()
+
+    /** OkHttpClient for Coil image loading: attaches X-Oz-Token strictly to PC Hub requests. */
+    val coilImageHttpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectionPool(sharedPool)
+        .dns(lanDns)
+        .addInterceptor(coilHubAuthInterceptor)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
     private fun normalizeBaseUrl(rawUrl: String): URI {
@@ -397,6 +467,9 @@ object GameVaultHubClient {
             applied = obj.optInt("applied", 0),
             latestRevision = obj.optLong("latestRevision", 0L),
             serverTime = obj.optString("serverTime", ""),
+            appliedIds = obj.optJSONArray("appliedIds")?.let { ids ->
+                (0 until ids.length()).map(ids::optString).filter(String::isNotBlank).toSet()
+            },
         )
     }
 

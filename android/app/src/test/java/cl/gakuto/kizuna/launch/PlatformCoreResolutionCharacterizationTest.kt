@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
  * trusted_cores.json invariant this test does not touch).
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [25])
+@Config(application = Application::class, sdk = [26])
 class PlatformCoreResolutionCharacterizationTest(private val systemId: String) {
 
     @Test fun registryProfileCoreAndExtensionAgree() {

@@ -33,9 +33,10 @@ class GbaSourceIndexCatalogTest {
             .single { it.facets.modificationClass == "TRANSLATION" }
         assertEquals("TRANSLATION", translationRelease.facets.modificationClass)
         assertEquals(1, reader.candidatesForRelease(translationRelease.releaseId).size)
-        assertFalse(GbaSourceIndexCatalog.project(reader, translation).launchValidated)
-        assertFalse(GbaSourceIndexCatalog.acquisitionEnabled(GbaSourceIndexCatalog.project(reader, translation)))
-        assertNull(SourceIndexCatalogs.acquisitionForProjection(GbaSourceIndexCatalog.project(reader, translation)))
+        val projected = GbaSourceIndexCatalog.project(reader, translation)
+        assertTrue(projected.launchValidated)
+        assertTrue(GbaSourceIndexCatalog.acquisitionEnabled(projected))
+        assertEquals(GbaSourceIndexCatalog, SourceIndexCatalogs.acquisitionForProjection(projected))
         assertTrue(GbaSourceIndexCatalog.releaseLabel(translationRelease).contains("Translation"))
 
         val prototype = reader.games().asSequence()

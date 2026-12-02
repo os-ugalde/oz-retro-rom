@@ -58,6 +58,8 @@ class HubSyncDomainHolder(
 
     private val _pcHubUrl = MutableStateFlow(preferences.pcHubUrl)
     val pcHubUrl: StateFlow<String> = _pcHubUrl
+    private val _pcHubToken = MutableStateFlow(preferences.pcHubPairingToken)
+    val pcHubToken: StateFlow<String> = _pcHubToken
     private val _pcHubStatus = MutableStateFlow("")
     val pcHubStatus: StateFlow<String> = _pcHubStatus
     private val _pcHubGames = MutableStateFlow<List<HubRemoteGame>>(emptyList())
@@ -98,7 +100,15 @@ class HubSyncDomainHolder(
     fun savePcHubUrl(url: String) {
         val clean = url.trim().trimEnd('/')
         preferences.pcHubUrl = clean
+        GameVaultHubClient.configuredHubBaseUrl = clean
         _pcHubUrl.value = clean
+    }
+
+    fun savePcHubToken(token: String) {
+        val clean = token.trim()
+        preferences.pcHubPairingToken = clean
+        GameVaultHubClient.pairingToken = clean
+        _pcHubToken.value = clean
     }
 
     fun startLanHubDiscovery() {
@@ -195,12 +205,14 @@ class HubSyncViewModel(application: Application) : AndroidViewModel(application)
     val pcHubSseConnected = domain.pcHubSseConnected
     val latestHubEvent = domain.latestHubEvent
     val pcHubUrl = domain.pcHubUrl
+    val pcHubToken = domain.pcHubToken
     val pcHubStatus = domain.pcHubStatus
     val pcHubGames = domain.pcHubGames
 
     fun saveFtpTargets(targets: List<FtpTargetConfig>) = domain.saveFtpTargets(targets)
     fun testFtpTarget(target: FtpTargetConfig) = domain.testFtpTarget(target)
     fun savePcHubUrl(url: String) = domain.savePcHubUrl(url)
+    fun savePcHubToken(token: String) = domain.savePcHubToken(token)
     fun startLanHubDiscovery() = domain.startLanHubDiscovery()
     fun stopLanHubDiscovery() = domain.stopLanHubDiscovery()
     fun pairDiscoveredHub(hub: DiscoveredLanHub) = domain.pairDiscoveredHub(hub)

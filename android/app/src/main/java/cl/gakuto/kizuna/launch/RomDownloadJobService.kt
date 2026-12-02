@@ -12,13 +12,17 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
+/**
+ * Android 14+ user-initiated transfer jobs. Each task keeps its own Job and engine keyed by taskId
+ * so concurrent jobs never cancel or overwrite each other.
+ */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class RomDownloadJobService : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var activeJob: Job? = null
-    private var activeTaskId: String? = null
-    private var activeEngine: BackgroundRomDownloadEngine? = null
+    private val jobs = ConcurrentHashMap<String, Job>()
+    private val engines = ConcurrentHashMap<String, BackgroundRomDownloadEngine>()
 
     override fun onStartJob(params: JobParameters): Boolean {
         val taskId = params.extras.getString(RomDownloadScheduler.EXTRA_TASK_ID) ?: return false
@@ -33,13 +37,12 @@ class RomDownloadJobService : JobService() {
             RomDownloadNotification.progress(this, initial, initialTitle),
             JobService.JOB_END_NOTIFICATION_POLICY_REMOVE,
         )
-        activeTaskId = taskId
-        activeJob?.cancel()
-        activeJob = scope.launch {
+        jobs.remove(taskId)?.cancel()
+        jobs[taskId] = scope.launch {
             val manager = getSystemService(NotificationManager::class.java)
             try {
                 val engine = BackgroundRomDownloadEngine(applicationContext, params.network)
-                activeEngine = engine
+                engines[taskId] = engine
                 val result = engine.run(initial) { progress ->
                     val updated = store.updateProgress(initial.gameId, progress)
                     if (updated != null) {
@@ -60,9 +63,9 @@ class RomDownloadJobService : JobService() {
                     RomDownloadNotification.completed(this@RomDownloadJobService, completed, result.game.title),
                 )
                 jobFinished(params, false)
-            } catch (_: CancellationException) {
-                // JobScheduler may stop and later restart the user-initiated transfer. The partial
-                // file and task state stay intact so HTTP Range can resume from the last byte.
+            } catch (cancelled: CancellationException) {
+                // JobScheduler may stop and later restart the transfer; partial file stays for resume.
+                throw cancelled
             } catch (error: Throwable) {
                 val failed = store.markFailed(initial.gameId, error.message ?: error.javaClass.simpleName) ?: initial
                 manager?.notify(
@@ -70,27 +73,33 @@ class RomDownloadJobService : JobService() {
                     RomDownloadNotification.failed(this@RomDownloadJobService, failed, initialTitle),
                 )
                 jobFinished(params, false)
+            } finally {
+                engines.remove(taskId)
+                jobs.remove(taskId)
             }
         }
         return true
     }
 
     override fun onNetworkChanged(params: JobParameters) {
-        activeEngine?.updateNetwork(params.network)
+        val taskId = params.extras.getString(RomDownloadScheduler.EXTRA_TASK_ID) ?: return
+        engines[taskId]?.updateNetwork(params.network)
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
-        activeJob?.cancel()
-        activeEngine = null
-        activeJob = null
         val taskId = params.extras.getString(RomDownloadScheduler.EXTRA_TASK_ID)
+        taskId?.let {
+            jobs.remove(it)?.cancel()
+            engines.remove(it)
+        }
         val snapshot = taskId?.let { RomDownloadTaskStore(this).findByTaskId(it) }
         return snapshot?.isActive == true
     }
 
     override fun onDestroy() {
-        activeJob?.cancel()
-        activeEngine = null
+        jobs.values.forEach { it.cancel() }
+        jobs.clear()
+        engines.clear()
         scope.cancel()
         super.onDestroy()
     }

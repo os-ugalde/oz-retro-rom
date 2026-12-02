@@ -819,97 +819,91 @@ fun OzQuickMenu(
     }
 
     AnimatedVisibility(visible = visible, modifier = modifier) {
-        Column(
-            Modifier
-                .width(260.dp) // More compact width
-                .fillMaxHeight(0.85f) // Don't take full height on mobile
-                .clip(RoundedCornerShape(20.dp)) // Rounded for floating feel
-                .background(OzColors.PanelRaised.copy(alpha = 0.95f))
-                .border(1.dp, OzColors.Outline.copy(alpha = .3f), RoundedCornerShape(20.dp))
-                .padding(horizontal = 12.dp, vertical = 14.dp)
-                .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown && (event.key == Key.ButtonB || event.key == Key.Back)) {
-                        if (showSizes) showSizes = false else onDismiss()
-                        true
-                    } else false
-                }
-                .focusable(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.56f))
+                .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                displayTitle.uppercase(),
-                style = OzTypography.section,
-                color = OzColors.TextPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                game.platform.uppercase(),
-                style = OzTypography.meta,
-                color = OzColors.Cyan,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            Spacer(Modifier.height(8.dp))
-
             Column(
                 Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .width(292.dp)
+                    .heightIn(max = 460.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(OzColors.Surface)
+                    .border(1.dp, OzColors.AccentPrimary.copy(alpha = 0.22f), RoundedCornerShape(20.dp))
+                    .clickable(enabled = false) {}
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown && (event.key == Key.ButtonB || event.key == Key.Back)) {
+                            if (showSizes) showSizes = false else onDismiss()
+                            true
+                        } else false
+                    }
+                    .focusable(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (showSizes) {
-                    OzCommandHeader("Tamaño del icono")
-                    OzCommandAction("▣", "Pequeño", "1 × 1 · cuadrícula densa", onClick = { onResizeTo(OzTileSize.SMALL) }, modifier = Modifier.focusRequester(focusRequester))
-                    OzCommandAction("▤", "Horizontal", "2 × 1 · artwork panorámico", onClick = { onResizeTo(OzTileSize.WIDE) })
-                    OzCommandAction("▥", "Destacado", "2 × 2 · hero de página", onClick = { onResizeTo(OzTileSize.LARGE) })
-                    Spacer(Modifier.height(8.dp))
-                    OzCommandAction("←", "Volver", onClick = { showSizes = false })
-                } else {
-                    OzCommandAction("▶", "Jugar", "Iniciar sesión", onClick = {
-                        context.startActivity(Intent(context, SessionActivity::class.java).putExtra(SessionActivity.EXTRA_GAME_ID, game.id))
-                        onDismiss()
-                    }, modifier = Modifier.focusRequester(focusRequester))
+                Text(
+                    displayTitle.uppercase(),
+                    style = OzTypography.section,
+                    color = OzColors.TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    game.platform.uppercase(),
+                    style = OzTypography.meta,
+                    color = OzColors.AccentPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
 
-                    OzCommandAction("↻", "Continuar", "Reanudar donde estabas", onClick = {
-                        context.startActivity(Intent(context, SessionActivity::class.java).putExtra(SessionActivity.EXTRA_GAME_ID, game.id))
-                        onDismiss()
-                    })
+                Spacer(Modifier.height(4.dp))
 
-                    OzCommandHeader("Organizar")
-                    OzCommandAction("↔", "Mover", onClick = onMove)
-                    OzCommandAction("▦", "Tamaño", "Cambiar dimensiones", onClick = { showSizes = true })
-
-                    OzCommandHeader("Personalizar")
-                    OzCommandAction("◉", "Hero Media", onClick = onHeroMedia)
-                    OzCommandAction("▧", "Artwork", onClick = onArtwork)
-                    OzCommandAction("♡", "Colección", onClick = onCollection)
-
-                    OzCommandHeader("Sistema")
-                    OzCommandAction("📂", "Ver sistema", onClick = {
-                        onOpenCollection(cl.gakuto.kizuna.data.CollectionVisibilityPolicy.SYSTEM_COLLECTION_PREFIX + game.systemId)
-                    })
-                    OzCommandAction("⚙", "Emulador", onClick = onEmulator)
-                    OzCommandAction("ⓘ", "Información", onClick = onInfo)
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
+                Column(
                     Modifier
-                        .size(24.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(OzColors.Cyan.copy(alpha = .1f))
-                        .border(1.dp, OzColors.Cyan.copy(alpha = .4f), RoundedCornerShape(50)),
-                    contentAlignment = Alignment.Center
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("B", style = OzTypography.meta, color = OzColors.Cyan)
+                    OzCommandAction(
+                        "▶",
+                        if (!game.contentUri.isNullOrBlank()) "Jugar ahora" else "Abrir y descargar",
+                        if (!game.contentUri.isNullOrBlank()) "Iniciar en RetroArch" else "Ir a la ficha del juego",
+                        onClick = {
+                            if (!game.contentUri.isNullOrBlank()) {
+                                context.startActivity(Intent(context, SessionActivity::class.java).putExtra(SessionActivity.EXTRA_GAME_ID, game.id))
+                                onDismiss()
+                            } else {
+                                onOpenDetails()
+                            }
+                        },
+                        modifier = Modifier.focusRequester(focusRequester),
+                    )
+                    OzCommandAction("▧", "Cambiar carátula", "Buscar o elegir artwork", onClick = onArtwork)
+                    OzCommandAction("♡", "Colecciones", "Organizar en tus listas", onClick = onCollection)
+                    OzCommandAction("⚙", "Emulador y detalles", "Ver ficha completa", onClick = onOpenDetails)
                 }
-                Spacer(Modifier.width(8.dp))
-                Text("CERRAR", style = OzTypography.meta, color = OzColors.TextSecondary)
+
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(OzColors.SurfaceElevated)
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        "CERRAR",
+                        style = OzTypography.hudTag,
+                        color = OzColors.TextSecondary,
+                    )
+                }
             }
         }
     }
