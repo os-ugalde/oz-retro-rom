@@ -1879,6 +1879,9 @@ class SessionActivity : AppCompatActivity() {
             gameTitle = current?.let { CatalogFilters.displayTitle(it.title) }.orEmpty(),
             systemId = current?.systemId.orEmpty(),
             coverUrl = coverUrl,
+            releaseYear = current?.year,
+            platformName = current?.platform.orEmpty(),
+            cachedSynopsis = current?.let { preferences.cachedDescription(it.id) },
         )
     }
 
