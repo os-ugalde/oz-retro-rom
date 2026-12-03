@@ -88,6 +88,7 @@ import cl.gakuto.kizuna.ui.compose.theme.OzTypography
 
 private enum class SettingsCategory(val label: String, val icon: ImageVector) {
     APPEARANCE("Apariencia", Icons.Rounded.Palette),
+    CONTROLS("Mando y Controles", Icons.Rounded.SportsEsports),
     EMULATORS("Emuladores", Icons.Rounded.SportsEsports),
     MINERVA("MiNERVA", Icons.Rounded.CloudDownload),
     APIS("Arte y APIs", Icons.Rounded.Key),
@@ -114,6 +115,13 @@ fun HylianSettingsScreen(
     var activeCategory by remember { mutableStateOf(SettingsCategory.APPEARANCE) }
     var prefsRev by remember { mutableStateOf(0) }
     var showTutorialReplay by remember { mutableStateOf(false) }
+    var showControllerTest by remember { mutableStateOf(false) }
+
+    if (showControllerTest) {
+        OzControllerTestDialog(
+            onDismiss = { showControllerTest = false },
+        )
+    }
 
     if (showTutorialReplay) {
         Dialog(
@@ -351,6 +359,42 @@ fun HylianSettingsScreen(
                     }
                 }
 
+                SettingsCategory.CONTROLS -> {
+                    item {
+                        SettingsSectionBlock(
+                            title = "Mando y Controles",
+                            subtitle = "GameSir X5 Lite · Diagnóstico de botones, sticks y gatillos L2/R2",
+                        ) {
+                            Text(
+                                text = "Comprueba en tiempo real cada keyCode, nombre de botón y eje analógico de tu mando conectado por USB-C o Bluetooth.",
+                                style = OzTypography.body,
+                                color = OzColors.TextSecondary,
+                            )
+                            OzHudButton(
+                                text = "Probar mi mando",
+                                primary = true,
+                                compact = false,
+                                onClick = { showControllerTest = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    item {
+                        SettingsSectionBlock(
+                            title = "Atajos de Navegación y Overlay",
+                            subtitle = "Controles verificados en Biblioteca y menú in-game",
+                        ) {
+                            Text(
+                                text = "• D-Pad / Stick izquierdo: navegar entre juegos en Grid y Lista\n" +
+                                    "• L2 / R2 (o L1 / R1): cambiar pestaña de Biblioteca (Todos, Fav, Recientes, Local, Consolas)\n" +
+                                    "• A / Enter: abrir ficha · B: volver conservando el foco del juego\n" +
+                                    "• Overlay In-Game: toca la píldora o notificación para abrir; D-Pad navega, L1/R1 cambian pestaña y B cierra sin pausar el juego",
+                                style = OzTypography.body,
+                                color = OzColors.TextSecondary,
+                            )
+                        }
+                    }
+                }
                 SettingsCategory.EMULATORS -> {
                     item {
                         var pillModeKey by remember(prefsRev) { mutableStateOf(viewModel.preferences.overlayPillMode) }

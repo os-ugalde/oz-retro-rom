@@ -53,6 +53,13 @@ import java.util.Locale
 /**
  * Native Android floating `TYPE_APPLICATION_OVERLAY` Compose HUD service that sits
  * cleanly on top of RetroArch during gameplay without killing the emulator process.
+ *
+ * Gamepad & focus contract:
+ * - Collapsed: uses `FLAG_NOT_FOCUSABLE or FLAG_NOT_TOUCH_MODAL` so RetroArch retains
+ *   full gamepad/touch input and window transparency is never disrupted.
+ * - Expanded: acquires window focus so D-Pad, `A`, `L1`/`R1` (tab cycle), and `B`/`Mode`
+ *   (resume) work immediately on GameSir X5 Lite and standard Android gamepads.
+ * - Toggling via shortcut/notification uses [ACTION_TOGGLE] ([toggle]).
  */
 class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
 
@@ -511,6 +518,14 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
                 putExtra(EXTRA_CORE_NAME, coreName)
             }
             runCatching { ContextCompat.startForegroundService(context, intent) }
+        }
+
+        fun toggle(context: Context) {
+            if (!canDrawOverlays(context)) return
+            val intent = Intent(context, OzInGameOverlayService::class.java).apply {
+                action = ACTION_TOGGLE
+            }
+            runCatching { context.startService(intent) }
         }
 
         fun stop(context: Context) {

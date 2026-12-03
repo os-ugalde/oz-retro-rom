@@ -2,6 +2,7 @@ package cl.gakuto.kizuna.ui
 
 import android.os.Bundle
 import android.content.pm.ActivityInfo
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
@@ -13,10 +14,16 @@ import cl.gakuto.kizuna.data.AppThemeMode
 import cl.gakuto.kizuna.data.AppOrientationMode
 import cl.gakuto.kizuna.ui.compose.OzApp
 import cl.gakuto.kizuna.ui.compose.OzViewModel
+import cl.gakuto.kizuna.ui.compose.screens.GamepadInputBus
 import cl.gakuto.kizuna.ui.compose.theme.OzTheme
 
 /** Single Compose host. Legacy Views remain in source while their replacements are validated. */
 class MainActivity : ComponentActivity() {
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (GamepadInputBus.onGenericMotionEvent(event)) return true
+        return super.onGenericMotionEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)

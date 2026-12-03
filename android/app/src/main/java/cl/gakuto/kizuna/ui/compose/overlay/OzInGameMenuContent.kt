@@ -262,11 +262,26 @@ fun OzInGameMenuContent(
                 ),
             )
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown &&
-                    (event.key == Key.Escape || event.key == Key.ButtonB || event.key == Key.Back || event.key == Key.ButtonMode)
-                ) {
-                    onResume()
-                    true
+                if (event.type == KeyEventType.KeyDown) {
+                    when (event.key) {
+                        Key.Escape, Key.ButtonB, Key.Back, Key.ButtonMode -> {
+                            onResume()
+                            true
+                        }
+                        Key.ButtonL1 -> {
+                            val tabs = OzOverlayTab.entries
+                            val prev = (tabs.indexOf(state.activeTab) - 1 + tabs.size) % tabs.size
+                            onSelectTab(tabs[prev])
+                            true
+                        }
+                        Key.ButtonR1 -> {
+                            val tabs = OzOverlayTab.entries
+                            val next = (tabs.indexOf(state.activeTab) + 1) % tabs.size
+                            onSelectTab(tabs[next])
+                            true
+                        }
+                        else -> false
+                    }
                 } else {
                     false
                 }
