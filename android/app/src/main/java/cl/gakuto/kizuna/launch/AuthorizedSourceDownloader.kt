@@ -845,10 +845,10 @@ class AuthorizedSourceDownloader internal constructor(
         private const val HTTP_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 OzRetroRom/0.6.0-beta.4"
         private val RETRYABLE_HTTP_STATUS = setOf(408, 425, 429, 500, 502, 503, 504)
-        private const val METADATA_TIMEOUT_MS = 90L * 1000L
+        private const val METADATA_TIMEOUT_MS = 35L * 1000L
         private const val DOWNLOAD_TIMEOUT_MS = 6L * 60L * 60L * 1000L
-        private const val STALL_WARNING_MS = 60L * 1000L
-        private const val METADATA_WARNING_MS = 18L * 1000L
+        private const val STALL_WARNING_MS = 30L * 1000L
+        private const val METADATA_WARNING_MS = 12L * 1000L
         private const val STALL_TIMEOUT_MS = 15L * 60L * 1000L
         private val FALLBACK_TRACKERS = listOf(
             "udp://tracker.opentrackr.org:1337/announce",
@@ -863,5 +863,34 @@ class AuthorizedSourceDownloader internal constructor(
             "zip", "7z", "chd", "iso", "bin", "cue", "sfc", "smc", "nes", "gb", "gbc", "gba",
             "z64", "n64", "v64", "md", "gen", "32x", "gg", "pce", "a26", "a52", "a78", "3ds", "cia",
         )
+    }
+}
+
+/**
+ * Pure-Kotlin policy for detecting torrents stalled at 0% / metadata phase so
+ * the download pipeline can automatically fall back to a direct HTTPS source.
+ */
+object TorrentFallbackPolicy {
+    const val METADATA_STALL_FALLBACK_MS = 22_000L
+    const val ZERO_PROGRESS_FALLBACK_MS = 30_000L
+
+    fun shouldFallbackToDirect(
+        isTorrent: Boolean,
+        hasDirectFallback: Boolean,
+        elapsedMs: Long,
+        downloadedBytes: Long,
+        bytesPerSecond: Long,
+        stage: String,
+    ): Boolean {
+        if (!isTorrent || !hasDirectFallback) return false
+        if (downloadedBytes > 0L) return false
+        val inMetadataOrConnecting = stage.contains("metadatos", ignoreCase = true) ||
+            stage.contains("contactando", ignoreCase = true) ||
+            stage.contains("pares", ignoreCase = true) ||
+            stage.contains("iniciando", ignoreCase = true)
+        if (inMetadataOrConnecting && elapsedMs >= METADATA_STALL_FALLBACK_MS) {
+            return true
+        }
+        return elapsedMs >= ZERO_PROGRESS_FALLBACK_MS && bytesPerSecond <= 0L
     }
 }

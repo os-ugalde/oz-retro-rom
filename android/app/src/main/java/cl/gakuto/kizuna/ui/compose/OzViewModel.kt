@@ -81,6 +81,7 @@ data class InlineDownloadUi(
     val total: Long = -1L,
     val bytesPerSecond: Long = 0L,
     val peers: Int = 0,
+    val isTorrent: Boolean = false,
     val error: String? = null,
     val completed: Boolean = false,
 )
@@ -306,17 +307,28 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                     val (source, region, sourcePlan) = candidate
                     val hasNextFallback = idx < candidates.lastIndex
                     val isArchiveHttp = source.isHttp && source.value.contains("archive.org", ignoreCase = true)
+                    val isTorrentSource = source.isMagnet
+                    val hasDirectFallback = candidates.drop(idx + 1).any { it.first.isHttp }
                     update(
                         InlineDownloadUi(
                             gameId = game.id,
                             gameTitle = cleanTitle,
                             active = true,
                             stage = if (idx == 0) {
-                                "Iniciando descarga (${source.sourceLabel ?: "MiNERVA"})…"
+                                if (isTorrentSource) {
+                                    "Obteniendo metadatos del torrent (${source.sourceLabel ?: "MiNERVA"})…"
+                                } else {
+                                    "Iniciando descarga directa (${source.sourceLabel ?: "HTTPS"})…"
+                                }
                             } else {
-                                "Cambiando automáticamente a ${source.sourceLabel ?: "MiNERVA"}…"
+                                if (isTorrentSource) {
+                                    "Cambiando a torrent (${source.sourceLabel ?: "MiNERVA"})…"
+                                } else {
+                                    "Cambiando a enlace directo (${source.sourceLabel ?: "HTTPS"})…"
+                                }
                             },
                             total = source.expectedSize,
+                            isTorrent = isTorrentSource,
                         ),
                     )
                     cl.gakuto.kizuna.launch.RomDownloadScheduler.schedule(
@@ -344,8 +356,18 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                             elapsed >= 18_000L &&
                             pct < 3 &&
                             snap.bytesPerSecond in 1L..85_000L
+                        // Auto-failover if a torrent stalls in metadata / 0% when a direct fallback is available
+                        val torrentStalled = !done && !failed && !cancelled &&
+                            cl.gakuto.kizuna.launch.TorrentFallbackPolicy.shouldFallbackToDirect(
+                                isTorrent = isTorrentSource,
+                                hasDirectFallback = hasDirectFallback,
+                                elapsedMs = elapsed,
+                                downloadedBytes = snap.downloaded,
+                                bytesPerSecond = snap.bytesPerSecond,
+                                stage = snap.stage,
+                            )
 
-                        if (archiveThrottled || (failed && hasNextFallback)) {
+                        if (archiveThrottled || torrentStalled || (failed && hasNextFallback)) {
                             failoverTriggered = true
                             cl.gakuto.kizuna.launch.RomDownloadScheduler.cancel(app, game.id, keepPartial = false)
                             kotlinx.coroutines.delay(450L)
@@ -354,7 +376,12 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                                     gameId = game.id,
                                     gameTitle = cleanTitle,
                                     active = true,
-                                    stage = if (archiveThrottled) "Archive.org muy lento · pasando a MiNERVA…" else "Fuente no respondió · pasando a MiNERVA…",
+                                    stage = when {
+                                        torrentStalled -> "Torrent sin metadatos (0%) · pasando a enlace directo…"
+                                        archiveThrottled -> "Archive.org muy lento · cambiando de fuente…"
+                                        else -> "Fuente no respondió · probando alternativa…"
+                                    },
+                                    isTorrent = false,
                                 ),
                             )
                             break
@@ -365,11 +392,12 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                                 gameId = game.id,
                                 gameTitle = cleanTitle,
                                 active = !done && !failed && !cancelled,
-                                stage = snap.stage.ifBlank { "Descargando…" },
+                                stage = snap.stage.ifBlank { if (isTorrentSource) "Descargando torrent…" else "Descargando…" },
                                 downloaded = snap.downloaded,
                                 total = snap.total,
                                 bytesPerSecond = snap.bytesPerSecond,
                                 peers = snap.peers,
+                                isTorrent = isTorrentSource,
                                 error = if (failed) snap.error ?: "La descarga se interrumpió." else null,
                                 completed = done,
                             ),
@@ -461,22 +489,36 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                 val res = catalog.resolveEditions(cl.gakuto.kizuna.data.GameDescriptor.fromEntity(game))
                 val rec = res.recommended
                 val first = rec.discs.first().source
-                val urlOrMagnet = when {
-                    first.isTorrent && preferences.romgiTorrentsEnabled -> first.magnetUri ?: first.url.takeIf { it.startsWith("https://", true) }
-                    first.url.startsWith("https://", true) -> first.url
-                    !first.magnetUri.isNullOrBlank() && preferences.romgiTorrentsEnabled -> first.magnetUri
-                    else -> null
-                } ?: return@runCatching
-                val authSource = cl.gakuto.kizuna.data.AuthorizedSource(
-                    value = urlOrMagnet,
-                    expectedFileName = first.fileName,
-                    torrentFileIndex = first.torrentFileIndex,
-                    torrentFilePath = first.torrentFilePath,
-                    expectedSize = first.size,
-                    sourceLabel = "MiNERVA · ${first.host.ifBlank { first.sourceId.orEmpty() }}",
-                    requiresInternetArchiveAuth = first.requiresAuth,
-                )
-                out += Triple(authSource, rec.region, null)
+                val directHttpsUrl = first.url.takeIf { it.startsWith("https://", true) }
+                val magnetUrl = first.magnetUri?.takeIf { it.isNotBlank() && preferences.romgiTorrentsEnabled }
+                if (directHttpsUrl != null) {
+                    out += Triple(
+                        cl.gakuto.kizuna.data.AuthorizedSource(
+                            value = directHttpsUrl,
+                            expectedFileName = first.fileName,
+                            expectedSize = first.size,
+                            sourceLabel = "Directo HTTPS · ${first.host.ifBlank { first.sourceId.orEmpty() }}",
+                            requiresInternetArchiveAuth = first.requiresAuth,
+                        ),
+                        rec.region,
+                        null,
+                    )
+                }
+                if (magnetUrl != null) {
+                    out += Triple(
+                        cl.gakuto.kizuna.data.AuthorizedSource(
+                            value = magnetUrl,
+                            expectedFileName = first.fileName,
+                            torrentFileIndex = first.torrentFileIndex,
+                            torrentFilePath = first.torrentFilePath,
+                            expectedSize = first.size,
+                            sourceLabel = "Torrent · ${first.host.ifBlank { first.sourceId.orEmpty() }}",
+                            requiresInternetArchiveAuth = first.requiresAuth,
+                        ),
+                        rec.region,
+                        null,
+                    )
+                }
             }
         }
         return out

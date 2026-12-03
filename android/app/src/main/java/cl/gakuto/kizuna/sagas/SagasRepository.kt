@@ -40,6 +40,7 @@ data class SagaDefinition(
     val includePatterns: List<Regex>,
     val excludePatterns: List<Regex> = emptyList(),
     val timeline: List<SagaMilestoneDef>,
+    val featured: Boolean = false,
 )
 
 data class SagaEntryItem(
@@ -77,6 +78,7 @@ data class SagaSnapshot(
     val entries: List<SagaEntryItem>,
     val heroBannerCandidates: List<String> = emptyList(),
     val keyArtCandidates: List<String> = emptyList(),
+    val featured: Boolean = false,
 )
 
 data class SagaSummaryRef(
@@ -210,6 +212,7 @@ object SagasRepository {
                 includePatterns = readRegexList(s.optJSONArray("includeRegex")),
                 excludePatterns = readRegexList(s.optJSONArray("excludeRegex")),
                 timeline = timeline,
+                featured = s.optBoolean("featured", false),
             )
         }
         return out
@@ -448,11 +451,13 @@ object SagasRepository {
                 entries = entries,
                 heroBannerCandidates = (listOf(primaryHeroBanner, primaryKeyArt) + entryFallbacks).distinct(),
                 keyArtCandidates = (listOf(primaryKeyArt, primaryHeroBanner) + entryFallbacks).distinct(),
+                featured = saga.featured,
             )
         }
 
         val sorted = result.sortedWith(
-            compareByDescending<SagaSnapshot> { it.localOwnedCount > 0 }
+            compareByDescending<SagaSnapshot> { it.featured }
+                .thenByDescending { it.localOwnedCount > 0 }
                 .thenByDescending { it.localOwnedCount }
                 .thenByDescending { it.catalogCount }
                 .thenBy { it.name.lowercase(Locale.ROOT) },

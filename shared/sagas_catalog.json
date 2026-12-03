@@ -2,6 +2,221 @@
   "schemaVersion": 1,
   "sagas": [
     {
+      "id": "dance-dance-revolution",
+      "name": "Dance Dance Revolution",
+      "tagline": "Ritmo arcade de Konami con alfombra de baile en Arcade, PS1, N64 y PS2.",
+      "foundedYear": 1998,
+      "creator": "Konami / Bemani",
+      "accent": "#EC4899",
+      "featured": true,
+      "history": "Nacida en los salones arcade japoneses de Konami en 1998 bajo el sello Bemani, Dance Dance Revolution revolucionó los juegos musicales con su plataforma de cuatro flechas y conquistó PlayStation, Nintendo 64 y PlayStation 2 con mezclas icónicas.",
+      "heroArt": {
+        "repo": "Sony_-_PlayStation",
+        "titleName": "Dance Dance Revolution (USA)",
+        "boxartName": "Dance Dance Revolution (USA)"
+      },
+      "includeRegex": [
+        "dance dance revolution",
+        "\\bddrmax\\b",
+        "\\bddr\\s*(2nd|3rd|4th|5th|konamix|extreme|disney)"
+      ],
+      "excludeRegex": [
+        "demo",
+        "sampler"
+      ],
+      "timeline": [
+        {
+          "title": "Dance Dance Revolution (Arcade)",
+          "year": 1998,
+          "consoleKey": "arcade",
+          "era": "Era Arcade · Bemani",
+          "matchRegex": [
+            "^dance dance revolution$"
+          ],
+          "preferConsoles": [
+            "arcade"
+          ],
+          "minervaQuery": "Dance Dance Revolution",
+          "libretroArt": {
+            "repo": "FBNeo_-_Arcade_Games",
+            "name": "ddr"
+          }
+        },
+        {
+          "title": "Dance Dance Revolution",
+          "year": 1999,
+          "consoleKey": "ps1",
+          "era": "Era 32-bit · PlayStation",
+          "matchRegex": [
+            "^dance dance revolution( usa)?$"
+          ],
+          "preferConsoles": [
+            "ps1"
+          ],
+          "minervaQuery": "Dance Dance Revolution",
+          "libretroArt": {
+            "repo": "Sony_-_PlayStation",
+            "name": "Dance Dance Revolution (USA)"
+          }
+        },
+        {
+          "title": "Dance Dance Revolution 2ndMix",
+          "year": 1999,
+          "consoleKey": "ps1",
+          "era": "Era 32-bit · PlayStation",
+          "matchRegex": [
+            "dance dance revolution.*2nd"
+          ],
+          "preferConsoles": [
+            "ps1"
+          ],
+          "minervaQuery": "Dance Dance Revolution 2ndMix",
+          "libretroArt": {
+            "repo": "Sony_-_PlayStation",
+            "name": "Dance Dance Revolution 2ndRemix (Japan)"
+          }
+        },
+        {
+          "title": "Dance Dance Revolution 3rdMix",
+          "year": 2000,
+          "consoleKey": "ps1",
+          "era": "Era 32-bit · PlayStation",
+          "matchRegex": [
+            "dance dance revolution.*3rd"
+          ],
+          "preferConsoles": [
+            "ps1"
+          ],
+          "minervaQuery": "Dance Dance Revolution 3rdMix",
+          "libretroArt": {
+            "repo": "Sony_-_PlayStation",
+            "name": "Dance Dance Revolution 3rdMix (Japan)"
+          }
+        },
+        {
+          "title": "Dance Dance Revolution Disney Dancing Museum",
+          "year": 2000,
+          "consoleKey": "n64",
+          "era": "Era 64-bit · Nintendo 64",
+          "matchRegex": [
+            "dance dance revolution.*disney"
+          ],
+          "preferConsoles": [
+            "n64",
+            "ps1"
+          ],
+          "minervaQuery": "Dance Dance Revolution Disney Dancing Museum",
+          "libretroArt": {
+            "repo": "Nintendo_-_Nintendo_64",
+            "name": "Dance Dance Revolution - Disney Dancing Museum (Japan)"
+          }
+        },
+        {
+          "title": "Dance Dance Revolution 4thMix",
+          "year": 2001,
+          "consoleKey": "ps1",
+          "era": "Era 32-bit · PlayStation",
+          "matchRegex": [
+            "dance dance revolution.*4th"
+          ],
+          "preferConsoles": [
+            "ps1"
+          ],
+          "minervaQuery": "Dance Dance Revolution 4thMix",
+          "libretroArt": {
+            "repo": "Sony_-_PlayStation",
+            "name": "Dance Dance Revolution 4thMix (Japan)"
+          }
+        },
+        {
+          "title": "Dance Dance Revolution 5thMix",
+          "year": 2001,
+          "consoleKey": "ps1",
+          "era": "Era 32-bit · PlayStation",
+          "matchRegex": [
+            "dance dance revolution.*5th"
+          ],
+          "preferConsoles": [
+            "ps1"
+          ],
+          "minervaQuery": "Dance Dance Revolution 5thMix",
+          "libretroArt": {
+            "repo": "Sony_-_PlayStation",
+            "name": "Dance Dance Revolution 5thMix (Japan)"
+          }
+        },
+        {
+          "title": "Dance Dance Revolution Konamix",
+          "year": 2002,
+          "consoleKey": "ps1",
+          "era": "Era 32-bit · PlayStation",
+          "matchRegex": [
+            "dance dance revolution.*konamix"
+          ],
+          "preferConsoles": [
+            "ps1"
+          ],
+          "minervaQuery": "Dance Dance Revolution Konamix",
+          "libretroArt": {
+            "repo": "Sony_-_PlayStation",
+            "name": "Dance Dance Revolution Konamix (USA)"
+          }
+        },
+        {
+          "title": "DDRMAX: Dance Dance Revolution",
+          "year": 2002,
+          "consoleKey": "ps2",
+          "era": "Era 128-bit · PlayStation 2",
+          "matchRegex": [
+            "ddrmax(?!.*2)"
+          ],
+          "preferConsoles": [
+            "ps2"
+          ],
+          "minervaQuery": "DDRMAX Dance Dance Revolution",
+          "libretroArt": {
+            "repo": "Sony_-_PlayStation_2",
+            "name": "DDRMAX - Dance Dance Revolution (USA)"
+          }
+        },
+        {
+          "title": "DDRMAX2: Dance Dance Revolution",
+          "year": 2003,
+          "consoleKey": "ps2",
+          "era": "Era 128-bit · PlayStation 2",
+          "matchRegex": [
+            "ddrmax\\s*2"
+          ],
+          "preferConsoles": [
+            "ps2"
+          ],
+          "minervaQuery": "DDRMAX2 Dance Dance Revolution",
+          "libretroArt": {
+            "repo": "Sony_-_PlayStation_2",
+            "name": "DDRMAX2 - Dance Dance Revolution (USA)"
+          }
+        },
+        {
+          "title": "Dance Dance Revolution Extreme",
+          "year": 2003,
+          "consoleKey": "ps2",
+          "era": "Era 128-bit · PlayStation 2",
+          "matchRegex": [
+            "dance dance revolution.*extreme"
+          ],
+          "preferConsoles": [
+            "ps2",
+            "arcade"
+          ],
+          "minervaQuery": "Dance Dance Revolution Extreme",
+          "libretroArt": {
+            "repo": "Sony_-_PlayStation_2",
+            "name": "Dance Dance Revolution Extreme (USA)"
+          }
+        }
+      ]
+    },
+    {
       "id": "super-mario",
       "name": "Super Mario",
       "tagline": "Plataformas doradas, mundos RPG y el salto al 3D del Reino Champiñón.",
@@ -4933,7 +5148,8 @@
           "era": "PlayStation",
           "matchRegex": [
             "\\bidainaru dragon ball densetsu\\b",
-            "\\bdragon ball z.*the legend\\b"
+            "\\bdragon ball z.*the legend\\b",
+            "dragon ball z legends"
           ],
           "excludeMatchRegex": [],
           "snesAliasRegex": [],

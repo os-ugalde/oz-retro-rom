@@ -1489,14 +1489,24 @@ private fun InlineDownloadProgressCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = state.error ?: state.stage.ifBlank { "Descargando ROM…" },
-                style = OzTypography.cardTitle.copy(fontSize = 12.5.sp),
-                color = if (state.error != null) Color(0xFFEF4444) else OzColors.TextPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f),
-            )
+            ) {
+                OzHudTag(
+                    text = if (state.isTorrent) "TORRENT" else "DIRECTA",
+                    accent = if (state.isTorrent) OzColors.Warning else OzColors.AccentPrimary,
+                )
+                Text(
+                    text = state.error ?: state.stage.ifBlank { if (state.isTorrent) "Obteniendo metadatos del torrent…" else "Descargando ROM…" },
+                    style = OzTypography.cardTitle.copy(fontSize = 12.5.sp),
+                    color = if (state.error != null) Color(0xFFEF4444) else OzColors.TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             if (pct != null && state.error == null) {
                 Text(
                     text = "$pct%",
@@ -1521,9 +1531,16 @@ private fun InlineDownloadProgressCard(
                 )
             }
             val metaLine = buildList {
-                if (speedLabel.isNotBlank()) add(speedLabel)
-                if (state.peers > 0) add("${state.peers} pares")
-                add("Notificación activa en Android")
+                if (state.isTorrent) {
+                    val inMetadata = state.stage.contains("metadatos", ignoreCase = true) || (state.total <= 0L && state.downloaded <= 0L)
+                    if (inMetadata) add("Fase: Metadatos")
+                    add("${state.peers} pares")
+                    if (speedLabel.isNotBlank()) add(speedLabel) else add("0 KB/s")
+                } else {
+                    add("Descarga Directa HTTPS")
+                    if (speedLabel.isNotBlank()) add(speedLabel)
+                }
+                add("Notificación activa")
             }.joinToString(" · ")
             Text(
                 text = metaLine,
