@@ -411,112 +411,79 @@ fun GameDetailScreen(
         )
 
         if (isWide) {
-            // 2-column Console Detail layout
+            // Clean 2-column handheld detail layout: static left cover + single unified right column (no dual scroll)
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                // Left column (36%): Back + natural-ratio Cover + Primary CTA + compact secondary actions
-                LazyColumn(
+                // Left column (32%): Static, zero independent scroll — Back + Cover + Console/Size/Local state
+                Column(
                     modifier = Modifier
-                        .weight(0.36f)
+                        .weight(0.32f)
                         .fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OzBackPill(onClick = onBack)
-                            OzHudTag(text = consoleVisual.shortLabel, accent = consoleVisual.accent)
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OzBackPill(onClick = onBack)
+                        OzHudTag(text = consoleVisual.shortLabel, accent = consoleVisual.accent)
                     }
-                    item {
-                        Box(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(if (naturalCoverRatio >= 1.15f) 0.96f else 0.72f)
-                                    .heightIn(max = 186.dp)
-                                    .aspectRatio(naturalCoverRatio)
-                                    .clip(RoundedCornerShape(12.dp)),
-                            ) {
-                                OzCoverImage(
-                                    candidates = artworkCandidates,
-                                    title = displayTitle,
-                                    systemId = currentGame.systemId,
-                                    contentScale = ContentScale.Crop,
-                                    adaptiveBlur = false,
-                                    showTitleOnFallback = true,
-                                    onLoadedUrl = { url ->
-                                        loadedCoverUrl = url
-                                        ArtworkResolver.recordLoadedUrl(currentGame.id, url)
-                                    },
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                        }
-                    }
-                    if (patchedRom != null) {
-                        item {
-                            OzHudButton(
-                                text = "Jugar versión [ES]",
-                                leadingVector = Icons.Rounded.PlayArrow,
-                                primary = true,
-                                compact = true,
-                                onClick = { launchGame(false, patchedRom?.path) },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                    item {
-                        if (activeDownload != null && (activeDownload.active || activeDownload.error != null)) {
-                            InlineDownloadProgressCard(
-                                state = activeDownload,
-                                onRetry = { triggerDownloadOrPlay(false) },
-                                onCancel = { viewModel.cancelInlineDownload(currentGame.id) },
-                            )
-                        } else {
-                            OzHudButton(
-                                text = if (hasLocal) "Jugar ahora" else "Descargar y jugar",
-                                leadingVector = if (hasLocal) Icons.Rounded.PlayArrow else Icons.Rounded.Download,
-                                primary = patchedRom == null,
-                                compact = true,
-                                onClick = { triggerDownloadOrPlay(false) },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                    item {
-                        GameSecondaryActionsRow(
-                            hasLocal = hasLocal,
-                            isFavorite = isFavorite,
-                            onDownloadOnly = { triggerDownloadOrPlay(true) },
-                            onSearchTranslation = { showTranslateDialog = true },
-                            onOpenFtp = {
-                                usePatchedForFtp = patchedRom != null
-                                showFtpDialog = true
+                    Box(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .fillMaxWidth(if (naturalCoverRatio >= 1.15f) 0.96f else 0.78f)
+                            .heightIn(max = 220.dp)
+                            .aspectRatio(naturalCoverRatio)
+                            .clip(RoundedCornerShape(12.dp)),
+                    ) {
+                        OzCoverImage(
+                            candidates = artworkCandidates,
+                            title = displayTitle,
+                            systemId = currentGame.systemId,
+                            contentScale = ContentScale.Crop,
+                            adaptiveBlur = false,
+                            showTitleOnFallback = true,
+                            onLoadedUrl = { url ->
+                                loadedCoverUrl = url
+                                ArtworkResolver.recordLoadedUrl(currentGame.id, url)
                             },
-                            onToggleFavorite = { viewModel.toggleFavorite(currentGame.id) },
-                            onDeleteLocal = { showDeleteConfirmDialog = true },
+                            modifier = Modifier.fillMaxSize(),
                         )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OzHudTag(
+                            text = if (hasLocal) "En bóveda" else "Catálogo",
+                            accent = if (hasLocal) OzColors.Positive else OzColors.AccentPrimary,
+                        )
+                        if (romSizeLabel.isNotBlank()) {
+                            Text(
+                                text = romSizeLabel,
+                                style = OzTypography.meta.copy(fontSize = 11.sp),
+                                color = OzColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
 
-                // Right column (64%): Logo/Title + Player Info + Hook + RetroAchievements + Saga + Translation
+                // Right column (68%): Single unified flow — Title -> Primary CTA -> Compact Actions -> Synopsis + Achievements
                 LazyColumn(
                     modifier = Modifier
-                        .weight(0.64f)
+                        .weight(0.68f)
                         .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp),
                 ) {
                     item {
                         GameHeaderMetaBlock(
@@ -528,6 +495,48 @@ fun GameDetailScreen(
                             romSizeLabel = romSizeLabel,
                             playersLabel = playersLabel,
                         )
+                    }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (patchedRom != null) {
+                                OzHudButton(
+                                    text = "Jugar versión [ES]",
+                                    leadingVector = Icons.Rounded.PlayArrow,
+                                    primary = true,
+                                    compact = true,
+                                    onClick = { launchGame(false, patchedRom?.path) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            if (activeDownload != null && (activeDownload.active || activeDownload.error != null)) {
+                                InlineDownloadProgressCard(
+                                    state = activeDownload,
+                                    onRetry = { triggerDownloadOrPlay(false) },
+                                    onCancel = { viewModel.cancelInlineDownload(currentGame.id) },
+                                )
+                            } else {
+                                OzHudButton(
+                                    text = if (hasLocal) "Jugar ahora" else "Descargar y jugar",
+                                    leadingVector = if (hasLocal) Icons.Rounded.PlayArrow else Icons.Rounded.Download,
+                                    primary = patchedRom == null,
+                                    compact = true,
+                                    onClick = { triggerDownloadOrPlay(false) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            GameSecondaryActionsRow(
+                                hasLocal = hasLocal,
+                                isFavorite = isFavorite,
+                                onDownloadOnly = { triggerDownloadOrPlay(true) },
+                                onSearchTranslation = { showTranslateDialog = true },
+                                onOpenFtp = {
+                                    usePatchedForFtp = patchedRom != null
+                                    showFtpDialog = true
+                                },
+                                onToggleFavorite = { viewModel.toggleFavorite(currentGame.id) },
+                                onDeleteLocal = { showDeleteConfirmDialog = true },
+                            )
+                        }
                     }
                     item {
                         GameHookSynopsisSection(

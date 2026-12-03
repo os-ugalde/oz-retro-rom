@@ -147,45 +147,33 @@ fun SagasGalleryScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = if (isWide) 18.dp else 14.dp, vertical = 12.dp),
+                .padding(
+                    horizontal = if (isWide) 14.dp else 14.dp,
+                    vertical = if (isWide) 6.dp else 12.dp,
+                ),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("SAGAS", style = OzTypography.hero, color = OzColors.TextPrimary)
-                    Text(
-                        if (sagas.isNotEmpty()) {
-                            "${sagas.size} cronologías curadas · $sagasWithOwned con juegos en tu bóveda"
-                        } else {
-                            "Cargando cronologías…"
-                        },
-                        style = OzTypography.meta,
-                        color = OzColors.Cyan,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            if (isWide) {
+            if (!isWide) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    SagaSearchInput(
-                        value = query,
-                        onValueChange = { query = it },
-                        modifier = Modifier.weight(1f),
-                    )
-                    SagaScopeRow(scope = scope, onSelect = { scope = it })
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("SAGAS", style = OzTypography.hero, color = OzColors.TextPrimary)
+                        Text(
+                            if (sagas.isNotEmpty()) {
+                                "${sagas.size} cronologías curadas · $sagasWithOwned con juegos en tu bóveda"
+                            } else {
+                                "Cargando cronologías…"
+                            },
+                            style = OzTypography.meta,
+                            color = OzColors.Cyan,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-            } else {
+                Spacer(Modifier.height(8.dp))
                 SagaSearchInput(
                     value = query,
                     onValueChange = { query = it },
@@ -193,9 +181,23 @@ fun SagasGalleryScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 SagaScopeRow(scope = scope, onSelect = { scope = it })
+                Spacer(Modifier.height(8.dp))
+            } else {
+                // Handheld landscape: single compact filter bar so sagas banners get maximum visual space
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SagaScopeRow(scope = scope, onSelect = { scope = it })
+                    SagaSearchInput(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
             }
-
-            Spacer(Modifier.height(10.dp))
 
             if (sagas.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

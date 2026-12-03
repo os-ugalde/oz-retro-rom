@@ -760,26 +760,93 @@ fun HylianSettingsScreen(
                 SettingsCategory.STORAGE -> {
                     item {
                         SettingsSectionBlock(
-                            title = "Bóveda de ROMs y FTP",
+                            title = "Bóveda local de ROMs",
                             subtitle = romFolderName,
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                OzHudButton(
-                                    text = "Carpeta ROMs",
-                                    leadingVector = Icons.Rounded.FolderOpen,
-                                    primary = true,
-                                    compact = isWide,
-                                    onClick = { romPicker.launch(viewModel.preferences.globalRomTreeUri) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                OzHudButton(
-                                    text = "FTP (${ftpTargets.size})",
-                                    primary = false,
-                                    compact = isWide,
-                                    onClick = onOpenFtpConfig,
-                                    modifier = Modifier.weight(1f),
-                                )
+                            OzHudButton(
+                                text = "Elegir carpeta ROMs",
+                                leadingVector = Icons.Rounded.FolderOpen,
+                                primary = true,
+                                compact = isWide,
+                                onClick = { romPicker.launch(viewModel.preferences.globalRomTreeUri) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    item {
+                        val primaryFtp = ftpTargets.firstOrNull()
+                        val updatePrimaryTarget: ((cl.gakuto.kizuna.ftp.FtpTargetConfig) -> cl.gakuto.kizuna.ftp.FtpTargetConfig) -> Unit = { transform ->
+                            val list = ftpTargets.toMutableList()
+                            if (list.isNotEmpty()) {
+                                list[0] = transform(list[0])
+                                viewModel.saveFtpTargets(list)
                             }
+                        }
+                        SettingsSectionBlock(
+                            title = "Servidor FTP y Rutas por Consola",
+                            subtitle = if (primaryFtp != null) {
+                                "${primaryFtp.name} · ${primaryFtp.host}:${primaryFtp.port}"
+                            } else {
+                                "Sin servidores FTP configurados"
+                            },
+                        ) {
+                            if (primaryFtp != null) {
+                                Text(
+                                    text = "Base: ${primaryFtp.basePath}\n" +
+                                        "PS1: ${primaryFtp.resolveRemoteDir("ps1")}\n" +
+                                        "Dreamcast: ${primaryFtp.resolveRemoteDir("dreamcast")}",
+                                    style = OzTypography.meta.copy(fontSize = 11.5.sp),
+                                    color = OzColors.TextSecondary,
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    OzHudButton(
+                                        text = "EmuELEC",
+                                        primary = false,
+                                        compact = true,
+                                        onClick = {
+                                            updatePrimaryTarget { cur ->
+                                                cur.copy(
+                                                    basePath = cl.gakuto.kizuna.ftp.FtpTargetConfig.EMUELEC_DEFAULT_BASE,
+                                                ).withConsoleOverride("ps1", "${cl.gakuto.kizuna.ftp.FtpTargetConfig.EMUELEC_DEFAULT_BASE}/psx")
+                                                    .withConsoleOverride("dreamcast", "${cl.gakuto.kizuna.ftp.FtpTargetConfig.EMUELEC_DEFAULT_BASE}/dreamcast")
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    OzHudButton(
+                                        text = "PS1 DuckStation",
+                                        primary = false,
+                                        compact = true,
+                                        onClick = {
+                                            updatePrimaryTarget { cur ->
+                                                cur.withConsoleOverride("ps1", cl.gakuto.kizuna.ftp.FtpTargetConfig.DUCKSTATION_PS1_PATH)
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    OzHudButton(
+                                        text = "DC Resonance",
+                                        primary = false,
+                                        compact = true,
+                                        onClick = {
+                                            updatePrimaryTarget { cur ->
+                                                cur.withConsoleOverride("dreamcast", cl.gakuto.kizuna.ftp.FtpTargetConfig.RESONANCE_DREAMCAST_PATH)
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                            OzHudButton(
+                                text = "Configurar servidor FTP y carpetas (${ftpTargets.size})",
+                                primary = true,
+                                compact = isWide,
+                                onClick = onOpenFtpConfig,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                     item {

@@ -30,10 +30,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import cl.gakuto.kizuna.ui.compose.components.OzHudSearchField
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -249,6 +254,7 @@ fun OzApp(viewModel: OzViewModel) {
 
     val density = androidx.compose.ui.platform.LocalDensity.current
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+    var handheldSearchExpanded by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
         Modifier
@@ -305,6 +311,7 @@ fun OzApp(viewModel: OzViewModel) {
                                 cl.gakuto.kizuna.ui.compose.components.GamepadImeGuard.onDismissSearchInput?.invoke()
                                 true
                             }
+                            handheldSearchExpanded -> { handheldSearchExpanded = false; true }
                             quickMenuGame != null -> { quickMenuGame = null; true }
                             artworkPickerGame != null -> { artworkPickerGame = null; true }
                             collectionPickerGame != null -> { collectionPickerGame = null; true }
@@ -328,21 +335,32 @@ fun OzApp(viewModel: OzViewModel) {
         ) {
             when (shellLayout) {
                 OzShellLayout.LANDSCAPE_HANDHELD -> {
+                    val catalogQuery by viewModel.catalogQuery.collectAsStateWithLifecycle()
                     Column(Modifier.fillMaxSize()) {
-                        if (!isImeVisible) {
-                            OzDesktopTopBar(
-                                navController = navController,
-                                sseConnected = pcHubSseConnected,
-                                themeMode = themeMode,
-                                onToggleTheme = {
-                                    viewModel.setAppThemeMode(
-                                        if (themeMode == AppThemeMode.LIGHT) AppThemeMode.DARK else AppThemeMode.LIGHT,
-                                    )
-                                },
-                                onOpenPcHub = openPcHub,
-                                onOpenSettings = openSettings,
-                            )
-                        }
+                        OzHandheldTopBar(
+                            navController = navController,
+                            sseConnected = pcHubSseConnected,
+                            themeMode = themeMode,
+                            searchExpanded = handheldSearchExpanded,
+                            searchQuery = catalogQuery,
+                            onToggleSearch = { next ->
+                                handheldSearchExpanded = next
+                            },
+                            onSearchQueryChange = { q ->
+                                viewModel.setCatalogQuery(q)
+                                if (q.isNotBlank() && currentRoute != TopDestination.Search.route) {
+                                    navController.navigateTop(TopDestination.Search.route)
+                                }
+                            },
+                            onClearSearch = { viewModel.clearCatalogSearch() },
+                            onToggleTheme = {
+                                viewModel.setAppThemeMode(
+                                    if (themeMode == AppThemeMode.LIGHT) AppThemeMode.DARK else AppThemeMode.LIGHT,
+                                )
+                            },
+                            onOpenPcHub = openPcHub,
+                            onOpenSettings = openSettings,
+                        )
                         navHostContent(Modifier.weight(1f).fillMaxWidth())
                         if (!isImeVisible) {
                             activitySheet()
@@ -962,6 +980,148 @@ private fun OzMobileHeader(
 /**
  * Wide/Desktop console top bar (52dp) — no bottom dock on desktop viewports.
  */
+@Composable
+private fun OzHandheldTopBar(
+    navController: NavHostController,
+    sseConnected: Boolean,
+    themeMode: AppThemeMode,
+    searchExpanded: Boolean,
+    searchQuery: String,
+    onToggleSearch: (Boolean) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onClearSearch: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onOpenPcHub: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val backStack by navController.currentBackStackEntryAsState()
+    val current = backStack?.destination
+    val navDests = remember { dockDestinations.filter { it.route != TopDestination.Search.route } }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .background(OzColors.Surface.copy(alpha = 0.96f))
+            .padding(horizontal = 10.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            Box(
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .semantics { contentDescription = "Inicio OZ Retro ROM" }
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { navController.navigateTop(TopDestination.Home.route) },
+                contentAlignment = Alignment.Center,
+            ) {
+                OzBrandEmblem(size = 26.dp)
+            }
+
+            if (searchExpanded) {
+                OzHudSearchField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    placeholder = "Buscar juegos o consolas…",
+                    height = 38.dp,
+                    onClear = {
+                        onClearSearch()
+                        onToggleSearch(false)
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                navDests.forEach { dest ->
+                    val selected = current?.hierarchy?.any { it.route == dest.route } == true
+                    var focused by remember { mutableStateOf(false) }
+                    val shape = remember { RoundedCornerShape(10.dp) }
+                    Box(
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .semantics { contentDescription = dest.label }
+                            .clip(shape)
+                            .background(
+                                when {
+                                    selected -> OzColors.AccentPrimary.copy(alpha = if (OzColors.isLightTheme) 0.16f else 0.22f)
+                                    focused -> OzColors.SurfaceElevated
+                                    else -> Color.Transparent
+                                },
+                            )
+                            .then(
+                                if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), shape) else Modifier,
+                            )
+                            .onFocusChanged { focused = it.isFocused }
+                            .clickable { navController.navigateTop(dest.route) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        OzNavGlyph(dest.route, selected || focused, glyphSize = 19.dp)
+                    }
+                }
+            }
+
+            // Expandable Search (magnifying glass) icon
+            var searchBtnFocused by remember { mutableStateOf(false) }
+            val searchShape = remember { RoundedCornerShape(10.dp) }
+            Box(
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .semantics { contentDescription = if (searchExpanded) "Cerrar buscador" else "Buscar" }
+                    .clip(searchShape)
+                    .background(
+                        when {
+                            searchExpanded -> OzColors.AccentPrimary.copy(alpha = 0.22f)
+                            searchBtnFocused -> OzColors.SurfaceElevated
+                            else -> Color.Transparent
+                        },
+                    )
+                    .then(
+                        if (searchBtnFocused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), searchShape) else Modifier,
+                    )
+                    .onFocusChanged { searchBtnFocused = it.isFocused }
+                    .clickable { onToggleSearch(!searchExpanded) },
+                contentAlignment = Alignment.Center,
+            ) {
+                OzNavGlyph(TopDestination.Search.route, searchExpanded || searchBtnFocused, glyphSize = 19.dp)
+            }
+        }
+
+        if (!searchExpanded) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OzPcHubButton(sseConnected = sseConnected, onClick = onOpenPcHub, size = 48.dp)
+                var themeFocused by remember { mutableStateOf(false) }
+                val toggleShape = remember { RoundedCornerShape(10.dp) }
+                Box(
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .semantics { contentDescription = "Cambiar tema" }
+                        .clip(toggleShape)
+                        .background(if (themeFocused) OzColors.SurfaceElevated else Color.Transparent)
+                        .then(if (themeFocused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), toggleShape) else Modifier)
+                        .onFocusChanged { themeFocused = it.isFocused }
+                        .clickable(onClick = onToggleTheme),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    OzThemeGlyph(
+                        light = themeMode == AppThemeMode.LIGHT,
+                        tint = OzColors.AccentPrimary,
+                        background = OzColors.Bg,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                OzSettingsButton(onClick = onOpenSettings, size = 48.dp)
+            }
+        }
+    }
+}
+
 @Composable
 private fun OzDesktopTopBar(
     navController: NavHostController,

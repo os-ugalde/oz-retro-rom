@@ -369,6 +369,19 @@ fun FtpConfigModal(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OzHudButton(
+                                text = "EmuELEC",
+                                primary = false,
+                                compact = true,
+                                onClick = {
+                                    updateItem(
+                                        item.copy(basePath = FtpTargetConfig.EMUELEC_DEFAULT_BASE)
+                                            .withConsoleOverride("ps1", "${FtpTargetConfig.EMUELEC_DEFAULT_BASE}/psx")
+                                            .withConsoleOverride("dreamcast", "${FtpTargetConfig.EMUELEC_DEFAULT_BASE}/dreamcast"),
+                                    )
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            OzHudButton(
                                 text = "PS1 → DuckStation",
                                 primary = false,
                                 compact = true,
