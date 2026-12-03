@@ -34,7 +34,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Launch
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -772,7 +772,7 @@ private fun SagaHeroHeader(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
+                            imageVector = Icons.Rounded.FactCheck,
                             contentDescription = "Revisar con IA",
                             tint = OzColors.AccentPrimary,
                             modifier = Modifier.size(14.dp),
@@ -825,7 +825,7 @@ private fun SagaHeroHeader(
                         Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             Text(
                                 text = "OZ ARCHIVE",
-                                style = OzTypography.hudTag.copy(fontSize = 8.sp, letterSpacing = 1.6.sp),
+                                style = OzTypography.hudTag.copy(fontSize = 11.sp, letterSpacing = 1.2.sp),
                                 color = OzColors.AccentPrimary,
                             )
                             Text(
@@ -1153,7 +1153,7 @@ private fun SagaAiAuditCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "✨ ${report.sourceLabel}",
+                        report.sourceLabel,
                         style = OzTypography.meta.copy(fontWeight = FontWeight.Bold),
                         color = OzColors.Cyan,
                     )

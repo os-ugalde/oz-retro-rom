@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -246,6 +247,9 @@ fun OzApp(viewModel: OzViewModel) {
         )
     }
 
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
@@ -292,7 +296,15 @@ fun OzApp(viewModel: OzViewModel) {
                         true
                     }
                     Key.ButtonB, Key.Back -> {
+                        val backDecision = cl.gakuto.kizuna.ui.compose.components.SearchInputBackPolicy.decide(
+                            isFieldFocused = cl.gakuto.kizuna.ui.compose.components.GamepadImeGuard.searchFieldFocused,
+                            isImeVisible = isImeVisible,
+                        )
                         when {
+                            backDecision == cl.gakuto.kizuna.ui.compose.components.BackNavigationAction.DISMISS_IME_AND_CLEAR_FOCUS -> {
+                                cl.gakuto.kizuna.ui.compose.components.GamepadImeGuard.onDismissSearchInput?.invoke()
+                                true
+                            }
                             quickMenuGame != null -> { quickMenuGame = null; true }
                             artworkPickerGame != null -> { artworkPickerGame = null; true }
                             collectionPickerGame != null -> { collectionPickerGame = null; true }
@@ -307,7 +319,7 @@ fun OzApp(viewModel: OzViewModel) {
                 }
             },
     ) {
-        // Dedicated landscape branch: maxWidth > maxHeight && maxHeight < 540.dp → left rail.
+        // Dedicated landscape branch: compact top bar so Inicio & Sagas use 100% width.
         val shellLayout = resolveOzShellLayout(maxWidth, maxHeight)
 
         CompositionLocalProvider(
@@ -316,33 +328,23 @@ fun OzApp(viewModel: OzViewModel) {
         ) {
             when (shellLayout) {
                 OzShellLayout.LANDSCAPE_HANDHELD -> {
-                    Row(Modifier.fillMaxSize()) {
-                        OzLandscapeRail(
-                            navController = navController,
-                            sseConnected = pcHubSseConnected,
-                            onCenterOzAction = onCenterOzAction,
-                            onOpenPcHub = openPcHub,
-                            onOpenSettings = openSettings,
-                        )
-                        Box(
-                            Modifier
-                                .width(1.dp)
-                                .fillMaxHeight()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            OzColors.AccentPrimary.copy(alpha = 0.45f),
-                                            OzColors.AccentSecondary.copy(alpha = 0.45f),
-                                        ),
-                                    ),
-                                ),
-                        )
-                        Column(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                        ) {
-                            navHostContent(Modifier.weight(1f).fillMaxWidth())
+                    Column(Modifier.fillMaxSize()) {
+                        if (!isImeVisible) {
+                            OzDesktopTopBar(
+                                navController = navController,
+                                sseConnected = pcHubSseConnected,
+                                themeMode = themeMode,
+                                onToggleTheme = {
+                                    viewModel.setAppThemeMode(
+                                        if (themeMode == AppThemeMode.LIGHT) AppThemeMode.DARK else AppThemeMode.LIGHT,
+                                    )
+                                },
+                                onOpenPcHub = openPcHub,
+                                onOpenSettings = openSettings,
+                            )
+                        }
+                        navHostContent(Modifier.weight(1f).fillMaxWidth())
+                        if (!isImeVisible) {
                             activitySheet()
                         }
                     }
@@ -938,7 +940,7 @@ private fun OzMobileHeader(
                 )
                 Text(
                     text = "PLAY. PRESERVE. REMEMBER.",
-                    style = OzTypography.hudTag.copy(fontSize = 7.8.sp, letterSpacing = 1.1.sp),
+                    style = OzTypography.hudTag.copy(fontSize = 11.sp, letterSpacing = 1.sp),
                     color = OzColors.AccentPrimary,
                     maxLines = 1,
                     softWrap = false,

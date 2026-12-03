@@ -28,7 +28,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -79,6 +79,7 @@ import cl.gakuto.kizuna.ui.compose.components.OzHudSearchField
 import cl.gakuto.kizuna.ui.compose.components.OzHudSectionHeader
 import cl.gakuto.kizuna.ui.compose.components.OzHudTag
 import cl.gakuto.kizuna.ui.compose.components.OzHudToggle
+import cl.gakuto.kizuna.ui.compose.components.ozHudBorderBrush
 import cl.gakuto.kizuna.ui.compose.components.OzOnboardingTutorial
 import cl.gakuto.kizuna.ui.compose.overlay.OzInGameOverlayService
 import cl.gakuto.kizuna.ui.compose.theme.LocalOzShellLayout
@@ -361,9 +362,12 @@ fun HylianSettingsScreen(
 
                 SettingsCategory.CONTROLS -> {
                     item {
+                        val connectedGamepads = rememberConnectedGamepads()
+                        val primaryPad = connectedGamepads.firstOrNull()
                         SettingsSectionBlock(
                             title = "Mando y Controles",
-                            subtitle = "GameSir X5 Lite · Diagnóstico de botones, sticks y gatillos L2/R2",
+                            subtitle = if (primaryPad != null) "$primaryPad · Conectado" else "GameSir X5 Lite · Conecta por USB-C o Bluetooth",
+                            statusBadge = if (primaryPad != null) "CONECTADO" to OzColors.Positive else "SIN MANDO" to OzColors.TextSecondary,
                         ) {
                             Text(
                                 text = "Comprueba en tiempo real cada keyCode, nombre de botón y eje analógico de tu mando conectado por USB-C o Bluetooth.",
@@ -380,18 +384,31 @@ fun HylianSettingsScreen(
                         }
                     }
                     item {
-                        SettingsSectionBlock(
-                            title = "Atajos de Navegación y Overlay",
-                            subtitle = "Controles verificados en Biblioteca y menú in-game",
+                        var cardFocused by remember { mutableStateOf(false) }
+                        val cardShape = remember { RoundedCornerShape(14.dp) }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(cardShape)
+                                .then(
+                                    if (cardFocused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), cardShape) else Modifier,
+                                )
+                                .onFocusChanged { cardFocused = it.isFocused }
+                                .focusable(),
                         ) {
-                            Text(
-                                text = "• D-Pad / Stick izquierdo: navegar entre juegos en Grid y Lista\n" +
-                                    "• L2 / R2 (o L1 / R1): cambiar pestaña de Biblioteca (Todos, Fav, Recientes, Local, Consolas)\n" +
-                                    "• A / Enter: abrir ficha · B: volver conservando el foco del juego\n" +
-                                    "• Overlay In-Game: toca la píldora o notificación para abrir; D-Pad navega, L1/R1 cambian pestaña y B cierra sin pausar el juego",
-                                style = OzTypography.body,
-                                color = OzColors.TextSecondary,
-                            )
+                            SettingsSectionBlock(
+                                title = "Atajos de Navegación y Overlay",
+                                subtitle = "Controles verificados en Biblioteca y menú in-game",
+                            ) {
+                                Text(
+                                    text = "• D-Pad / Stick izquierdo: navegar entre juegos en Grid y Lista\n" +
+                                        "• L2 / R2 (o L1 / R1): cambiar pestaña de Biblioteca (Todos, Fav, Recientes, Local, Consolas)\n" +
+                                        "• A / Enter: abrir ficha o teclado en Buscar · 1er B cierra teclado, 2do B vuelve atrás\n" +
+                                        "• Overlay In-Game: toca la píldora o notificación para abrir; D-Pad navega, L1/R1 cambian pestaña y B cierra sin pausar el juego",
+                                    style = OzTypography.body,
+                                    color = OzColors.TextSecondary,
+                                )
+                            }
                         }
                     }
                 }
@@ -673,7 +690,7 @@ fun HylianSettingsScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 OzHudButton(
                                     text = "Guardar IA Key",
-                                    leadingVector = Icons.Rounded.AutoAwesome,
+                                    leadingVector = Icons.Rounded.Tune,
                                     primary = true,
                                     compact = true,
                                     onClick = { viewModel.setGeminiApiKey(geminiDraft) },
@@ -864,17 +881,24 @@ fun HylianSettingsScreen(
                 SettingsCategory.entries.forEach { cat ->
                     val selected = cat == activeCategory
                     val shape = remember { RoundedCornerShape(10.dp) }
+                    var focused by remember { mutableStateOf(false) }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clip(shape)
                             .background(
                                 when {
                                     selected && OzColors.isLightTheme -> OzColors.LightLilacWash
                                     selected -> OzColors.AccentPrimary.copy(alpha = 0.18f)
+                                    focused -> OzColors.SurfaceElevated.copy(alpha = 0.72f)
                                     else -> Color.Transparent
                                 },
                             )
+                            .then(
+                                if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), shape) else Modifier,
+                            )
+                            .onFocusChanged { focused = it.isFocused }
                             .clickable { activeCategory = cat }
                             .padding(horizontal = 10.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,

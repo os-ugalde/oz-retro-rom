@@ -405,7 +405,7 @@ private fun OzHomeHeroBanner(
                         modifier = if (isLandscape || isDesktop) Modifier.width(180.dp) else Modifier.weight(1f),
                     )
                     OzHeroOverflowButton(
-                        size = if (isLandscape) 34.dp else 44.dp,
+                        size = 48.dp,
                         onClick = { onMoreActions(game) },
                     )
                 }

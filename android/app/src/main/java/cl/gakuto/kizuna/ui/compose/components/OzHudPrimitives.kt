@@ -23,10 +23,17 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -288,7 +295,6 @@ fun OzHudButton(
                 if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE), shape) else Modifier,
             )
             .onFocusChanged { focused = it.isFocused }
-            .focusable(enabled = enabled)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = hPad),
         verticalAlignment = Alignment.CenterVertically,
@@ -429,7 +435,6 @@ fun OzHudChip(
                 if (active) Modifier.border(1.2.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE), shape) else Modifier,
             )
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable(onClick = onClick)
             .padding(horizontal = hPad),
         verticalAlignment = Alignment.CenterVertically,
@@ -645,7 +650,34 @@ fun OzHudSectionHeader(
     }
 }
 
-/** Tonal search field: 38dp, zero idle border, neon focus border only when active. */
+enum class BackNavigationAction {
+    DISMISS_IME_AND_CLEAR_FOCUS,
+    NAVIGATE_BACK,
+}
+
+/**
+ * Pure-Kotlin policy for Search / Library `B` / `Back` handling:
+ * first `B` dismisses the keyboard and clears search focus (staying on the screen);
+ * second `B` navigates back.
+ */
+object SearchInputBackPolicy {
+    fun decide(isFieldFocused: Boolean, isImeVisible: Boolean): BackNavigationAction =
+        if (isFieldFocused || isImeVisible) {
+            BackNavigationAction.DISMISS_IME_AND_CLEAR_FOCUS
+        } else {
+            BackNavigationAction.NAVIGATE_BACK
+        }
+}
+
+object GamepadImeGuard {
+    @Volatile var searchFieldFocused: Boolean = false
+    @Volatile var onDismissSearchInput: (() -> Unit)? = null
+}
+
+/**
+ * Tonal search field: never auto-opens the soft keyboard on gamepad focus pass-through;
+ * opens IME only on tap or `A`/`Enter`, and first `B`/`Back` hides IME & clears focus.
+ */
 @Composable
 fun OzHudSearchField(
     value: String,
@@ -659,16 +691,84 @@ fun OzHudSearchField(
 ) {
     val shape = remember { RoundedCornerShape(10.dp) }
     var focused by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val internalFocusRequester = remember { FocusRequester() }
+    val activeFocusRequester = focusRequester ?: internalFocusRequester
+
+    val dismissEditing: () -> Unit = {
+        editing = false
+        GamepadImeGuard.searchFieldFocused = false
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
+    }
+
+    androidx.compose.runtime.DisposableEffect(focused, editing) {
+        if (focused || editing) {
+            GamepadImeGuard.searchFieldFocused = true
+            GamepadImeGuard.onDismissSearchInput = dismissEditing
+        }
+        onDispose {
+            if (GamepadImeGuard.onDismissSearchInput === dismissEditing) {
+                GamepadImeGuard.searchFieldFocused = false
+                GamepadImeGuard.onDismissSearchInput = null
+            }
+        }
+    }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(height)
+            .heightIn(min = height)
             .clip(shape)
-            .background(if (focused) OzColors.SurfaceElevated else OzColors.Surface, shape)
+            .background(if (focused || editing) OzColors.SurfaceElevated else OzColors.Surface, shape)
             .then(
-                if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE), shape) else Modifier,
+                if (focused || editing) Modifier.border(1.5.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE), shape) else Modifier,
             )
+            .onFocusChanged { state ->
+                focused = state.isFocused || state.hasFocus
+                if (!focused && editing) {
+                    editing = false
+                    keyboardController?.hide()
+                }
+            }
+            .clickable {
+                editing = true
+                runCatching { activeFocusRequester.requestFocus() }
+                keyboardController?.show()
+            }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown) {
+                    when (ev.key) {
+                        Key.ButtonA,
+                        Key.Enter,
+                        Key.DirectionCenter -> {
+                            if (!editing) {
+                                editing = true
+                                runCatching { activeFocusRequester.requestFocus() }
+                                keyboardController?.show()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        Key.ButtonB,
+                        Key.Back,
+                        Key.Escape -> {
+                            if (focused || editing) {
+                                dismissEditing()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        else -> false
+                    }
+                } else {
+                    false
+                }
+            }
             .padding(start = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -689,23 +789,22 @@ fun OzHudSearchField(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            val fieldMod = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { focused = it.isFocused }
-                .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
+                readOnly = !editing,
                 singleLine = true,
                 textStyle = OzTypography.body.copy(fontSize = 13.sp, color = OzColors.TextPrimary),
                 cursorBrush = SolidColor(OzColors.AccentPrimary),
-                modifier = fieldMod,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(activeFocusRequester),
             )
         }
         if (value.isNotEmpty() && onClear != null) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(OzChamferShape(4.dp))
                     .clickable(onClick = onClear),
                 contentAlignment = Alignment.Center,

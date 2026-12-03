@@ -160,6 +160,7 @@ fun GameDetailScreen(
 
     var showFtpDialog by remember { mutableStateOf(false) }
     var showTranslateDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var usePatchedForFtp by remember { mutableStateOf(false) }
 
     val patchPickerLauncher = rememberLauncherForActivityResult(
@@ -183,6 +184,46 @@ fun GameDetailScreen(
             Text("Cargando juego…", style = OzTypography.section, color = OzColors.TextSecondary)
         }
         return
+    }
+
+    if (showDeleteConfirmDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showDeleteConfirmDialog = false },
+            containerColor = OzColors.Surface,
+            titleContentColor = OzColors.TextPrimary,
+            textContentColor = OzColors.TextSecondary,
+            title = {
+                Text(
+                    text = "¿Borrar ROM local?",
+                    style = OzTypography.section,
+                )
+            },
+            text = {
+                Text(
+                    text = "Se eliminará el archivo local de \"${CatalogFilters.displayTitle(currentGame.title).ifBlank { currentGame.title }}\" de tu dispositivo. Tus partidas guardadas en RetroArch no se borran.",
+                    style = OzTypography.body,
+                )
+            },
+            dismissButton = {
+                OzHudButton(
+                    text = "Cancelar",
+                    primary = false,
+                    compact = true,
+                    onClick = { showDeleteConfirmDialog = false },
+                )
+            },
+            confirmButton = {
+                OzHudButton(
+                    text = "Borrar ROM",
+                    primary = true,
+                    compact = true,
+                    onClick = {
+                        showDeleteConfirmDialog = false
+                        viewModel.deleteDownloadedRom(currentGame.id)
+                    },
+                )
+            },
+        )
     }
 
     if (showFtpDialog) {
@@ -464,7 +505,7 @@ fun GameDetailScreen(
                                 showFtpDialog = true
                             },
                             onToggleFavorite = { viewModel.toggleFavorite(currentGame.id) },
-                            onDeleteLocal = { viewModel.deleteDownloadedRom(currentGame.id) },
+                            onDeleteLocal = { showDeleteConfirmDialog = true },
                         )
                     }
                 }
@@ -601,7 +642,7 @@ fun GameDetailScreen(
                             showFtpDialog = true
                         },
                         onToggleFavorite = { viewModel.toggleFavorite(currentGame.id) },
-                        onDeleteLocal = { viewModel.deleteDownloadedRom(currentGame.id) },
+                        onDeleteLocal = { showDeleteConfirmDialog = true },
                     )
                 }
                 item {

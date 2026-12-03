@@ -253,14 +253,7 @@ fun OzInGameMenuContent(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        OzColors.Bg.copy(alpha = (scrimAlpha - 0.08f).coerceAtLeast(0.45f)),
-                        OzColors.Bg.copy(alpha = scrimAlpha),
-                    ),
-                ),
-            )
+            .background(Color(0xFF0F131D).copy(alpha = (scrimAlpha * 0.82f).coerceIn(0.45f, 0.85f)))
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
                     when (event.key) {
@@ -303,23 +296,10 @@ fun OzInGameMenuContent(
                 },
             )
             .clip(deckShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF171E2B).copy(alpha = 0.96f),
-                        Color(0xFF0E131D).copy(alpha = 0.98f),
-                    ),
-                ),
-            )
+            .background(Color(0xFF0F131D).copy(alpha = 0.90f))
             .border(
                 width = 1.dp,
-                brush = Brush.linearGradient(
-                    listOf(
-                        Color(0xFF22D3EE).copy(alpha = 0.28f),
-                        Color.White.copy(alpha = 0.12f),
-                        Color(0xFF22D3EE).copy(alpha = 0.10f),
-                    ),
-                ),
+                color = Color.White.copy(alpha = 0.10f),
                 shape = deckShape,
             )
 
@@ -347,6 +327,7 @@ fun OzInGameMenuContent(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .height(48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
                                     Brush.horizontalGradient(
@@ -354,7 +335,7 @@ fun OzInGameMenuContent(
                                     ),
                                 )
                                 .clickable(onClick = onResume)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Row(
@@ -384,7 +365,7 @@ fun OzInGameMenuContent(
                         OzOverlayActionRow(
                             icon = Icons.Rounded.DisplaySettings,
                             label = "Video y Shaders",
-                            subtitle = "${state.videoSignalPreset.label} · ${state.shaderPreset.label}",
+                            subtitle = "Ciclo UDP en vivo",
                             selected = state.activeTab == OzOverlayTab.VIDEO_DISPLAY,
                             onClick = { onSelectTab(OzOverlayTab.VIDEO_DISPLAY) },
                         )
@@ -664,9 +645,9 @@ private fun OzOverlayActionRow(
     )
     val bgColor by animateColorAsState(
         targetValue = when {
-            selected -> accent.copy(alpha = 0.18f)
-            focused -> OzColors.SurfaceElevated
-            else -> OzColors.SurfaceElevated.copy(alpha = 0.55f)
+            selected -> accent.copy(alpha = 0.16f)
+            focused -> Color(0xFF212838)
+            else -> Color(0xFF171D2A)
         },
         label = "oz-overlay-row-bg",
     )
@@ -674,6 +655,7 @@ private fun OzOverlayActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(48.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -683,9 +665,8 @@ private fun OzOverlayActionRow(
             .background(bgColor)
             .then(if (active) Modifier.border(1.2.dp, accent.copy(alpha = 0.85f), shape) else Modifier)
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -870,6 +851,8 @@ private fun OzVideoShadersDeck(
     onPrevShader: () -> Unit,
     onNextShader: () -> Unit,
 ) {
+    var lastFeedback by remember { mutableStateOf<String?>(null) }
+
     Column(
         modifier = Modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -877,13 +860,13 @@ private fun OzVideoShadersDeck(
         Text(
             text = "SHADERS RETROARCH (UDP)",
             style = OzTypography.section.copy(fontSize = 11.5.sp),
-            color = OzColors.TextPrimary,
+            color = Color(0xFFF4F6FF),
         )
 
         Text(
-            text = "RetroArch permite cambiar el shader activo vía UDP (`SHADER_PREV` / `SHADER_NEXT`). La relación de aspecto y la señal se configuran directamente dentro de RetroArch.",
-            style = OzTypography.bodyMedium.copy(fontSize = 11.sp, lineHeight = 15.sp),
-            color = OzColors.TextSecondary,
+            text = "RetroArch UDP cicla los shaders activos en vivo (`SHADER_PREV` / `SHADER_NEXT`).",
+            style = OzTypography.bodyMedium.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
+            color = Color(0xFF9AA3C7),
         )
 
         Row(
@@ -894,15 +877,29 @@ private fun OzVideoShadersDeck(
                 text = "Shader anterior",
                 primary = false,
                 compact = true,
-                onClick = onPrevShader,
+                onClick = {
+                    lastFeedback = "Enviado: Shader anterior (UDP en vivo)"
+                    onPrevShader()
+                },
                 modifier = Modifier.weight(1f),
             )
             OzHudButton(
                 text = "Siguiente shader",
                 primary = true,
                 compact = true,
-                onClick = onNextShader,
+                onClick = {
+                    lastFeedback = "Enviado: Siguiente shader (UDP en vivo)"
+                    onNextShader()
+                },
                 modifier = Modifier.weight(1f),
+            )
+        }
+
+        lastFeedback?.let { msg ->
+            Text(
+                text = msg,
+                style = OzTypography.meta.copy(fontSize = 11.sp),
+                color = Color(0xFF22D3EE),
             )
         }
     }

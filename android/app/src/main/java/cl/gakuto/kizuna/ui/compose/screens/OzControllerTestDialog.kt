@@ -1,5 +1,7 @@
 package cl.gakuto.kizuna.ui.compose.screens
 
+import android.content.Context
+import android.hardware.input.InputManager
 import android.view.InputDevice
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.MotionEvent
@@ -268,6 +270,55 @@ fun shouldConsumeControllerTestKey(
     return true
 }
 
+/**
+ * Pure-Kotlin predicate for classifying physical gamepads / joysticks (e.g. GameSir X5 Lite).
+ */
+fun isGamepadOrJoystickSource(sources: Int, isVirtual: Boolean): Boolean {
+    if (isVirtual) return false
+    val hasGamepad = (sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+    val hasJoystick = (sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+    return hasGamepad || hasJoystick
+}
+
+fun detectConnectedGamepads(): List<String> = runCatching {
+    InputDevice.getDeviceIds().toList().mapNotNull { id ->
+        val dev = InputDevice.getDevice(id) ?: return@mapNotNull null
+        if (isGamepadOrJoystickSource(dev.sources, dev.isVirtual)) {
+            dev.name?.trim()?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+    }.distinct()
+}.getOrDefault(emptyList())
+
+@Composable
+fun rememberConnectedGamepads(): List<String> {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var gamepads by remember { mutableStateOf(detectConnectedGamepads()) }
+    androidx.compose.runtime.DisposableEffect(context) {
+        val inputManager = context.getSystemService(Context.INPUT_SERVICE) as? InputManager
+        val listener = object : InputManager.InputDeviceListener {
+            override fun onInputDeviceAdded(deviceId: Int) {
+                gamepads = detectConnectedGamepads()
+            }
+
+            override fun onInputDeviceRemoved(deviceId: Int) {
+                gamepads = detectConnectedGamepads()
+            }
+
+            override fun onInputDeviceChanged(deviceId: Int) {
+                gamepads = detectConnectedGamepads()
+            }
+        }
+        runCatching { inputManager?.registerInputDeviceListener(listener, null) }
+        gamepads = detectConnectedGamepads()
+        onDispose {
+            runCatching { inputManager?.unregisterInputDeviceListener(listener) }
+        }
+    }
+    return gamepads
+}
+
 @Composable
 fun OzControllerTestDialog(
     onDismiss: () -> Unit,
@@ -278,6 +329,11 @@ fun OzControllerTestDialog(
     var isCloseFocused by remember { mutableStateOf(false) }
     val closeFocusRequester = remember { FocusRequester() }
     val axisState by GamepadInputBus.axisState.collectAsState()
+    val connectedGamepads = rememberConnectedGamepads()
+    val detectedLabel = remember(connectedGamepads, axisState.deviceName) {
+        val name = connectedGamepads.firstOrNull() ?: axisState.deviceName.takeIf { it.isNotBlank() }
+        if (name != null) "$name · Conectado" else "Sin mando conectado · Conecta USB-C o Bluetooth"
+    }
 
     LaunchedEffect(Unit) {
         runCatching { closeFocusRequester.requestFocus() }
@@ -339,9 +395,9 @@ fun OzControllerTestDialog(
                         color = OzColors.TextPrimary,
                     )
                     Text(
-                        text = axisState.deviceName.ifBlank { "Diagnóstico en tiempo real · GameSir X5 Lite / Android Gamepad" },
+                        text = detectedLabel,
                         style = OzTypography.meta,
-                        color = OzColors.TextSecondary,
+                        color = if (connectedGamepads.isNotEmpty() || axisState.deviceName.isNotBlank()) OzColors.Positive else OzColors.TextSecondary,
                     )
                 }
                 OzHudTag(
