@@ -161,8 +161,6 @@ fun GameDetailScreen(
     var showFtpDialog by remember { mutableStateOf(false) }
     var showTranslateDialog by remember { mutableStateOf(false) }
     var usePatchedForFtp by remember { mutableStateOf(false) }
-    var launchingOverlayVisible by remember { mutableStateOf(false) }
-    val detailScope = androidx.compose.runtime.rememberCoroutineScope()
 
     val patchPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -223,12 +221,22 @@ fun GameDetailScreen(
     val displayTitle = remember(currentGame.title) { CatalogFilters.displayTitle(currentGame.title).ifBlank { currentGame.title } }
     val isFavorite = remember(currentGame.id, favorites) { favorites.any { it.id == currentGame.id } }
     val sagaRef = remember(currentGame.id, currentGame.title) { viewModel.sagaForGame(currentGame) }
-    val artworkCandidates = remember(currentGame.id, currentGame.title, currentGame.thumbnailRepo) {
+    val localArtVersion by ArtworkResolver.localIndexVersion.collectAsState()
+    val artworkCandidates = remember(currentGame.id, currentGame.title, currentGame.thumbnailRepo, localArtVersion) {
         ArtworkResolver.candidates(context, viewModel.preferences, currentGame)
     }
+    var loadedCoverUrl by remember(currentGame.id) {
+        mutableStateOf(ArtworkResolver.cachedLoadedUrl(currentGame.id))
+    }
     val naturalCoverRatio = remember(currentGame.systemId) { naturalCoverAspectRatio(currentGame.systemId) }
-    val romSizeLabel = remember(currentGame.id, currentGame.contentUri, currentGame.systemId) {
-        resolveRomSizeLabel(context, currentGame)
+    var romSizeLabel by remember(currentGame.id, currentGame.contentUri, currentGame.systemId) {
+        mutableStateOf(estimateRomSizeLabel(currentGame))
+    }
+    LaunchedEffect(currentGame.id, currentGame.contentUri, currentGame.systemId) {
+        val resolved = withContext(Dispatchers.IO) {
+            resolveRomSizeLabel(context, currentGame)
+        }
+        romSizeLabel = resolved
     }
     val playersLabel = remember(currentGame.id, currentGame.genre, currentGame.systemId, currentGame.title) {
         resolvePlayersLabel(currentGame)
@@ -246,25 +254,44 @@ fun GameDetailScreen(
         )
     }
 
-    // Logo resolution pipeline (SteamGridDB-focused, zero bloat):
-    // 1) Local cached logo -> 2) SteamGridDB /logos (when API key is set) -> 3) Clean Oxanium title fallback
-    var steamGridLogoUrl by remember(currentGame.id) { mutableStateOf(viewModel.preferences.cachedLogoUrl(currentGame.id)) }
-    var steamGridHeroes by remember(currentGame.id) { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(currentGame.id, viewModel.preferences.steamGridDbApiKey) {
-        val apiKey = viewModel.preferences.steamGridDbApiKey.trim()
+    // Logo resolution pipeline (SteamGridDB-focused, session-cached):
+    // 1) Session memory cache / Local cached logo -> 2) SteamGridDB /logos (when API key is set) -> 3) Clean Oxanium title fallback
+    val apiKey = viewModel.preferences.steamGridDbApiKey.trim()
+    val sessionCached = remember(currentGame.id, apiKey) {
+        if (apiKey.isBlank()) null else GameDetailSteamGridCache.get(currentGame.id, apiKey)
+    }
+    var steamGridLogoUrl by remember(currentGame.id) {
+        mutableStateOf(sessionCached?.logoUrl ?: viewModel.preferences.cachedLogoUrl(currentGame.id))
+    }
+    var steamGridHeroes by remember(currentGame.id) {
+        mutableStateOf(sessionCached?.heroUrls.orEmpty())
+    }
+    LaunchedEffect(currentGame.id, apiKey) {
         if (apiKey.isBlank()) return@LaunchedEffect
+        if (GameDetailSteamGridCache.get(currentGame.id, apiKey) != null) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             runCatching {
                 val query = SteamGridDbClient.searchableTitle(displayTitle)
-                val match = SteamGridDbClient.searchGames(query, apiKey).firstOrNull() ?: return@runCatching
+                val match = SteamGridDbClient.searchGames(query, apiKey).firstOrNull()
+                if (match == null) {
+                    GameDetailSteamGridCache.put(currentGame.id, apiKey, steamGridLogoUrl, emptyList())
+                    return@runCatching
+                }
                 val logos = SteamGridDbClient.fetchAssets(match.id, "logos", apiKey)
                 val heroes = SteamGridDbClient.fetchAssets(match.id, "heroes", apiKey)
                 val resolvedLogo = logos.firstOrNull()?.url
+                val resolvedHeroes = heroes.take(5).map { it.url }.distinct()
                 if (!resolvedLogo.isNullOrBlank()) {
                     steamGridLogoUrl = resolvedLogo
                     viewModel.preferences.setCachedLogoUrl(currentGame.id, resolvedLogo)
                 }
-                steamGridHeroes = heroes.take(5).map { it.url }.distinct()
+                steamGridHeroes = resolvedHeroes
+                GameDetailSteamGridCache.put(
+                    currentGame.id,
+                    apiKey,
+                    resolvedLogo ?: steamGridLogoUrl,
+                    resolvedHeroes,
+                )
             }
         }
     }
@@ -290,26 +317,19 @@ fun GameDetailScreen(
     val backdropVisitIndex = remember(gameId) { GameDetailBackdropVisitTracker.nextIndex(gameId) }
 
     val launchGame: (downloadOnly: Boolean, patchedPath: String?) -> Unit = { downloadOnly, patchedPath ->
-        if (!downloadOnly) {
-            launchingOverlayVisible = true
-            detailScope.launch {
-                kotlinx.coroutines.delay(520L)
-                val intent = Intent(context, SessionActivity::class.java).apply {
-                    putExtra(SessionActivity.EXTRA_GAME_ID, currentGame.id)
-                    if (!patchedPath.isNullOrBlank()) putExtra(SessionActivity.EXTRA_PATCHED_ROM_PATH, patchedPath)
-                }
-                context.startActivity(intent)
-                kotlinx.coroutines.delay(900L)
-                launchingOverlayVisible = false
-            }
-        } else {
-            val intent = Intent(context, SessionActivity::class.java).apply {
-                putExtra(SessionActivity.EXTRA_GAME_ID, currentGame.id)
+        val intent = Intent(context, SessionActivity::class.java).apply {
+            putExtra(SessionActivity.EXTRA_GAME_ID, currentGame.id)
+            if (downloadOnly) {
                 putExtra(SessionActivity.EXTRA_DOWNLOAD_ONLY, true)
-                if (!patchedPath.isNullOrBlank()) putExtra(SessionActivity.EXTRA_PATCHED_ROM_PATH, patchedPath)
             }
-            context.startActivity(intent)
+            if (!patchedPath.isNullOrBlank()) {
+                putExtra(SessionActivity.EXTRA_PATCHED_ROM_PATH, patchedPath)
+            }
+            loadedCoverUrl?.takeIf { it.isNotBlank() }?.let {
+                putExtra(SessionActivity.EXTRA_COVER_URL, it)
+            }
         }
+        context.startActivity(intent)
     }
 
     val hasLocal = !currentGame.contentUri.isNullOrBlank()
@@ -394,6 +414,10 @@ fun GameDetailScreen(
                                     contentScale = ContentScale.Crop,
                                     adaptiveBlur = false,
                                     showTitleOnFallback = true,
+                                    onLoadedUrl = { url ->
+                                        loadedCoverUrl = url
+                                        ArtworkResolver.recordLoadedUrl(currentGame.id, url)
+                                    },
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
@@ -518,6 +542,10 @@ fun GameDetailScreen(
                                 contentScale = ContentScale.Crop,
                                 adaptiveBlur = false,
                                 showTitleOnFallback = true,
+                                onLoadedUrl = { url ->
+                                    loadedCoverUrl = url
+                                    ArtworkResolver.recordLoadedUrl(currentGame.id, url)
+                                },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -593,46 +621,6 @@ fun GameDetailScreen(
                     item { SagaLinkBanner(sagaRef = sagaRef, onClick = { onOpenSaga(sagaRef.id) }) }
                 }
                 item { Spacer(Modifier.height(16.dp)) }
-            }
-        }
-
-        // In-place spinning game disc overlay matching the active OzTheme (zero separate window!)
-        androidx.compose.animation.AnimatedVisibility(
-            visible = launchingOverlayVisible,
-            enter = androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.fadeOut(),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(OzColors.Bg.copy(alpha = 0.90f))
-                    .clickable(enabled = false) {},
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                    modifier = Modifier.padding(28.dp),
-                ) {
-                    cl.gakuto.kizuna.ui.compose.OzSpinningGameDisc(
-                        coverUrl = artworkCandidates.firstOrNull(),
-                        title = displayTitle,
-                        size = 200.dp,
-                    )
-                    Text(
-                        text = displayTitle,
-                        style = OzTypography.hero.copy(fontSize = 19.sp),
-                        color = OzColors.TextPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "Abriendo en RetroArch…",
-                        style = OzTypography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                        color = OzColors.AccentPrimary,
-                    )
-                }
             }
         }
     }
@@ -2089,6 +2077,39 @@ private fun naturalCoverAspectRatio(systemId: String): Float = when (systemId.lo
     else -> 0.76f
 }
 
+private data class CachedSteamGridAssets(
+    val logoUrl: String?,
+    val heroUrls: List<String>,
+)
+
+private object GameDetailSteamGridCache {
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, CachedSteamGridAssets>()
+
+    private fun key(gameId: String, apiKey: String): String = "$gameId|${apiKey.hashCode()}"
+
+    fun get(gameId: String, apiKey: String): CachedSteamGridAssets? = cache[key(gameId, apiKey)]
+
+    fun put(gameId: String, apiKey: String, logoUrl: String?, heroUrls: List<String>) {
+        cache[key(gameId, apiKey)] = CachedSteamGridAssets(logoUrl = logoUrl, heroUrls = heroUrls)
+    }
+}
+
+private fun estimateRomSizeLabel(game: GameEntity): String {
+    val ext = game.virtualExtension.uppercase(Locale.ROOT).takeIf { it.isNotBlank() } ?: "ROM"
+    val estimate = when (game.systemId.lowercase(Locale.ROOT)) {
+        "nes", "gb", "gbc" -> "512 KB"
+        "snes", "genesis" -> "4.0 MB"
+        "gba" -> "8.0 MB"
+        "n64" -> "32 MB"
+        "nds" -> "64 MB"
+        "psx", "ps1", "saturn" -> "420 MB"
+        "dreamcast", "psp", "gc" -> "780 MB"
+        "ps2", "wii" -> "1.8 GB"
+        else -> "16 MB"
+    }
+    return "$estimate · $ext"
+}
+
 private fun resolveRomSizeLabel(context: Context, game: GameEntity): String {
     val uriStr = game.contentUri
     if (!uriStr.isNullOrBlank()) {
@@ -2104,19 +2125,7 @@ private fun resolveRomSizeLabel(context: Context, game: GameEntity): String {
             return if (mb >= 1.0) String.format(Locale.US, "%.1f MB", mb) else "${bytes / 1024L} KB"
         }
     }
-    val ext = game.virtualExtension.uppercase(Locale.ROOT).takeIf { it.isNotBlank() } ?: "ROM"
-    val estimate = when (game.systemId.lowercase(Locale.ROOT)) {
-        "nes", "gb", "gbc" -> "512 KB"
-        "snes", "genesis" -> "4.0 MB"
-        "gba" -> "8.0 MB"
-        "n64" -> "32 MB"
-        "nds" -> "64 MB"
-        "psx", "ps1", "saturn" -> "420 MB"
-        "dreamcast", "psp", "gc" -> "780 MB"
-        "ps2", "wii" -> "1.8 GB"
-        else -> "16 MB"
-    }
-    return "$estimate · $ext"
+    return estimateRomSizeLabel(game)
 }
 
 private fun resolvePlayersLabel(game: GameEntity): String {

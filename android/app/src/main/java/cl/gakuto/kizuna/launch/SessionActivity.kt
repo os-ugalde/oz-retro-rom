@@ -1872,9 +1872,9 @@ class SessionActivity : AppCompatActivity() {
         binding.preparationCompose.visibility = View.VISIBLE
         binding.statusText.text = "Cargando juego…"
         val current = game
-        val coverUrl = current?.let {
-            ArtworkResolver.candidates(this, preferences, it).firstOrNull()
-        }
+        val coverUrl = intent.getStringExtra(EXTRA_COVER_URL)?.takeIf { it.isNotBlank() }
+            ?: current?.let { ArtworkResolver.cachedLoadedUrl(it.id) }
+            ?: current?.let { ArtworkResolver.candidates(this, preferences, it).firstOrNull() }
         retroPreparationViewModel.begin(
             gameTitle = current?.let { CatalogFilters.displayTitle(it.title) }.orEmpty(),
             systemId = current?.systemId.orEmpty(),
@@ -2351,6 +2351,7 @@ class SessionActivity : AppCompatActivity() {
         const val EXTRA_BACKGROUND_DOWNLOAD = "oz.backgroundDownload"
         const val EXTRA_DOWNLOAD_ONLY = "oz.downloadOnly"
         const val EXTRA_PATCHED_ROM_PATH = "oz.patchedRomPath"
+        const val EXTRA_COVER_URL = "oz.coverUrl"
         const val EXTRA_EXTERNAL_LAUNCHER = "oz.externalLauncher"
         const val EXTRA_IIISU_ROM = "ROM"
         private const val MAX_DESCRIPTOR_BYTES = 128 * 1024

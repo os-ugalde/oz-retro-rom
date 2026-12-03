@@ -147,6 +147,7 @@ fun OzCoverImage(
     showTitleOnFallback: Boolean = true,
     showConsoleBadgeOnFallback: Boolean = true,
     adaptiveBlur: Boolean = true,
+    onLoadedUrl: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val consoleVisual = remember(systemId) { ConsolePalette.forSystem(systemId) }
@@ -244,7 +245,10 @@ fun OzCoverImage(
                 contentDescription = cleanTitle,
                 contentScale = if (adaptiveBlur) ContentScale.Fit else contentScale,
                 modifier = Modifier.fillMaxSize(),
-                onSuccess = { loaded = true },
+                onSuccess = {
+                    loaded = true
+                    onLoadedUrl(activeUrl)
+                },
                 onError = {
                     if (candidateIndex < candidates.lastIndex) {
                         candidateIndex += 1

@@ -24,6 +24,8 @@ import cl.gakuto.kizuna.data.OzDatabase
 import cl.gakuto.kizuna.data.SeedLoader
 import cl.gakuto.kizuna.hub.GameVaultHubClient
 import cl.gakuto.kizuna.launch.SessionCleanupWorker
+import cl.gakuto.kizuna.sagas.SagasRepository
+import cl.gakuto.kizuna.util.ArtworkResolver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,6 +73,8 @@ class OzApplication : Application(), SingletonImageLoader.Factory {
             },
         )
         appScope.launch {
+            SagasRepository.preload()
+            prefs.localArtworkTreeUri?.let { ArtworkResolver.warmLocalIndexAsync(this@OzApplication, it) }
             SeedLoader(this@OzApplication, database).seedIfNeeded()
             LegacyDataMigrator(this@OzApplication, database).migrateIfNeeded()
             val upgrades = getSharedPreferences(UPGRADE_PREFS, MODE_PRIVATE)

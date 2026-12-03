@@ -157,7 +157,11 @@ fun SagasGalleryScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("SAGAS", style = OzTypography.hero, color = OzColors.TextPrimary)
                     Text(
-                        "${sagas.size} cronologías curadas · $sagasWithOwned con juegos en tu bóveda",
+                        if (sagas.isNotEmpty()) {
+                            "${sagas.size} cronologías curadas · $sagasWithOwned con juegos en tu bóveda"
+                        } else {
+                            "Cargando cronologías…"
+                        },
                         style = OzTypography.meta,
                         color = OzColors.Cyan,
                         maxLines = 1,

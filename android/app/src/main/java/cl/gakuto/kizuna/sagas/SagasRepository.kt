@@ -95,9 +95,20 @@ object SagasRepository {
     private val catalogRef: AtomicReference<List<SagaDefinition>> by lazy {
         AtomicReference(loadEmbeddedCatalog())
     }
+    private val cachedSagasRef = AtomicReference<List<SagaSnapshot>>(emptyList())
 
     val CURATED_SAGAS: List<SagaDefinition>
         get() = catalogRef.get()
+
+    fun preload(): List<SagaSnapshot> {
+        CURATED_SAGAS
+        val existing = cachedSagasRef.get()
+        if (existing.isNotEmpty()) return existing
+        return buildSagas(emptyList())
+    }
+
+    fun cachedSagasOrPreload(): List<SagaSnapshot> =
+        cachedSagasRef.get().ifEmpty { preload() }
 
     private fun rx(pattern: String): Regex = Regex(pattern, RegexOption.IGNORE_CASE)
 
@@ -215,6 +226,7 @@ object SagasRepository {
         val parsed = parseCatalogJson(jsonText)
         if (parsed.isNotEmpty()) {
             catalogRef.set(parsed)
+            cachedSagasRef.set(emptyList())
         }
         return parsed.size
     }
@@ -439,12 +451,14 @@ object SagasRepository {
             )
         }
 
-        return result.sortedWith(
+        val sorted = result.sortedWith(
             compareByDescending<SagaSnapshot> { it.localOwnedCount > 0 }
                 .thenByDescending { it.localOwnedCount }
                 .thenByDescending { it.catalogCount }
                 .thenBy { it.name.lowercase(Locale.ROOT) },
         )
+        cachedSagasRef.set(sorted)
+        return sorted
     }
 
     fun findSagaForGame(game: GameEntity, sagas: List<SagaSnapshot>): SagaSummaryRef? {

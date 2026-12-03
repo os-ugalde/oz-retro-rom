@@ -334,11 +334,15 @@ fun OzHudTag(
 ) {
     val shape = remember(cut) { RoundedCornerShape(cut) }
     val isLight = OzColors.isLightTheme
-    val bgColor = if (isLight) OzColors.LightLilacWash.copy(alpha = 0.78f) else accent.copy(alpha = 0.16f)
+    val bgColor = if (isLight) {
+        cl.gakuto.kizuna.ui.compose.theme.ConsolePalette.lightTintForAccent(accent)
+    } else {
+        accent.copy(alpha = 0.16f)
+    }
     val labelColor = if (isLight) {
         when (accent) {
             OzColors.Positive, OzColors.Error, OzColors.Warning -> accent
-            else -> OzColors.AccentSecondary
+            else -> cl.gakuto.kizuna.ui.compose.theme.ConsolePalette.lightInkForAccent(accent)
         }
     } else {
         accent
