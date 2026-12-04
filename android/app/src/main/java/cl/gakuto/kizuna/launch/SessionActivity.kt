@@ -28,7 +28,9 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import cl.gakuto.kizuna.OzApplication
 import cl.gakuto.kizuna.R
@@ -142,16 +144,37 @@ class SessionActivity : AppCompatActivity() {
         if (pending != null) begin(pending.game, pending.source, pending.biosSources, pending.resolvedRegion, pending.downloadSet, pending.sourcePlan)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyImmersiveSessionBars()
+        }
+    }
+
+    private fun applyImmersiveSessionBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         preferences = AppPreferences(this)
         returnToExternalLauncher = isExternalBridgeLaunch(intent)
         applySessionOrientation()
+        applyImmersiveSessionBars()
         binding = ActivitySessionBinding.inflate(layoutInflater)
         setContentView(binding.root)
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.setPadding(view.paddingLeft, bars.top, view.paddingRight, bars.bottom)
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(cutout.left, 0, cutout.right, 0)
             insets
         }
         retroArchManager = RetroArchManager(this)

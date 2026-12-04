@@ -11,7 +11,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,12 +41,15 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import cl.gakuto.kizuna.ui.compose.components.OzHudSearchField
+import cl.gakuto.kizuna.ui.compose.components.OzLandscapeHudPolicy
+import cl.gakuto.kizuna.ui.compose.components.OzSystemStatusCluster
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Home
@@ -256,6 +261,8 @@ fun OzApp(viewModel: OzViewModel) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
     var handheldSearchExpanded by remember { mutableStateOf(false) }
+    var handheldHudVisible by remember { mutableStateOf(false) }
+    var isLandscapeHandheld by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
         Modifier
@@ -280,6 +287,17 @@ fun OzApp(viewModel: OzViewModel) {
                     }
                     return@onPreviewKeyEvent true
                 }
+                if (OzLandscapeHudPolicy.isHudToggleKey(event.key)) {
+                    if (isLandscapeHandheld) {
+                        val next = !handheldHudVisible
+                        handheldHudVisible = next
+                        if (!next) handheldSearchExpanded = false
+                        return@onPreviewKeyEvent true
+                    } else if (event.key == Key.ButtonSelect) {
+                        navController.navigateTop("settings")
+                        return@onPreviewKeyEvent true
+                    }
+                }
                 when (event.key) {
                     Key.ButtonL1 -> {
                         val currentIndex = dockDestinations.indexOfFirst { it.route == currentRoute }.let { if (it >= 0) it else 0 }
@@ -298,10 +316,6 @@ fun OzApp(viewModel: OzViewModel) {
                         searchFocusCommand += 1
                         true
                     }
-                    Key.ButtonSelect -> {
-                        navController.navigateTop("settings")
-                        true
-                    }
                     Key.ButtonB, Key.Back -> {
                         val backDecision = cl.gakuto.kizuna.ui.compose.components.SearchInputBackPolicy.decide(
                             isFieldFocused = cl.gakuto.kizuna.ui.compose.components.GamepadImeGuard.searchFieldFocused,
@@ -313,6 +327,7 @@ fun OzApp(viewModel: OzViewModel) {
                                 true
                             }
                             handheldSearchExpanded -> { handheldSearchExpanded = false; true }
+                            handheldHudVisible -> { handheldHudVisible = false; true }
                             quickMenuGame != null -> { quickMenuGame = null; true }
                             artworkPickerGame != null -> { artworkPickerGame = null; true }
                             collectionPickerGame != null -> { collectionPickerGame = null; true }
@@ -327,8 +342,11 @@ fun OzApp(viewModel: OzViewModel) {
                 }
             },
     ) {
-        // Dedicated landscape branch: compact top bar so Inicio & Sagas use 100% width.
+        // Dedicated landscape branch: fullscreen console content with auto-hidden HUD top bar.
         val shellLayout = resolveOzShellLayout(maxWidth, maxHeight)
+        androidx.compose.runtime.SideEffect {
+            isLandscapeHandheld = shellLayout == OzShellLayout.LANDSCAPE_HANDHELD
+        }
 
         CompositionLocalProvider(
             LocalOzShellLayout provides shellLayout,
@@ -337,34 +355,116 @@ fun OzApp(viewModel: OzViewModel) {
             when (shellLayout) {
                 OzShellLayout.LANDSCAPE_HANDHELD -> {
                     val catalogQuery by viewModel.catalogQuery.collectAsStateWithLifecycle()
-                    Column(Modifier.fillMaxSize()) {
-                        OzHandheldTopBar(
-                            navController = navController,
-                            sseConnected = pcHubSseConnected,
-                            themeMode = themeMode,
-                            searchExpanded = handheldSearchExpanded,
-                            searchQuery = catalogQuery,
-                            onToggleSearch = { next ->
-                                handheldSearchExpanded = next
-                            },
-                            onSearchQueryChange = { q ->
-                                viewModel.setCatalogQuery(q)
-                                if (q.isNotBlank() && currentRoute != TopDestination.Search.route) {
-                                    navController.navigateTop(TopDestination.Search.route)
+                    Box(Modifier.fillMaxSize()) {
+                        // Fullscreen 100% content layer
+                        Column(Modifier.fillMaxSize()) {
+                            navHostContent(Modifier.weight(1f).fillMaxWidth())
+                            if (!isImeVisible) {
+                                activitySheet()
+                            }
+                        }
+
+                        // Ultra-discreet 24dp top edge trigger (swipe down or tap pill handle)
+                        if (!handheldHudVisible) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .height(24.dp)
+                                    .pointerInput(Unit) {
+                                        var dragSum = 0f
+                                        detectVerticalDragGestures(
+                                            onDragStart = { dragSum = 0f },
+                                            onVerticalDrag = { _, dragAmount ->
+                                                dragSum += dragAmount
+                                                if (dragSum > 22.dp.toPx()) {
+                                                    handheldHudVisible = true
+                                                }
+                                            },
+                                        )
+                                    },
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .sizeIn(minWidth = 64.dp, minHeight = 24.dp)
+                                        .semantics { contentDescription = "Mostrar menú superior de OZ" }
+                                        .clickable { handheldHudVisible = true }
+                                        .padding(top = 5.dp),
+                                    contentAlignment = Alignment.TopCenter,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(38.dp)
+                                            .height(3.5.dp)
+                                            .clip(CircleShape)
+                                            .background(OzColors.TextSecondary.copy(alpha = 0.38f)),
+                                    )
                                 }
-                            },
-                            onClearSearch = { viewModel.clearCatalogSearch() },
-                            onToggleTheme = {
-                                viewModel.setAppThemeMode(
-                                    if (themeMode == AppThemeMode.LIGHT) AppThemeMode.DARK else AppThemeMode.LIGHT,
+                            }
+                        }
+
+                        // Auto-hidden console top HUD overlay
+                        AnimatedVisibility(
+                            visible = handheldHudVisible,
+                            enter = slideInVertically(tween(180)) { -it } + fadeIn(tween(180)),
+                            exit = slideOutVertically(tween(150)) { -it } + fadeOut(tween(150)),
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pointerInput(Unit) {
+                                        var dragSum = 0f
+                                        detectVerticalDragGestures(
+                                            onDragStart = { dragSum = 0f },
+                                            onVerticalDrag = { _, dragAmount ->
+                                                dragSum += dragAmount
+                                                if (dragSum < -20.dp.toPx()) {
+                                                    handheldSearchExpanded = false
+                                                    handheldHudVisible = false
+                                                }
+                                            },
+                                        )
+                                    },
+                            ) {
+                                OzHandheldTopBar(
+                                    navController = navController,
+                                    sseConnected = pcHubSseConnected,
+                                    themeMode = themeMode,
+                                    searchExpanded = handheldSearchExpanded,
+                                    searchQuery = catalogQuery,
+                                    onToggleSearch = { next ->
+                                        handheldSearchExpanded = next
+                                    },
+                                    onSearchQueryChange = { q ->
+                                        viewModel.setCatalogQuery(q)
+                                        if (q.isNotBlank() && currentRoute != TopDestination.Search.route) {
+                                            navController.navigateTop(TopDestination.Search.route)
+                                        }
+                                    },
+                                    onClearSearch = { viewModel.clearCatalogSearch() },
+                                    onToggleTheme = {
+                                        viewModel.setAppThemeMode(
+                                            if (themeMode == AppThemeMode.LIGHT) AppThemeMode.DARK else AppThemeMode.LIGHT,
+                                        )
+                                    },
+                                    onOpenPcHub = {
+                                        handheldSearchExpanded = false
+                                        handheldHudVisible = false
+                                        openPcHub()
+                                    },
+                                    onOpenSettings = {
+                                        handheldSearchExpanded = false
+                                        handheldHudVisible = false
+                                        openSettings()
+                                    },
+                                    onDismissHud = {
+                                        handheldSearchExpanded = false
+                                        handheldHudVisible = false
+                                    },
                                 )
-                            },
-                            onOpenPcHub = openPcHub,
-                            onOpenSettings = openSettings,
-                        )
-                        navHostContent(Modifier.weight(1f).fillMaxWidth())
-                        if (!isImeVisible) {
-                            activitySheet()
+                            }
                         }
                     }
                 }
@@ -997,6 +1097,7 @@ private fun OzHandheldTopBar(
     onToggleTheme: () -> Unit,
     onOpenPcHub: () -> Unit,
     onOpenSettings: () -> Unit,
+    onDismissHud: () -> Unit = {},
 ) {
     val backStack by navController.currentBackStackEntryAsState()
     val current = backStack?.destination
@@ -1010,17 +1111,28 @@ private fun OzHandheldTopBar(
             .background(OzColors.Surface.copy(alpha = 0.96f))
             .padding(horizontal = 10.dp, vertical = 2.dp),
     ) {
-        // Left zone: compact OZ brand emblem
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                .semantics { contentDescription = "Inicio OZ Retro ROM" }
-                .clip(RoundedCornerShape(12.dp))
-                .clickable { navController.navigateTop(TopDestination.Home.route) },
-            contentAlignment = Alignment.Center,
+        // Left zone: compact OZ brand emblem + Switch/Steam Deck system status cluster (HH:mm · Wi-Fi · Battery)
+        Row(
+            modifier = Modifier.align(Alignment.CenterStart),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OzBrandEmblem(size = 26.dp)
+            Box(
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .semantics { contentDescription = "Inicio OZ Retro ROM" }
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable {
+                        navController.navigateTop(TopDestination.Home.route)
+                        onDismissHud()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                OzBrandEmblem(size = 26.dp)
+            }
+            if (!searchExpanded) {
+                OzSystemStatusCluster()
+            }
         }
 
         // Center zone: balanced console navigation pill (or expanded search field)
@@ -1074,7 +1186,10 @@ private fun OzHandheldTopBar(
                                 if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), pillShape) else Modifier,
                             )
                             .onFocusChanged { focused = it.isFocused }
-                            .clickable { navController.navigateTop(dest.route) },
+                            .clickable {
+                                navController.navigateTop(dest.route)
+                                onDismissHud()
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(

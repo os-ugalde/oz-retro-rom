@@ -139,8 +139,8 @@ fun SagasGalleryScreen(
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(OzColors.DeepSpace)) {
         val isWide = maxWidth >= 720.dp || maxWidth > maxHeight
         val cols = when {
-            maxWidth >= 1080.dp -> 4
-            isWide -> 3
+            maxWidth >= 1080.dp -> 5
+            isWide -> 4
             else -> 2
         }
 
@@ -228,9 +228,9 @@ fun SagasGalleryScreen(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(cols),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isWide) 8.dp else 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isWide) 8.dp else 10.dp),
+                    contentPadding = PaddingValues(bottom = if (isWide) 16.dp else 24.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     if (spotlight != null) {
@@ -238,6 +238,7 @@ fun SagasGalleryScreen(
                             SagaSpotlightCard(
                                 saga = spotlight,
                                 onClick = { onSagaClick(spotlight.id) },
+                                compact = isWide,
                             )
                         }
                     }
@@ -245,6 +246,7 @@ fun SagasGalleryScreen(
                         SagaBannerCard(
                             saga = saga,
                             onClick = { onSagaClick(saga.id) },
+                            compact = isWide,
                         )
                     }
                 }
@@ -289,6 +291,7 @@ private fun SagaScopeRow(
 private fun SagaSpotlightCard(
     saga: SagaSnapshot,
     onClick: () -> Unit,
+    compact: Boolean = false,
 ) {
     val accent = remember(saga.accentHex) { ConsolePalette.parseHexColor(saga.accentHex, OzColors.Cyan) }
     val progress = remember(saga.localOwnedCount, saga.totalCount) {
@@ -306,7 +309,7 @@ private fun SagaSpotlightCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(148.dp)
+            .heightIn(min = if (compact) 108.dp else 144.dp)
             .clip(spotlightShape)
             .background(OzColors.SurfaceElevated)
             .clickable(onClick = onClick),
@@ -318,11 +321,11 @@ private fun SagaSpotlightCard(
             contentScale = ContentScale.Crop,
             adaptiveBlur = false,
             showTitleOnFallback = false,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.matchParentSize(),
         )
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .matchParentSize()
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
@@ -335,9 +338,9 @@ private fun SagaSpotlightCard(
         )
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .fillMaxWidth()
+                .padding(if (compact) 12.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 OzHudTag(text = "DESTACADA", accent = accent)
@@ -345,17 +348,23 @@ private fun SagaSpotlightCard(
                     OzHudTag(text = "${saga.localOwnedCount}/${saga.totalCount}", accent = OzColors.Positive)
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     saga.name.uppercase(),
-                    style = OzTypography.hero.copy(fontSize = 20.sp),
+                    style = OzTypography.hero.copy(
+                        fontSize = if (compact) 17.sp else 20.sp,
+                        lineHeight = if (compact) 21.sp else 24.sp,
+                    ),
                     color = OzColors.TextPrimary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     saga.tagline,
-                    style = OzTypography.bodyMedium.copy(fontSize = 12.sp),
+                    style = OzTypography.bodyMedium.copy(
+                        fontSize = if (compact) 11.5.sp else 12.sp,
+                        lineHeight = 16.sp,
+                    ),
                     color = OzColors.TextSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -379,6 +388,7 @@ fun SagaBannerCard(
     saga: SagaSnapshot,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val accent = remember(saga.accentHex) { ConsolePalette.parseHexColor(saga.accentHex, OzColors.AccentPrimary) }
     val progress = remember(saga.localOwnedCount, saga.totalCount) {
@@ -402,7 +412,7 @@ fun SagaBannerCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(1f)
+            .aspectRatio(if (compact) 1.45f else 1f)
             .scale(scale)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
@@ -426,8 +436,8 @@ fun SagaBannerCard(
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
-                        0.48f to Color(0xFF0A0D18).copy(alpha = 0.42f),
-                        1f to Color(0xFF0A0D18).copy(alpha = 0.92f),
+                        0.42f to Color(0xFF0A0D18).copy(alpha = 0.48f),
+                        1f to Color(0xFF0A0D18).copy(alpha = 0.94f),
                     ),
                 ),
         )
@@ -437,7 +447,7 @@ fun SagaBannerCard(
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(8.dp),
+                .padding(if (compact) 6.dp else 8.dp),
         ) {
             OzHudTag(text = badgeText, accent = badgeColor)
         }
@@ -446,11 +456,14 @@ fun SagaBannerCard(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(10.dp),
+                .padding(if (compact) 8.dp else 10.dp),
         ) {
             Text(
                 saga.name,
-                style = OzTypography.cardTitle,
+                style = OzTypography.cardTitle.copy(
+                    fontSize = if (compact) 12.5.sp else 14.sp,
+                    lineHeight = if (compact) 16.sp else 18.sp,
+                ),
                 color = Color.White,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -458,12 +471,12 @@ fun SagaBannerCard(
             Spacer(Modifier.height(2.dp))
             Text(
                 "${saga.foundedYear} · ${saga.totalCount} juegos",
-                style = OzTypography.meta.copy(fontSize = 10.sp),
+                style = OzTypography.meta.copy(fontSize = 11.sp),
                 color = accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(4.dp))
             LinearProgressIndicator(
                 progress = { progress },
                 color = accent,
