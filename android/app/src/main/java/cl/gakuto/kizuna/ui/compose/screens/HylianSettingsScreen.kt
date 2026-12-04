@@ -2,6 +2,8 @@ package cl.gakuto.kizuna.ui.compose.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -59,6 +61,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.gakuto.kizuna.catalog.RomgiCatalog
 import cl.gakuto.kizuna.data.AppLanguage
@@ -419,6 +424,22 @@ fun HylianSettingsScreen(
                         var globalShader by remember(prefsRev) { mutableStateOf(viewModel.preferences.retroShaderPreset) }
                         var globalAspect by remember(prefsRev) { mutableStateOf(viewModel.preferences.retroAspectPreset) }
                         var selectedConsoleForVideo by remember { mutableStateOf("ps1") }
+                        val lifecycleOwner = LocalLifecycleOwner.current
+                        var hasAllFilesAccess by remember {
+                            mutableStateOf(
+                                Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager(),
+                            )
+                        }
+                        DisposableEffect(lifecycleOwner) {
+                            val observer = LifecycleEventObserver { _, event ->
+                                if (event == Lifecycle.Event.ON_RESUME) {
+                                    hasAllFilesAccess =
+                                        Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+                                }
+                            }
+                            lifecycleOwner.lifecycle.addObserver(observer)
+                            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                        }
                         val platformShader = remember(selectedConsoleForVideo, prefsRev) {
                             viewModel.preferences.platformShaderPreset(selectedConsoleForVideo)
                         }
@@ -442,6 +463,61 @@ fun HylianSettingsScreen(
                             subtitle = "Se aplica automáticamente al lanzar RetroArch (.slangp + aspecto + UDP)",
                             statusBadge = globalShader.shortLabel to OzColors.AccentPrimary,
                         ) {
+                            SettingsFieldLabel("ACCESO A RETROARCH/CONFIG")
+                            if (hasAllFilesAccess) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(OzColors.Positive.copy(alpha = 0.12f))
+                                        .border(1.dp, OzColors.Positive.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    OzHudTag(
+                                        text = "Shaders activos · Acceso a RetroArch/config concedido",
+                                        accent = OzColors.Positive,
+                                    )
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(OzColors.Warning.copy(alpha = 0.10f))
+                                        .border(1.dp, OzColors.Warning.copy(alpha = 0.40f), RoundedCornerShape(10.dp))
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "Necesario para escribir overrides de shaders y aspecto en RetroArch/config sin tocar tu configuración base.",
+                                        style = OzTypography.body.copy(fontSize = 11.5.sp),
+                                        color = OzColors.TextSecondary,
+                                    )
+                                    OzHudButton(
+                                        text = "Activar acceso a archivos",
+                                        leadingVector = Icons.Rounded.FolderOpen,
+                                        primary = true,
+                                        compact = isWide,
+                                        onClick = {
+                                            val appIntent = Intent(
+                                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                                Uri.parse("package:${context.packageName}"),
+                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            val launched = runCatching { context.startActivity(appIntent) }.isSuccess
+                                            if (!launched) {
+                                                val fallbackIntent = Intent(
+                                                    Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION,
+                                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                runCatching { context.startActivity(fallbackIntent) }
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+
                             SettingsFieldLabel("SHADER / FILTRO GLOBAL")
                             LazyRow(
                                 modifier = Modifier.fillMaxWidth(),
