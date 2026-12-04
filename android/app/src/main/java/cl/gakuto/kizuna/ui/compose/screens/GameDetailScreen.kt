@@ -1721,6 +1721,7 @@ private fun InlineDownloadProgressCard(
                     else -> null
                 }
                 if (progressBadge != null) {
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = progressBadge,
                         style = OzTypography.section.copy(fontSize = 12.5.sp),

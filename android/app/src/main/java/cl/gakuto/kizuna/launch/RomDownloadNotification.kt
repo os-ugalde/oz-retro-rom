@@ -106,11 +106,9 @@ object RomDownloadNotification {
         .setPriority(NotificationCompat.PRIORITY_LOW)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
 
-    private fun openSessionIntent(context: Context, snapshot: RomDownloadTaskSnapshot, requestCode: Int, autoLaunch: Boolean): PendingIntent {
-        val intent = Intent(context, SessionActivity::class.java).apply {
+    private fun openSessionIntent(context: Context, snapshot: RomDownloadTaskSnapshot, requestCode: Int, @Suppress("UNUSED_PARAMETER") autoLaunch: Boolean): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
             putExtra(SessionActivity.EXTRA_GAME_ID, snapshot.gameId)
-            putExtra(SessionActivity.EXTRA_BACKGROUND_DOWNLOAD, autoLaunch)
-            putExtra(SessionActivity.EXTRA_EXTERNAL_LAUNCHER, snapshot.externalLauncher)
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         return PendingIntent.getActivity(

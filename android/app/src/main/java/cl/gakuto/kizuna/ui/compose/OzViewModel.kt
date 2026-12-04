@@ -331,6 +331,17 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                             isTorrent = isTorrentSource,
                         ),
                     )
+                    val existingSnap = store.get(game.id)
+                    if (existingSnap != null &&
+                        !existingSnap.isActive &&
+                        (
+                            existingSnap.status == cl.gakuto.kizuna.launch.RomDownloadStatus.FAILED ||
+                                existingSnap.status == cl.gakuto.kizuna.launch.RomDownloadStatus.CANCELLED ||
+                                existingSnap.source.value != source.value
+                            )
+                    ) {
+                        store.deletePartial(game.id)
+                    }
                     cl.gakuto.kizuna.launch.RomDownloadScheduler.schedule(
                         context = app,
                         game = game,
@@ -378,7 +389,14 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                                 stage = snap.stage,
                             )
 
-                        if (archiveThrottled || torrentStalled || (failed && hasNextFallback)) {
+                        val failedAfterTransfer = failed && (
+                            (snap.total > 0L && snap.downloaded >= snap.total) ||
+                                snap.stage.contains("Verificando", ignoreCase = true) ||
+                                snap.stage.contains("Copiando", ignoreCase = true) ||
+                                snap.stage.contains("Guardando", ignoreCase = true)
+                            )
+
+                        if (archiveThrottled || torrentStalled || (failed && !failedAfterTransfer && hasNextFallback)) {
                             failoverTriggered = true
                             cl.gakuto.kizuna.launch.RomDownloadScheduler.cancel(app, game.id, keepPartial = false)
                             kotlinx.coroutines.delay(450L)
@@ -422,6 +440,7 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         if (cancelled) return@launch
                         if (failed) {
+                            if (failedAfterTransfer) return@launch
                             lastError = snap.error
                             break
                         }

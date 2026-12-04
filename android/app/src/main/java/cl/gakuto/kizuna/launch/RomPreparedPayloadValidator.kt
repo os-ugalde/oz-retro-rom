@@ -11,11 +11,37 @@ import java.io.File
  */
 object RomPreparedPayloadValidator {
     fun validate(file: File, systemId: String? = null) {
-        if (file.extension.equals("m3u", ignoreCase = true)) {
-            validateMultiDiscPlaylist(file, systemId)
-        } else {
-            require(RomPayloadPolicy.isPlausibleSize(systemId, file.length(), file.extension)) {
-                "El archivo preparado está vacío o incompleto."
+        when {
+            file.extension.equals("m3u", ignoreCase = true) -> validateMultiDiscPlaylist(file, systemId)
+            file.extension.equals("cue", ignoreCase = true) -> validateCueDescriptor(file, systemId)
+            else -> {
+                require(RomPayloadPolicy.isPlausibleSize(systemId, file.length(), file.extension)) {
+                    "El archivo preparado está vacío o incompleto."
+                }
+            }
+        }
+    }
+
+    private fun validateCueDescriptor(cueFile: File, systemId: String?) {
+        require(cueFile.length() in 1..MAX_PLAYLIST_BYTES) {
+            "El descriptor CUE está vacío o tiene un tamaño inválido."
+        }
+        val trackNames = RomArchivePreparer.parseCueReferencedFiles(cueFile.readText(Charsets.UTF_8))
+        require(trackNames.isNotEmpty()) {
+            "El descriptor CUE no referencia ninguna pista de datos."
+        }
+        val folder = cueFile.parentFile
+            ?: error("El descriptor CUE no tiene una carpeta de trabajo válida.")
+        trackNames.forEachIndexed { index, trackName ->
+            require(isSafeSiblingName(trackName)) {
+                "La pista ${index + 1} referenciada por el CUE no es un nombre relativo seguro."
+            }
+            val track = File(folder, trackName)
+            require(track.isFile && track.canRead()) {
+                "No se encontró la pista ${index + 1} ($trackName) junto al archivo CUE."
+            }
+            require(RomPayloadPolicy.isPlausibleSize(systemId, track.length(), track.extension)) {
+                "La pista ${index + 1} ($trackName) está vacía o incompleta."
             }
         }
     }

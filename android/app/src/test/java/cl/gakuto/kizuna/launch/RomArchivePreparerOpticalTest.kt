@@ -54,11 +54,11 @@ class RomArchivePreparerOpticalTest {
                 zos.closeEntry()
 
                 zos.putNextEntry(ZipEntry("Castlevania (Track 1).bin"))
-                zos.write(ByteArray(4096) { 0x5A })
+                zos.write(ByteArray(8192) { 0x5A })
                 zos.closeEntry()
 
                 zos.putNextEntry(ZipEntry("Castlevania (Track 2).bin"))
-                zos.write(ByteArray(2048) { 0x3C })
+                zos.write(ByteArray(8192) { 0x3C })
                 zos.closeEntry()
             }
 
@@ -73,8 +73,9 @@ class RomArchivePreparerOpticalTest {
             assertEquals("Castlevania.cue", result.file.name)
             assertTrue(result.file.isFile)
             assertEquals(2, result.companionFiles.size)
-            assertTrue(File(result.file.parentFile, "Castlevania (Track 1).bin").length() == 4096L)
-            assertTrue(File(result.file.parentFile, "Castlevania (Track 2).bin").length() == 2048L)
+            assertTrue(File(result.file.parentFile, "Castlevania (Track 1).bin").length() == 8192L)
+            assertTrue(File(result.file.parentFile, "Castlevania (Track 2).bin").length() == 8192L)
+            RomPreparedPayloadValidator.validate(result.file, "ps1")
         } finally {
             tempDir.deleteRecursively()
         }
