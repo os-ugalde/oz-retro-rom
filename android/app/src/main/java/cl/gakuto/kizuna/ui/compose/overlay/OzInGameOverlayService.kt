@@ -133,6 +133,11 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
         val gameTitle = intent?.getStringExtra(EXTRA_GAME_TITLE)?.takeIf { it.isNotBlank() } ?: "Sesión RetroArch"
         val systemId = intent?.getStringExtra(EXTRA_SYSTEM_ID).orEmpty().ifBlank { "snes" }
         val coreName = intent?.getStringExtra(EXTRA_CORE_NAME).orEmpty().ifBlank { "libretro" }
+        val resolvedVideo = prefs.resolveVideoProfile(gameId, systemId)
+        val shaderLabel = intent?.getStringExtra(EXTRA_SHADER_LABEL)?.takeIf { it.isNotBlank() }
+            ?: resolvedVideo.shader.label
+        val aspectLabel = intent?.getStringExtra(EXTRA_ASPECT_LABEL)?.takeIf { it.isNotBlank() }
+            ?: resolvedVideo.aspect.label
 
         uiState.update {
             it.copy(
@@ -140,6 +145,8 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
                 gameTitle = gameTitle,
                 systemId = systemId,
                 coreName = coreName,
+                activeShaderLabel = shaderLabel,
+                activeAspectLabel = aspectLabel,
                 statusBanner = null,
             )
         }
@@ -488,6 +495,8 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
         const val EXTRA_GAME_TITLE = "extra_game_title"
         const val EXTRA_SYSTEM_ID = "extra_system_id"
         const val EXTRA_CORE_NAME = "extra_core_name"
+        const val EXTRA_SHADER_LABEL = "extra_shader_label"
+        const val EXTRA_ASPECT_LABEL = "extra_aspect_label"
 
         fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
 
@@ -497,6 +506,8 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
             gameTitle: String,
             systemId: String,
             coreName: String,
+            shaderLabel: String = "",
+            aspectLabel: String = "",
         ) {
             val prefs = AppPreferences(context)
             if (!prefs.inGameOverlayEnabled) return
@@ -516,6 +527,8 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
                 putExtra(EXTRA_GAME_TITLE, gameTitle)
                 putExtra(EXTRA_SYSTEM_ID, systemId)
                 putExtra(EXTRA_CORE_NAME, coreName)
+                if (shaderLabel.isNotBlank()) putExtra(EXTRA_SHADER_LABEL, shaderLabel)
+                if (aspectLabel.isNotBlank()) putExtra(EXTRA_ASPECT_LABEL, aspectLabel)
             }
             runCatching { ContextCompat.startForegroundService(context, intent) }
         }

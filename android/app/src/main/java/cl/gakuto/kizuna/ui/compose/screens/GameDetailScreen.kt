@@ -60,6 +60,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -161,6 +162,8 @@ fun GameDetailScreen(
     var showFtpDialog by remember { mutableStateOf(false) }
     var showTranslateDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var showVideoPresetDialog by remember { mutableStateOf(false) }
+    var videoProfileRev by remember { mutableStateOf(0) }
     var usePatchedForFtp by remember { mutableStateOf(false) }
 
     val patchPickerLauncher = rememberLauncherForActivityResult(
@@ -224,6 +227,106 @@ fun GameDetailScreen(
                 )
             },
         )
+    }
+
+    if (showVideoPresetDialog) {
+        val resolvedProfile = remember(currentGame.id, currentGame.systemId, videoProfileRev) {
+            viewModel.preferences.resolveVideoProfile(currentGame.id, currentGame.systemId)
+        }
+        val gameShaderOverride = remember(currentGame.id, videoProfileRev) {
+            viewModel.preferences.gameShaderPreset(currentGame.id)
+        }
+        val gameAspectOverride = remember(currentGame.id, videoProfileRev) {
+            viewModel.preferences.gameAspectPreset(currentGame.id)
+        }
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showVideoPresetDialog = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(OzColors.Surface)
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Video y Shader (RetroArch)",
+                    style = OzTypography.section,
+                    color = OzColors.TextPrimary,
+                )
+                Text(
+                    text = "Activo: ${resolvedProfile.shader.shortLabel} (${resolvedProfile.shaderSource}) · ${resolvedProfile.aspect.shortLabel} (${resolvedProfile.aspectSource})",
+                    style = OzTypography.meta.copy(fontSize = 11.5.sp),
+                    color = OzColors.TextSecondary,
+                )
+                Text(
+                    text = "Shader para este juego",
+                    style = OzTypography.cardTitle.copy(fontSize = 12.sp),
+                    color = OzColors.AccentPrimary,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    cl.gakuto.kizuna.ui.compose.components.OzHudChip(
+                        label = "Por defecto",
+                        selected = gameShaderOverride == null,
+                        compact = true,
+                        onClick = {
+                            viewModel.preferences.setGameShaderPreset(currentGame.id, null)
+                            videoProfileRev += 1
+                        },
+                    )
+                    cl.gakuto.kizuna.launch.RetroShaderPreset.entries.forEach { preset ->
+                        cl.gakuto.kizuna.ui.compose.components.OzHudChip(
+                            label = preset.shortLabel,
+                            selected = gameShaderOverride == preset,
+                            compact = true,
+                            onClick = {
+                                viewModel.preferences.setGameShaderPreset(currentGame.id, preset)
+                                videoProfileRev += 1
+                            },
+                        )
+                    }
+                }
+                Text(
+                    text = "Aspecto y escala",
+                    style = OzTypography.cardTitle.copy(fontSize = 12.sp),
+                    color = OzColors.AccentPrimary,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    cl.gakuto.kizuna.ui.compose.components.OzHudChip(
+                        label = "Por defecto",
+                        selected = gameAspectOverride == null,
+                        compact = true,
+                        onClick = {
+                            viewModel.preferences.setGameAspectPreset(currentGame.id, null)
+                            videoProfileRev += 1
+                        },
+                    )
+                    cl.gakuto.kizuna.launch.RetroAspectPreset.entries.forEach { preset ->
+                        cl.gakuto.kizuna.ui.compose.components.OzHudChip(
+                            label = preset.shortLabel,
+                            selected = gameAspectOverride == preset,
+                            compact = true,
+                            onClick = {
+                                viewModel.preferences.setGameAspectPreset(currentGame.id, preset)
+                                videoProfileRev += 1
+                            },
+                        )
+                    }
+                }
+                OzHudButton(
+                    text = "Listo",
+                    primary = true,
+                    compact = true,
+                    onClick = { showVideoPresetDialog = false },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 
     if (showFtpDialog) {
@@ -527,6 +630,10 @@ fun GameDetailScreen(
                             GameSecondaryActionsRow(
                                 hasLocal = hasLocal,
                                 isFavorite = isFavorite,
+                                activeShaderShortLabel = remember(currentGame.id, currentGame.systemId, videoProfileRev) {
+                                    viewModel.preferences.resolveVideoProfile(currentGame.id, currentGame.systemId).shader.shortLabel
+                                },
+                                onOpenVideoPreset = { showVideoPresetDialog = true },
                                 onDownloadOnly = { triggerDownloadOrPlay(true) },
                                 onSearchTranslation = { showTranslateDialog = true },
                                 onOpenFtp = {
@@ -644,6 +751,10 @@ fun GameDetailScreen(
                     GameSecondaryActionsRow(
                         hasLocal = hasLocal,
                         isFavorite = isFavorite,
+                        activeShaderShortLabel = remember(currentGame.id, currentGame.systemId, videoProfileRev) {
+                            viewModel.preferences.resolveVideoProfile(currentGame.id, currentGame.systemId).shader.shortLabel
+                        },
+                        onOpenVideoPreset = { showVideoPresetDialog = true },
                         onDownloadOnly = { triggerDownloadOrPlay(true) },
                         onSearchTranslation = { showTranslateDialog = true },
                         onOpenFtp = {
@@ -1654,6 +1765,8 @@ private fun InlineDownloadProgressCard(
 private fun GameSecondaryActionsRow(
     hasLocal: Boolean,
     isFavorite: Boolean,
+    activeShaderShortLabel: String = "Pixel nítido",
+    onOpenVideoPreset: () -> Unit = {},
     onDownloadOnly: () -> Unit,
     onSearchTranslation: () -> Unit,
     onOpenFtp: () -> Unit,
@@ -1664,6 +1777,12 @@ private fun GameSecondaryActionsRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        DetailActionChip(
+            icon = androidx.compose.material.icons.Icons.Rounded.Tune,
+            label = "Shader: $activeShaderShortLabel",
+            tint = OzColors.AccentPrimary,
+            onClick = onOpenVideoPreset,
+        )
         if (!hasLocal) {
             DetailActionChip(
                 icon = Icons.Rounded.Download,

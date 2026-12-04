@@ -71,6 +71,8 @@ import cl.gakuto.kizuna.data.CatalogPerformanceMode
 import cl.gakuto.kizuna.data.EngineMode
 import cl.gakuto.kizuna.data.GameTileStyle
 import cl.gakuto.kizuna.data.RomRegionPreference
+import cl.gakuto.kizuna.launch.RetroAspectPreset
+import cl.gakuto.kizuna.launch.RetroShaderPreset
 import cl.gakuto.kizuna.ui.InternetArchiveLoginActivity
 import cl.gakuto.kizuna.ui.compose.OzViewModel
 import cl.gakuto.kizuna.ui.compose.components.OzHudButton
@@ -413,6 +415,145 @@ fun HylianSettingsScreen(
                     }
                 }
                 SettingsCategory.EMULATORS -> {
+                    item {
+                        var globalShader by remember(prefsRev) { mutableStateOf(viewModel.preferences.retroShaderPreset) }
+                        var globalAspect by remember(prefsRev) { mutableStateOf(viewModel.preferences.retroAspectPreset) }
+                        var selectedConsoleForVideo by remember { mutableStateOf("ps1") }
+                        val platformShader = remember(selectedConsoleForVideo, prefsRev) {
+                            viewModel.preferences.platformShaderPreset(selectedConsoleForVideo)
+                        }
+                        val platformAspect = remember(selectedConsoleForVideo, prefsRev) {
+                            viewModel.preferences.platformAspectPreset(selectedConsoleForVideo)
+                        }
+                        val videoConsoles = remember {
+                            listOf(
+                                "ps1" to "PS1",
+                                "snes" to "SNES",
+                                "n64" to "N64",
+                                "gba" to "GBA",
+                                "arcade" to "Arcade",
+                                "genesis" to "Genesis",
+                                "dc" to "Dreamcast",
+                            )
+                        }
+
+                        SettingsSectionBlock(
+                            title = "Video, Shaders y Aspecto (RetroArch Vulkan)",
+                            subtitle = "Se aplica automáticamente al lanzar RetroArch (.slangp + aspecto + UDP)",
+                            statusBadge = globalShader.shortLabel to OzColors.AccentPrimary,
+                        ) {
+                            SettingsFieldLabel("SHADER / FILTRO GLOBAL")
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(RetroShaderPreset.entries, key = { it.id }) { preset ->
+                                    OzHudChip(
+                                        label = preset.label,
+                                        selected = globalShader == preset,
+                                        compact = true,
+                                        onClick = {
+                                            globalShader = preset
+                                            viewModel.preferences.retroShaderPreset = preset
+                                            prefsRev += 1
+                                        },
+                                    )
+                                }
+                            }
+
+                            SettingsFieldLabel("ASPECTO Y ESCALA GLOBAL")
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(RetroAspectPreset.entries, key = { it.id }) { preset ->
+                                    OzHudChip(
+                                        label = preset.label,
+                                        selected = globalAspect == preset,
+                                        compact = true,
+                                        onClick = {
+                                            globalAspect = preset
+                                            viewModel.preferences.retroAspectPreset = preset
+                                            prefsRev += 1
+                                        },
+                                    )
+                                }
+                            }
+
+                            SettingsFieldLabel("OVERRIDE OPCIONAL POR CONSOLA")
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                items(videoConsoles, key = { it.first }) { (sysId, sysLabel) ->
+                                    val hasCustom = viewModel.preferences.platformShaderPreset(sysId) != null ||
+                                        viewModel.preferences.platformAspectPreset(sysId) != null
+                                    OzHudChip(
+                                        label = if (hasCustom) "$sysLabel •" else sysLabel,
+                                        selected = selectedConsoleForVideo == sysId,
+                                        compact = true,
+                                        onClick = { selectedConsoleForVideo = sysId },
+                                    )
+                                }
+                            }
+
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                item(key = "plat-shader-default") {
+                                    OzHudChip(
+                                        label = "Shader: Usar global",
+                                        selected = platformShader == null,
+                                        compact = true,
+                                        onClick = {
+                                            viewModel.preferences.setPlatformShaderPreset(selectedConsoleForVideo, null)
+                                            prefsRev += 1
+                                        },
+                                    )
+                                }
+                                items(RetroShaderPreset.entries, key = { "plat-shader-${it.id}" }) { preset ->
+                                    OzHudChip(
+                                        label = preset.shortLabel,
+                                        selected = platformShader == preset,
+                                        compact = true,
+                                        onClick = {
+                                            viewModel.preferences.setPlatformShaderPreset(selectedConsoleForVideo, preset)
+                                            prefsRev += 1
+                                        },
+                                    )
+                                }
+                            }
+
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                item(key = "plat-aspect-default") {
+                                    OzHudChip(
+                                        label = "Aspecto: Usar global",
+                                        selected = platformAspect == null,
+                                        compact = true,
+                                        onClick = {
+                                            viewModel.preferences.setPlatformAspectPreset(selectedConsoleForVideo, null)
+                                            prefsRev += 1
+                                        },
+                                    )
+                                }
+                                items(RetroAspectPreset.entries, key = { "plat-aspect-${it.id}" }) { preset ->
+                                    OzHudChip(
+                                        label = preset.shortLabel,
+                                        selected = platformAspect == preset,
+                                        compact = true,
+                                        onClick = {
+                                            viewModel.preferences.setPlatformAspectPreset(selectedConsoleForVideo, preset)
+                                            prefsRev += 1
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                     item {
                         var pillModeKey by remember(prefsRev) { mutableStateOf(viewModel.preferences.overlayPillMode) }
                         SettingsSectionBlock(

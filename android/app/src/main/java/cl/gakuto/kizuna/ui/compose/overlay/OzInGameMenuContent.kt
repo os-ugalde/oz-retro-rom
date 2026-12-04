@@ -145,6 +145,8 @@ data class OzInGameOverlayState(
     val videoSignalPreset: OzVideoSignalPreset = OzVideoSignalPreset.RGB,
     val shaderPreset: OzShaderPreset = OzShaderPreset.CRT_GEOM,
     val aspectRatioPreset: OzAspectRatioPreset = OzAspectRatioPreset.RATIO_4_3,
+    val activeShaderLabel: String = "",
+    val activeAspectLabel: String = "",
     val screenScalePreset: OzScreenScalePreset = OzScreenScalePreset.STANDARD_100,
     val saveSlots: List<OzSaveSlotUi> = defaultSaveSlots(),
 ) {
@@ -424,6 +426,8 @@ fun OzInGameMenuContent(
                                 compact = true,
                             )
                             OzOverlayTab.VIDEO_DISPLAY -> OzVideoShadersDeck(
+                                activeShaderLabel = state.activeShaderLabel,
+                                activeAspectLabel = state.activeAspectLabel,
                                 onPrevShader = onPrevShader,
                                 onNextShader = onNextShader,
                             )
@@ -521,6 +525,8 @@ fun OzInGameMenuContent(
                             compact = false,
                         )
                         OzOverlayTab.VIDEO_DISPLAY -> OzVideoShadersDeck(
+                            activeShaderLabel = state.activeShaderLabel,
+                            activeAspectLabel = state.activeAspectLabel,
                             onPrevShader = onPrevShader,
                             onNextShader = onNextShader,
                         )
@@ -848,6 +854,8 @@ private fun OzSaveStatesDeck(
 
 @Composable
 private fun OzVideoShadersDeck(
+    activeShaderLabel: String,
+    activeAspectLabel: String,
     onPrevShader: () -> Unit,
     onNextShader: () -> Unit,
 ) {
@@ -858,10 +866,35 @@ private fun OzVideoShadersDeck(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            text = "SHADERS RETROARCH (UDP)",
+            text = "VIDEO Y SHADERS (RETROARCH)",
             style = OzTypography.section.copy(fontSize = 11.5.sp),
             color = Color(0xFFF4F6FF),
         )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF171D2B))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "Perfil activo al lanzar",
+                style = OzTypography.meta.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                color = Color(0xFF9AA3C7),
+            )
+            Text(
+                text = "Shader: ${activeShaderLabel.ifBlank { "Sin shader (Nítido / Pixel)" }}",
+                style = OzTypography.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                color = Color(0xFFF4F6FF),
+            )
+            Text(
+                text = "Aspecto: ${activeAspectLabel.ifBlank { "Original del núcleo" }}",
+                style = OzTypography.bodyMedium.copy(fontSize = 12.sp),
+                color = Color(0xFFCBD5E1),
+            )
+        }
 
         Text(
             text = "RetroArch UDP cicla los shaders activos en vivo (`SHADER_PREV` / `SHADER_NEXT`).",

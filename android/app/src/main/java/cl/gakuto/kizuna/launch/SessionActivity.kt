@@ -1753,7 +1753,18 @@ class SessionActivity : AppCompatActivity() {
             error("La variante de RetroArch seleccionada no expone una actividad de lanzamiento válida.")
         }
         retroPreparationViewModel.processing("open", "${current.platform} · $coreName")
-        val launch = retroArchManager.buildDirectLaunchIntent(packageName, corePath, entry.absolutePath)
+        val videoProfile = preferences.resolveVideoProfile(current.id, current.systemId)
+        val launchConfigPath = retroArchManager.prepareLaunchConfigFile(
+            packageName = packageName,
+            shader = videoProfile.shader,
+            aspect = videoProfile.aspect,
+        )
+        val launch = retroArchManager.buildDirectLaunchIntent(
+            packageName = packageName,
+            corePath = corePath,
+            romPath = entry.absolutePath,
+            configFileOverride = launchConfigPath,
+        )
         try {
             emulatorLaunched = true
             startActivity(launch)
@@ -1763,12 +1774,14 @@ class SessionActivity : AppCompatActivity() {
                 gameTitle = CatalogFilters.displayTitle(current.title).ifBlank { current.title },
                 systemId = current.systemId,
                 coreName = coreName,
+                shaderLabel = videoProfile.shader.label,
+                aspectLabel = videoProfile.aspect.label,
             )
             markRetroPreparation("open", true, "RetroArch abierto")
             markPlayed(current.id)
             diagnostics.info(
                 "RETROARCH_NATIVE_LAUNCHED",
-                "package=$packageName core=$coreName file=${entry.displayName}",
+                "package=$packageName core=$coreName file=${entry.displayName} shader=${videoProfile.shader.id} aspect=${videoProfile.aspect.id} cfg=$launchConfigPath",
             )
         } catch (error: ActivityNotFoundException) {
             emulatorLaunched = false

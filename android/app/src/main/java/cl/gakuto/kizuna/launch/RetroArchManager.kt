@@ -143,6 +143,53 @@ class RetroArchManager(private val context: Context) {
     }
 
     /**
+     * Generates a launch-specific RetroArch `.cfg` file that preserves the user's readable base
+     * configuration while applying real Vulkan `.slangp` shader, aspect ratio, integer scale,
+     * and UDP network command overrides.
+     */
+    fun prepareLaunchConfigFile(
+        packageName: String,
+        shader: RetroShaderPreset,
+        aspect: RetroAspectPreset,
+    ): String {
+        val defaultPath = defaultConfigPath(packageName)
+        val dataDir = runCatching {
+            context.packageManager.getApplicationInfoCompat(packageName).dataDir
+        }.getOrElse { "/data/user/0/$packageName" }
+
+        val externalRoot = Environment.getExternalStorageDirectory()
+        val baseCandidates = listOf(
+            File(defaultPath),
+            File(externalRoot, "RetroArch/$RETROARCH_CONFIG_FILE"),
+            File(externalRoot, "RetroArch/config/$RETROARCH_CONFIG_FILE"),
+        )
+        val baseText = baseCandidates.firstOrNull { it.isFile && it.canRead() }
+            ?.let { file -> runCatching { file.readText() }.getOrNull() }
+
+        val overrides = RetroArchConfigBuilder.buildOverrides(
+            dataDir = dataDir,
+            shader = shader,
+            aspect = aspect,
+        )
+        val merged = RetroArchConfigBuilder.mergeConfigText(baseText, overrides)
+
+        val outputCandidates = listOfNotNull(
+            File(externalRoot, "RetroArch/config/${RetroArchConfigBuilder.OVERRIDE_FILE_NAME}"),
+            context.getExternalFilesDir(null)?.let { File(it, RetroArchConfigBuilder.OVERRIDE_FILE_NAME) },
+            File(context.cacheDir, RetroArchConfigBuilder.OVERRIDE_FILE_NAME),
+        )
+        for (target in outputCandidates) {
+            val written = runCatching {
+                target.parentFile?.mkdirs()
+                target.writeText(merged)
+                target.isFile && target.length() > 0L
+            }.getOrDefault(false)
+            if (written) return target.absolutePath
+        }
+        return defaultPath
+    }
+
+    /**
      * Reproduces the parameters prepared by RetroArch's own
      * MainMenuActivity.startRetroActivity(), so Oz does not depend on iiSU.
      */
@@ -150,12 +197,13 @@ class RetroArchManager(private val context: Context) {
         packageName: String,
         corePath: String,
         romPath: String,
+        configFileOverride: String? = null,
     ): Intent {
         val externalRoot = Environment.getExternalStorageDirectory().absolutePath
         val targetInfo = context.packageManager.getApplicationInfoCompat(packageName)
         val dataDir = targetInfo.dataDir
         val sourceApk = targetInfo.sourceDir
-        val configFile = defaultConfigPath(packageName)
+        val configFile = configFileOverride?.takeIf(String::isNotBlank) ?: defaultConfigPath(packageName)
         val ime = Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.DEFAULT_INPUT_METHOD,
