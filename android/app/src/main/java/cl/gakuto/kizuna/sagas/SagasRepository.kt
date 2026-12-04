@@ -40,6 +40,7 @@ data class SagaDefinition(
     val includePatterns: List<Regex>,
     val excludePatterns: List<Regex> = emptyList(),
     val timeline: List<SagaMilestoneDef>,
+    val featured: Boolean = false,
 )
 
 data class SagaEntryItem(
@@ -77,6 +78,7 @@ data class SagaSnapshot(
     val entries: List<SagaEntryItem>,
     val heroBannerCandidates: List<String> = emptyList(),
     val keyArtCandidates: List<String> = emptyList(),
+    val featured: Boolean = false,
 )
 
 data class SagaSummaryRef(
@@ -95,9 +97,20 @@ object SagasRepository {
     private val catalogRef: AtomicReference<List<SagaDefinition>> by lazy {
         AtomicReference(loadEmbeddedCatalog())
     }
+    private val cachedSagasRef = AtomicReference<List<SagaSnapshot>>(emptyList())
 
     val CURATED_SAGAS: List<SagaDefinition>
         get() = catalogRef.get()
+
+    fun preload(): List<SagaSnapshot> {
+        CURATED_SAGAS
+        val existing = cachedSagasRef.get()
+        if (existing.isNotEmpty()) return existing
+        return buildSagas(emptyList())
+    }
+
+    fun cachedSagasOrPreload(): List<SagaSnapshot> =
+        cachedSagasRef.get().ifEmpty { preload() }
 
     private fun rx(pattern: String): Regex = Regex(pattern, RegexOption.IGNORE_CASE)
 
@@ -134,6 +147,44 @@ object SagasRepository {
 
     fun libretroThumbnailUrl(repo: String, kind: String, name: String): String =
         LibretroThumbnailHelper.buildUrl(repo, kind, name)
+
+    /**
+     * Builds rich, deduplicated Libretro thumbnail candidates (Named_Boxarts, Named_Snaps, Named_Titles)
+     * for both matched and unmatched saga timeline entries using canonical systemId and sanitized title.
+     */
+    internal fun buildEntryCoverCandidates(
+        ms: SagaMilestoneDef,
+        matchedGame: GameEntity?,
+    ): List<String> = buildList {
+        val explicitArt = ms.libretroArt
+        if (explicitArt != null) {
+            val (repo, stem) = explicitArt
+            add(libretroThumbnailUrl(repo, "Named_Boxarts", stem))
+            add(libretroThumbnailUrl(repo, "Named_Snaps", stem))
+            add(libretroThumbnailUrl(repo, "Named_Titles", stem))
+        }
+        if (matchedGame != null) {
+            addAll(
+                LibretroThumbnailHelper.candidateUrls(
+                    repo = matchedGame.thumbnailRepo,
+                    systemId = normalizeConsoleKey(matchedGame.systemId),
+                    title = matchedGame.title,
+                    folders = listOf("Named_Boxarts", "Named_Snaps", "Named_Titles"),
+                    maxUrls = 8,
+                ),
+            )
+        }
+        val cleanMilestoneTitle = cleanTitle(ms.title).ifBlank { ms.title }
+        addAll(
+            LibretroThumbnailHelper.candidateUrls(
+                repo = explicitArt?.first,
+                systemId = normalizeConsoleKey(ms.consoleKey),
+                title = cleanMilestoneTitle,
+                folders = listOf("Named_Boxarts", "Named_Snaps", "Named_Titles"),
+                maxUrls = 6,
+            ),
+        )
+    }.filter { it.isNotBlank() }.distinct()
 
     private fun readStringList(arr: JSONArray?): List<String> {
         if (arr == null) return emptyList()
@@ -199,6 +250,7 @@ object SagasRepository {
                 includePatterns = readRegexList(s.optJSONArray("includeRegex")),
                 excludePatterns = readRegexList(s.optJSONArray("excludeRegex")),
                 timeline = timeline,
+                featured = s.optBoolean("featured", false),
             )
         }
         return out
@@ -215,6 +267,7 @@ object SagasRepository {
         val parsed = parseCatalogJson(jsonText)
         if (parsed.isNotEmpty()) {
             catalogRef.set(parsed)
+            cachedSagasRef.set(emptyList())
         }
         return parsed.size
     }
@@ -296,20 +349,7 @@ object SagasRepository {
                         if (nc.isNotBlank()) usedNorms += nc
                     }
                     val bestClean = cleanTitle(best.title)
-                    val coverCands = buildList {
-                        if (ms.libretroArt != null) {
-                            add(libretroThumbnailUrl(ms.libretroArt.first, "Named_Boxarts", ms.libretroArt.second))
-                        }
-                        addAll(
-                            LibretroThumbnailHelper.candidateUrls(
-                                repo = best.thumbnailRepo,
-                                systemId = best.systemId,
-                                title = best.title,
-                                folders = listOf("Named_Boxarts", "Named_Titles"),
-                                maxUrls = 8,
-                            ),
-                        )
-                    }.distinct()
+                    val coverCands = buildEntryCoverCandidates(ms, best)
                     val cover = coverCands.firstOrNull()
 
                     val resolvedConsole = normalizeConsoleKey(best.systemId)
@@ -331,24 +371,14 @@ object SagasRepository {
                         coverCandidates = coverCands,
                     )
                 } else {
-                    val ghostCands = if (ms.libretroArt != null) {
-                        listOf(libretroThumbnailUrl(ms.libretroArt.first, "Named_Boxarts", ms.libretroArt.second))
-                    } else {
-                        LibretroThumbnailHelper.candidateUrls(
-                            repo = null,
-                            systemId = ms.consoleKey,
-                            title = ms.title,
-                            folders = listOf("Named_Boxarts", "Named_Titles"),
-                            maxUrls = 6,
-                        )
-                    }
+                    val ghostCands = buildEntryCoverCandidates(ms, null)
                     entries += SagaEntryItem(
                         order = order,
                         title = ms.title,
                         matchedTitle = "",
                         year = ms.year,
                         era = canonicalEraFor(saga.id, ms.era, ms.consoleKey, ms.year),
-                        consoleKey = ms.consoleKey,
+                        consoleKey = normalizeConsoleKey(ms.consoleKey),
                         isExtra = false,
                         variantCount = 0,
                         localOwned = false,
@@ -417,7 +447,15 @@ object SagasRepository {
 
             val primaryHeroBanner = libretroThumbnailUrl(saga.heroArt.repo, "Named_Titles", saga.heroArt.titleName)
             val primaryKeyArt = libretroThumbnailUrl(saga.heroArt.repo, "Named_Boxarts", saga.heroArt.boxartName)
-            val entryFallbacks = entries.flatMap { it.coverCandidates }.distinct().take(6)
+            val primarySnap = libretroThumbnailUrl(saga.heroArt.repo, "Named_Snaps", saga.heroArt.boxartName.ifBlank { saga.heroArt.titleName })
+            val sanitizedHeroFallbacks = LibretroThumbnailHelper.candidateUrls(
+                repo = saga.heroArt.repo.ifBlank { null },
+                systemId = consoles.firstOrNull() ?: "snes",
+                title = saga.name,
+                folders = listOf("Named_Boxarts", "Named_Snaps", "Named_Titles"),
+                maxUrls = 6,
+            )
+            val entryFallbacks = entries.flatMap { it.coverCandidates }.distinct().take(8)
 
             result += SagaSnapshot(
                 id = saga.id,
@@ -434,17 +472,25 @@ object SagasRepository {
                 heroBannerUrl = primaryHeroBanner,
                 keyArtUrl = primaryKeyArt,
                 entries = entries,
-                heroBannerCandidates = (listOf(primaryHeroBanner, primaryKeyArt) + entryFallbacks).distinct(),
-                keyArtCandidates = (listOf(primaryKeyArt, primaryHeroBanner) + entryFallbacks).distinct(),
+                heroBannerCandidates = (listOf(primaryKeyArt, primaryHeroBanner, primarySnap) + sanitizedHeroFallbacks + entryFallbacks)
+                    .filter { it.isNotBlank() }
+                    .distinct(),
+                keyArtCandidates = (listOf(primaryKeyArt, primarySnap, primaryHeroBanner) + sanitizedHeroFallbacks + entryFallbacks)
+                    .filter { it.isNotBlank() }
+                    .distinct(),
+                featured = saga.featured,
             )
         }
 
-        return result.sortedWith(
-            compareByDescending<SagaSnapshot> { it.localOwnedCount > 0 }
+        val sorted = result.sortedWith(
+            compareByDescending<SagaSnapshot> { it.featured }
+                .thenByDescending { it.localOwnedCount > 0 }
                 .thenByDescending { it.localOwnedCount }
                 .thenByDescending { it.catalogCount }
                 .thenBy { it.name.lowercase(Locale.ROOT) },
         )
+        cachedSagasRef.set(sorted)
+        return sorted
     }
 
     fun findSagaForGame(game: GameEntity, sagas: List<SagaSnapshot>): SagaSummaryRef? {

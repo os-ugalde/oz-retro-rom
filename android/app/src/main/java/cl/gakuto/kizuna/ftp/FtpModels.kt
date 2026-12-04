@@ -15,11 +15,33 @@ data class FtpTargetConfig(
     val pathOverrides: Map<String, String> = emptyMap(),
 ) {
     fun resolveRemoteDir(systemId: String): String {
-        val ck = systemId.trim().lowercase()
-        val mapped = pathOverrides.entries.firstOrNull { it.key.equals(ck, ignoreCase = true) }?.value
+        val raw = systemId.trim().lowercase()
+        val canonical = normalizeSystemKey(raw)
+        val mapped = pathOverrides.entries.firstOrNull {
+            it.key.equals(raw, ignoreCase = true) || normalizeSystemKey(it.key) == canonical
+        }?.value
         if (!mapped.isNullOrBlank()) return mapped.trimEnd('/')
         val base = basePath.trimEnd('/')
-        return if (base.isBlank()) ck else "$base/$ck"
+        return if (base.isBlank()) canonical else "$base/$canonical"
+    }
+
+    fun withConsoleOverride(systemId: String, remotePath: String): FtpTargetConfig {
+        val key = normalizeSystemKey(systemId)
+        val updated = pathOverrides.toMutableMap()
+        val trimmed = remotePath.trim()
+        if (trimmed.isBlank()) {
+            updated.keys.filter { normalizeSystemKey(it) == key }.forEach { updated.remove(it) }
+        } else {
+            updated[key] = trimmed
+        }
+        return copy(pathOverrides = updated)
+    }
+
+    fun overrideFor(systemId: String): String {
+        val canonical = normalizeSystemKey(systemId)
+        return pathOverrides.entries.firstOrNull {
+            it.key.equals(systemId, ignoreCase = true) || normalizeSystemKey(it.key) == canonical
+        }?.value.orEmpty()
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -35,6 +57,36 @@ data class FtpTargetConfig(
     }
 
     companion object {
+        const val EMUELEC_DEFAULT_BASE = "/storage/roms"
+        const val DUCKSTATION_PS1_PATH = "data/duckstation/games"
+        const val RESONANCE_DREAMCAST_PATH = "data/resonance/games"
+
+        fun normalizeSystemKey(systemId: String): String = when (systemId.trim().lowercase()) {
+            "psx", "ps1", "playstation" -> "ps1"
+            "dreamcast", "dc" -> "dreamcast"
+            "arcade-fbneo", "fbneo", "mame", "arcade" -> "arcade"
+            "md", "megadrive", "mega-drive", "genesis" -> "genesis"
+            "master-system", "sms" -> "sms"
+            "gamecube", "gc" -> "gc"
+            else -> systemId.trim().lowercase()
+        }
+
+        fun emuelecPreset(host: String = "192.168.100.140"): FtpTargetConfig = FtpTargetConfig(
+            id = "emuelec-default",
+            name = "EmuELEC / RetroArch (Clásico)",
+            console = "EmuELEC",
+            host = host,
+            port = 21,
+            username = "root",
+            password = "",
+            basePath = EMUELEC_DEFAULT_BASE,
+            pathOverrides = mapOf(
+                "ps1" to "$EMUELEC_DEFAULT_BASE/psx",
+                "genesis" to "$EMUELEC_DEFAULT_BASE/megadrive",
+                "dreamcast" to "$EMUELEC_DEFAULT_BASE/dreamcast",
+            ),
+        )
+
         fun defaultTargets(): List<FtpTargetConfig> = listOf(
             FtpTargetConfig(
                 id = "ps4-emusuni",
@@ -124,7 +176,7 @@ data class FtpTargetConfig(
     }
 }
 
-enum class FtpTransferState { QUEUED, UPLOADING, COMPLETE, ERROR }
+enum class FtpTransferState { QUEUED, UPLOADING, COMPLETE, CANCELLED, ERROR }
 
 data class FtpTransferJob(
     val jobId: String,

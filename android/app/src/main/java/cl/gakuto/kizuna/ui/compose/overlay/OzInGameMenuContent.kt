@@ -145,15 +145,17 @@ data class OzInGameOverlayState(
     val videoSignalPreset: OzVideoSignalPreset = OzVideoSignalPreset.RGB,
     val shaderPreset: OzShaderPreset = OzShaderPreset.CRT_GEOM,
     val aspectRatioPreset: OzAspectRatioPreset = OzAspectRatioPreset.RATIO_4_3,
+    val activeShaderLabel: String = "",
+    val activeAspectLabel: String = "",
     val screenScalePreset: OzScreenScalePreset = OzScreenScalePreset.STANDARD_100,
     val saveSlots: List<OzSaveSlotUi> = defaultSaveSlots(),
 ) {
     companion object {
         fun defaultSaveSlots(): List<OzSaveSlotUi> = listOf(
-            OzSaveSlotUi(slot = 1, label = "Slot 1", timestampLabel = "Hace 4 min", occupied = true),
-            OzSaveSlotUi(slot = 2, label = "Slot 2", timestampLabel = "Ayer · 22:14", occupied = true),
-            OzSaveSlotUi(slot = 3, label = "Slot 3", timestampLabel = "Vacío", occupied = false),
-            OzSaveSlotUi(slot = 4, label = "Slot 4", timestampLabel = "Vacío", occupied = false),
+            OzSaveSlotUi(slot = 1, label = "Slot 1", timestampLabel = "Sin datos", occupied = false),
+            OzSaveSlotUi(slot = 2, label = "Slot 2", timestampLabel = "Sin datos", occupied = false),
+            OzSaveSlotUi(slot = 3, label = "Slot 3", timestampLabel = "Sin datos", occupied = false),
+            OzSaveSlotUi(slot = 4, label = "Slot 4", timestampLabel = "Sin datos", occupied = false),
         )
     }
 }
@@ -243,6 +245,8 @@ fun OzInGameMenuContent(
     onSelectShader: (OzShaderPreset) -> Unit = {},
     onSelectAspectRatio: (OzAspectRatioPreset) -> Unit = {},
     onSelectScreenScale: (OzScreenScalePreset) -> Unit = {},
+    onPrevShader: () -> Unit = {},
+    onNextShader: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val consoleVisual = remember(state.systemId) { ConsolePalette.forSystem(state.systemId) }
@@ -251,20 +255,28 @@ fun OzInGameMenuContent(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        OzColors.Bg.copy(alpha = (scrimAlpha - 0.08f).coerceAtLeast(0.45f)),
-                        OzColors.Bg.copy(alpha = scrimAlpha),
-                    ),
-                ),
-            )
+            .background(Color(0xFF0F131D).copy(alpha = (scrimAlpha * 0.82f).coerceIn(0.45f, 0.85f)))
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown &&
-                    (event.key == Key.Escape || event.key == Key.ButtonB || event.key == Key.Back || event.key == Key.ButtonMode)
-                ) {
-                    onResume()
-                    true
+                if (event.type == KeyEventType.KeyDown) {
+                    when (event.key) {
+                        Key.Escape, Key.ButtonB, Key.Back, Key.ButtonMode -> {
+                            onResume()
+                            true
+                        }
+                        Key.ButtonL1 -> {
+                            val tabs = OzOverlayTab.entries
+                            val prev = (tabs.indexOf(state.activeTab) - 1 + tabs.size) % tabs.size
+                            onSelectTab(tabs[prev])
+                            true
+                        }
+                        Key.ButtonR1 -> {
+                            val tabs = OzOverlayTab.entries
+                            val next = (tabs.indexOf(state.activeTab) + 1) % tabs.size
+                            onSelectTab(tabs[next])
+                            true
+                        }
+                        else -> false
+                    }
                 } else {
                     false
                 }
@@ -286,23 +298,10 @@ fun OzInGameMenuContent(
                 },
             )
             .clip(deckShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF171E2B).copy(alpha = 0.96f),
-                        Color(0xFF0E131D).copy(alpha = 0.98f),
-                    ),
-                ),
-            )
+            .background(Color(0xFF0F131D).copy(alpha = 0.90f))
             .border(
                 width = 1.dp,
-                brush = Brush.linearGradient(
-                    listOf(
-                        Color(0xFF22D3EE).copy(alpha = 0.28f),
-                        Color.White.copy(alpha = 0.12f),
-                        Color(0xFF22D3EE).copy(alpha = 0.10f),
-                    ),
-                ),
+                color = Color.White.copy(alpha = 0.10f),
                 shape = deckShape,
             )
 
@@ -330,6 +329,7 @@ fun OzInGameMenuContent(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .height(48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
                                     Brush.horizontalGradient(
@@ -337,7 +337,7 @@ fun OzInGameMenuContent(
                                     ),
                                 )
                                 .clickable(onClick = onResume)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Row(
@@ -367,7 +367,7 @@ fun OzInGameMenuContent(
                         OzOverlayActionRow(
                             icon = Icons.Rounded.DisplaySettings,
                             label = "Video y Shaders",
-                            subtitle = "${state.videoSignalPreset.label} · ${state.shaderPreset.label}",
+                            subtitle = "Ciclo UDP en vivo",
                             selected = state.activeTab == OzOverlayTab.VIDEO_DISPLAY,
                             onClick = { onSelectTab(OzOverlayTab.VIDEO_DISPLAY) },
                         )
@@ -426,10 +426,11 @@ fun OzInGameMenuContent(
                                 compact = true,
                             )
                             OzOverlayTab.VIDEO_DISPLAY -> OzVideoShadersDeck(
-                                state = state,
-                                onSelectVideoSignal = onSelectVideoSignal,
-                                onSelectShader = onSelectShader,
-                                onSelectAspectRatio = onSelectAspectRatio,
+                                activeShaderLabel = state.activeShaderLabel,
+                                activeAspectLabel = state.activeAspectLabel,
+                                onPrevShader = onPrevShader,
+                                onNextShader = onNextShader,
+                                scrollable = true,
                             )
                             OzOverlayTab.SESSION_TUNING -> OzSessionTuningDeck(
                                 state = state,
@@ -525,10 +526,11 @@ fun OzInGameMenuContent(
                             compact = false,
                         )
                         OzOverlayTab.VIDEO_DISPLAY -> OzVideoShadersDeck(
-                            state = state,
-                            onSelectVideoSignal = onSelectVideoSignal,
-                            onSelectShader = onSelectShader,
-                            onSelectAspectRatio = onSelectAspectRatio,
+                            activeShaderLabel = state.activeShaderLabel,
+                            activeAspectLabel = state.activeAspectLabel,
+                            onPrevShader = onPrevShader,
+                            onNextShader = onNextShader,
+                            scrollable = false,
                         )
                         OzOverlayTab.SESSION_TUNING -> OzSessionTuningDeck(
                             state = state,
@@ -651,9 +653,9 @@ private fun OzOverlayActionRow(
     )
     val bgColor by animateColorAsState(
         targetValue = when {
-            selected -> accent.copy(alpha = 0.18f)
-            focused -> OzColors.SurfaceElevated
-            else -> OzColors.SurfaceElevated.copy(alpha = 0.55f)
+            selected -> accent.copy(alpha = 0.16f)
+            focused -> Color(0xFF212838)
+            else -> Color(0xFF171D2A)
         },
         label = "oz-overlay-row-bg",
     )
@@ -661,6 +663,7 @@ private fun OzOverlayActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(48.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -670,9 +673,8 @@ private fun OzOverlayActionRow(
             .background(bgColor)
             .then(if (active) Modifier.border(1.2.dp, accent.copy(alpha = 0.85f), shape) else Modifier)
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -854,115 +856,87 @@ private fun OzSaveStatesDeck(
 
 @Composable
 private fun OzVideoShadersDeck(
-    state: OzInGameOverlayState,
-    onSelectVideoSignal: (OzVideoSignalPreset) -> Unit,
-    onSelectShader: (OzShaderPreset) -> Unit,
-    onSelectAspectRatio: (OzAspectRatioPreset) -> Unit,
+    activeShaderLabel: String,
+    activeAspectLabel: String,
+    onPrevShader: () -> Unit,
+    onNextShader: () -> Unit,
+    scrollable: Boolean = true,
 ) {
+    var lastFeedback by remember { mutableStateOf<String?>(null) }
+
     Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            text = "VIDEO, SEÑAL Y SHADERS CRT",
+            text = "VIDEO Y SHADERS (RETROARCH)",
             style = OzTypography.section.copy(fontSize = 11.5.sp),
-            color = OzColors.TextPrimary,
+            color = Color(0xFFF4F6FF),
         )
 
-        // 1. Señal de video (RF, Compuesto, S-Video, RGB)
-        Text(
-            text = "SEÑAL DE VIDEO",
-            style = OzTypography.hudTag.copy(fontSize = 9.sp),
-            color = OzColors.TextSecondary,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF171D2B))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            OzVideoSignalPreset.entries.forEach { signal ->
-                OzHudChip(
-                    label = signal.label,
-                    selected = state.videoSignalPreset == signal,
-                    compact = true,
-                    accent = Color(0xFF22D3EE),
-                    onClick = { onSelectVideoSignal(signal) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            Text(
+                text = "Perfil activo al lanzar",
+                style = OzTypography.meta.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                color = Color(0xFF9AA3C7),
+            )
+            Text(
+                text = "Shader: ${activeShaderLabel.ifBlank { "Sin shader (Nítido / Pixel)" }}",
+                style = OzTypography.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                color = Color(0xFFF4F6FF),
+            )
+            Text(
+                text = "Aspecto: ${activeAspectLabel.ifBlank { "Original del núcleo" }}",
+                style = OzTypography.bodyMedium.copy(fontSize = 12.sp),
+                color = Color(0xFFCBD5E1),
+            )
         }
 
-        // 2. Shader CRT (Zfast-CRT, CRT-Easymode, CRT-Geom, CRT-Royale, CRT-HyLLian, Sin Shader)
         Text(
-            text = "SHADER CRT",
-            style = OzTypography.hudTag.copy(fontSize = 9.sp),
-            color = OzColors.TextSecondary,
+            text = "RetroArch UDP cicla los shaders activos en vivo (`SHADER_PREV` / `SHADER_NEXT`).",
+            style = OzTypography.bodyMedium.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
+            color = Color(0xFF9AA3C7),
         )
+
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OzShaderPreset.entries.take(3).forEach { preset ->
-                OzHudChip(
-                    label = preset.label,
-                    selected = state.shaderPreset == preset,
-                    compact = true,
-                    accent = Color(0xFF22D3EE),
-                    onClick = { onSelectShader(preset) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OzShaderPreset.entries.drop(3).forEach { preset ->
-                OzHudChip(
-                    label = preset.label,
-                    selected = state.shaderPreset == preset,
-                    compact = true,
-                    accent = Color(0xFF22D3EE),
-                    onClick = { onSelectShader(preset) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            OzHudButton(
+                text = "Shader anterior",
+                primary = false,
+                compact = true,
+                onClick = {
+                    lastFeedback = "Enviado: Shader anterior (UDP en vivo)"
+                    onPrevShader()
+                },
+                modifier = Modifier.weight(1f),
+            )
+            OzHudButton(
+                text = "Siguiente shader",
+                primary = true,
+                compact = true,
+                onClick = {
+                    lastFeedback = "Enviado: Siguiente shader (UDP en vivo)"
+                    onNextShader()
+                },
+                modifier = Modifier.weight(1f),
+            )
         }
 
-        // 3. Aspecto / Tamaño de pantalla (Original, 4:3, Entero (Pixel), Pantalla completa)
-        Text(
-            text = "ASPECTO Y TAMAÑO DE PANTALLA",
-            style = OzTypography.hudTag.copy(fontSize = 9.sp),
-            color = OzColors.TextSecondary,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OzAspectRatioPreset.entries.take(2).forEach { ratio ->
-                OzHudChip(
-                    label = ratio.label,
-                    selected = state.aspectRatioPreset == ratio,
-                    compact = true,
-                    accent = Color(0xFF22D3EE),
-                    onClick = { onSelectAspectRatio(ratio) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OzAspectRatioPreset.entries.drop(2).forEach { ratio ->
-                OzHudChip(
-                    label = ratio.label,
-                    selected = state.aspectRatioPreset == ratio,
-                    compact = true,
-                    accent = Color(0xFF22D3EE),
-                    onClick = { onSelectAspectRatio(ratio) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
+        lastFeedback?.let { msg ->
+            Text(
+                text = msg,
+                style = OzTypography.meta.copy(fontSize = 11.sp),
+                color = Color(0xFF22D3EE),
+            )
         }
     }
 }
@@ -1168,7 +1142,7 @@ fun OzAchievementToast(
             ) {
                 Text(
                     text = "LOGRO DESBLOQUEADO",
-                    style = OzTypography.hudTag.copy(fontSize = 9.5.sp, letterSpacing = 1.1.sp),
+                    style = OzTypography.hudTag.copy(fontSize = 11.sp, letterSpacing = 0.6.sp),
                     color = goldAccent,
                 )
                 if (hardcore) {
@@ -1184,7 +1158,7 @@ fun OzAchievementToast(
             )
             Text(
                 text = gameTitle,
-                style = OzTypography.meta.copy(fontSize = 10.5.sp),
+                style = OzTypography.meta.copy(fontSize = 11.sp),
                 color = Color(0xFF94A3B8),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

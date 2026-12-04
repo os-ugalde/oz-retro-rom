@@ -51,7 +51,7 @@ class SagasDomainHolder(
         .conflate()
         .map { SagasRepository.buildSagas(repository.sagaCandidatesOnce()) }
         .flowOn(Dispatchers.IO)
-        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(scope, SharingStarted.Eagerly, SagasRepository.cachedSagasOrPreload())
 
     private val _sagaAuditReport = MutableStateFlow<SagaAiAuditReport?>(null)
     val sagaAuditReport: StateFlow<SagaAiAuditReport?> = _sagaAuditReport

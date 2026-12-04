@@ -6,10 +6,30 @@ import androidx.documentfile.provider.DocumentFile
 import cl.gakuto.kizuna.data.AppPreferences
 import cl.gakuto.kizuna.data.ArtworkMode
 import cl.gakuto.kizuna.data.GameEntity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
 object ArtworkResolver {
     private val localIndexes = ConcurrentHashMap<String, Map<String, String>>()
+    private val indexingTrees = ConcurrentHashMap.newKeySet<String>()
+    private val loadedCoverUrls = ConcurrentHashMap<String, String>()
+    private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _localIndexVersion = MutableStateFlow(0L)
+    val localIndexVersion: StateFlow<Long> = _localIndexVersion
+
+    fun recordLoadedUrl(gameId: String, url: String) {
+        if (gameId.isNotBlank() && url.isNotBlank()) {
+            loadedCoverUrls[gameId] = url
+        }
+    }
+
+    fun cachedLoadedUrl(gameId: String): String? =
+        if (gameId.isBlank()) null else loadedCoverUrls[gameId]
 
     fun candidates(context: Context, preferences: AppPreferences, game: GameEntity): List<String> {
         val mode = preferences.gameArtworkMode(game.id) ?: preferences.artworkMode
@@ -80,7 +100,12 @@ object ArtworkResolver {
     fun label(preferences: AppPreferences, gameId: String): String =
         (preferences.gameArtworkMode(gameId) ?: preferences.artworkMode).label
 
-    fun clearLocalCache() = localIndexes.clear()
+    fun clearLocalCache() {
+        localIndexes.clear()
+        indexingTrees.clear()
+        loadedCoverUrls.clear()
+        _localIndexVersion.value = _localIndexVersion.value + 1L
+    }
 
     /** Remote candidates using Libretro title/repository fallback chain for [game]. */
     fun remoteCandidates(game: GameEntity): List<String> =
@@ -107,10 +132,29 @@ object ArtworkResolver {
     private fun localArtwork(context: Context, preferences: AppPreferences, game: GameEntity): String? {
         val treeUri = preferences.localArtworkTreeUri ?: return null
         val key = treeUri.toString()
-        val index = localIndexes[key] ?: buildLocalIndex(context, treeUri).also { localIndexes[key] = it }
+        val index = localIndexes[key]
+        if (index == null) {
+            warmLocalIndexAsync(context, treeUri)
+            return null
+        }
         val stems = listOf(game.id, sanitizeTitle(game.title), game.title).map(::normalizeFileStem).distinct()
         val system = normalizeFileStem(game.systemId)
         return stems.firstNotNullOfOrNull { stem -> index["$system/$stem"] ?: index[stem] }
+    }
+
+    fun warmLocalIndexAsync(context: Context, treeUri: Uri) {
+        val key = treeUri.toString()
+        if (localIndexes.containsKey(key) || !indexingTrees.add(key)) return
+        val appContext = context.applicationContext ?: context
+        resolverScope.launch {
+            try {
+                val built = buildLocalIndex(appContext, treeUri)
+                localIndexes[key] = built
+                _localIndexVersion.value = _localIndexVersion.value + 1L
+            } finally {
+                indexingTrees.remove(key)
+            }
+        }
     }
 
     private fun buildLocalIndex(context: Context, treeUri: Uri): Map<String, String> {

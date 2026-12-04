@@ -143,8 +143,57 @@ class RetroArchManager(private val context: Context) {
     }
 
     /**
+     * Writes native RetroArch per-game override files under
+     * `/storage/emulated/0/RetroArch/config/<CoreName>/<RomBaseName>.cfg` (and `.slangp` when a
+     * Vulkan shader preset is enabled). RetroArch layers these overrides automatically on top of
+     * the user's intact `retroarch.cfg` without ever replacing or resetting their configuration.
+     */
+    fun writeNativeGameOverride(
+        packageName: String,
+        coreName: String,
+        romPath: String,
+        shader: RetroShaderPreset,
+        aspect: RetroAspectPreset,
+    ): Boolean {
+        val dataDir = runCatching {
+            context.packageManager.getApplicationInfoCompat(packageName).dataDir
+        }.getOrElse { "/data/user/0/$packageName" }
+
+        val romBaseName = File(romPath).nameWithoutExtension.trim()
+        if (romBaseName.isBlank()) return false
+
+        val coreDirName = RetroArchConfigBuilder.coreOverrideDirectoryName(coreName)
+        val externalRoot = Environment.getExternalStorageDirectory()
+        val coreConfigDir = File(externalRoot, "RetroArch/config/$coreDirName")
+
+        val overrides = RetroArchConfigBuilder.buildOverrides(
+            dataDir = dataDir,
+            shader = shader,
+            aspect = aspect,
+        )
+        val cfgText = RetroArchConfigBuilder.mergeConfigText(null, overrides)
+        val slangpRef = RetroArchConfigBuilder.buildSlangpReference(dataDir, shader)
+
+        return runCatching {
+            coreConfigDir.mkdirs()
+            val cfgFile = File(coreConfigDir, "$romBaseName.cfg")
+            cfgFile.writeText(cfgText)
+
+            val slangpFile = File(coreConfigDir, "$romBaseName.slangp")
+            if (slangpRef != null) {
+                slangpFile.writeText(slangpRef)
+            } else if (slangpFile.exists()) {
+                slangpFile.delete()
+            }
+            cfgFile.isFile && cfgFile.length() > 0L
+        }.getOrDefault(false)
+    }
+
+    /**
      * Reproduces the parameters prepared by RetroArch's own
      * MainMenuActivity.startRetroActivity(), so Oz does not depend on iiSU.
+     * Always passes RetroArch's own `defaultConfigPath` so the user's `retroarch.cfg` is never
+     * wiped or bypassed under Android 16 Scoped Storage.
      */
     fun buildDirectLaunchIntent(
         packageName: String,

@@ -28,7 +28,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -71,6 +71,8 @@ import cl.gakuto.kizuna.data.CatalogPerformanceMode
 import cl.gakuto.kizuna.data.EngineMode
 import cl.gakuto.kizuna.data.GameTileStyle
 import cl.gakuto.kizuna.data.RomRegionPreference
+import cl.gakuto.kizuna.launch.RetroAspectPreset
+import cl.gakuto.kizuna.launch.RetroShaderPreset
 import cl.gakuto.kizuna.ui.InternetArchiveLoginActivity
 import cl.gakuto.kizuna.ui.compose.OzViewModel
 import cl.gakuto.kizuna.ui.compose.components.OzHudButton
@@ -79,6 +81,7 @@ import cl.gakuto.kizuna.ui.compose.components.OzHudSearchField
 import cl.gakuto.kizuna.ui.compose.components.OzHudSectionHeader
 import cl.gakuto.kizuna.ui.compose.components.OzHudTag
 import cl.gakuto.kizuna.ui.compose.components.OzHudToggle
+import cl.gakuto.kizuna.ui.compose.components.ozHudBorderBrush
 import cl.gakuto.kizuna.ui.compose.components.OzOnboardingTutorial
 import cl.gakuto.kizuna.ui.compose.overlay.OzInGameOverlayService
 import cl.gakuto.kizuna.ui.compose.theme.LocalOzShellLayout
@@ -88,6 +91,7 @@ import cl.gakuto.kizuna.ui.compose.theme.OzTypography
 
 private enum class SettingsCategory(val label: String, val icon: ImageVector) {
     APPEARANCE("Apariencia", Icons.Rounded.Palette),
+    CONTROLS("Mando y Controles", Icons.Rounded.SportsEsports),
     EMULATORS("Emuladores", Icons.Rounded.SportsEsports),
     MINERVA("MiNERVA", Icons.Rounded.CloudDownload),
     APIS("Arte y APIs", Icons.Rounded.Key),
@@ -114,6 +118,13 @@ fun HylianSettingsScreen(
     var activeCategory by remember { mutableStateOf(SettingsCategory.APPEARANCE) }
     var prefsRev by remember { mutableStateOf(0) }
     var showTutorialReplay by remember { mutableStateOf(false) }
+    var showControllerTest by remember { mutableStateOf(false) }
+
+    if (showControllerTest) {
+        OzControllerTestDialog(
+            onDismiss = { showControllerTest = false },
+        )
+    }
 
     if (showTutorialReplay) {
         Dialog(
@@ -351,7 +362,198 @@ fun HylianSettingsScreen(
                     }
                 }
 
+                SettingsCategory.CONTROLS -> {
+                    item {
+                        val connectedGamepads = rememberConnectedGamepads()
+                        val primaryPad = connectedGamepads.firstOrNull()
+                        SettingsSectionBlock(
+                            title = "Mando y Controles",
+                            subtitle = if (primaryPad != null) "$primaryPad · Conectado" else "GameSir X5 Lite · Conecta por USB-C o Bluetooth",
+                            statusBadge = if (primaryPad != null) "CONECTADO" to OzColors.Positive else "SIN MANDO" to OzColors.TextSecondary,
+                        ) {
+                            Text(
+                                text = "Comprueba en tiempo real cada keyCode, nombre de botón y eje analógico de tu mando conectado por USB-C o Bluetooth.",
+                                style = OzTypography.body,
+                                color = OzColors.TextSecondary,
+                            )
+                            OzHudButton(
+                                text = "Probar mi mando",
+                                primary = true,
+                                compact = false,
+                                onClick = { showControllerTest = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    item {
+                        var cardFocused by remember { mutableStateOf(false) }
+                        val cardShape = remember { RoundedCornerShape(14.dp) }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(cardShape)
+                                .then(
+                                    if (cardFocused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), cardShape) else Modifier,
+                                )
+                                .onFocusChanged { cardFocused = it.isFocused }
+                                .focusable(),
+                        ) {
+                            SettingsSectionBlock(
+                                title = "Atajos de Navegación y Overlay",
+                                subtitle = "Controles verificados en Biblioteca y menú in-game",
+                            ) {
+                                Text(
+                                    text = "• D-Pad / Stick izquierdo: navegar entre juegos en Grid y Lista\n" +
+                                        "• L2 / R2 (o L1 / R1): cambiar pestaña de Biblioteca (Todos, Fav, Recientes, Local, Consolas)\n" +
+                                        "• A / Enter: abrir ficha o teclado en Buscar · 1er B cierra teclado, 2do B vuelve atrás\n" +
+                                        "• Overlay In-Game: toca la píldora o notificación para abrir; D-Pad navega, L1/R1 cambian pestaña y B cierra sin pausar el juego",
+                                    style = OzTypography.body,
+                                    color = OzColors.TextSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
                 SettingsCategory.EMULATORS -> {
+                    item {
+                        var globalShader by remember(prefsRev) { mutableStateOf(viewModel.preferences.retroShaderPreset) }
+                        var globalAspect by remember(prefsRev) { mutableStateOf(viewModel.preferences.retroAspectPreset) }
+                        var selectedConsoleForVideo by remember { mutableStateOf("ps1") }
+                        val platformShader = remember(selectedConsoleForVideo, prefsRev) {
+                            viewModel.preferences.platformShaderPreset(selectedConsoleForVideo)
+                        }
+                        val platformAspect = remember(selectedConsoleForVideo, prefsRev) {
+                            viewModel.preferences.platformAspectPreset(selectedConsoleForVideo)
+                        }
+                        val videoConsoles = remember {
+                            listOf(
+                                "ps1" to "PS1",
+                                "snes" to "SNES",
+                                "n64" to "N64",
+                                "gba" to "GBA",
+                                "arcade" to "Arcade",
+                                "genesis" to "Genesis",
+                                "dc" to "Dreamcast",
+                            )
+                        }
+
+                        SettingsSectionBlock(
+                            title = "Video, Shaders y Aspecto (RetroArch Vulkan)",
+                            subtitle = "Se aplica automáticamente al lanzar RetroArch (.slangp + aspecto + UDP)",
+                            statusBadge = globalShader.shortLabel to OzColors.AccentPrimary,
+                        ) {
+                            SettingsFieldLabel("SHADER / FILTRO GLOBAL")
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(RetroShaderPreset.entries, key = { it.id }) { preset ->
+                                    OzHudChip(
+                                        label = preset.label,
+                                        selected = globalShader == preset,
+                                        compact = true,
+                                        onClick = {
+                                            globalShader = preset
+                                            viewModel.preferences.retroShaderPreset = preset
+                                            prefsRev += 1
+                                        },
+                                    )
+                                }
+                            }
+
+                            SettingsFieldLabel("ASPECTO Y ESCALA GLOBAL")
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(RetroAspectPreset.entries, key = { it.id }) { preset ->
+                                    OzHudChip(
+                                        label = preset.label,
+                                        selected = globalAspect == preset,
+                                        compact = true,
+                                        onClick = {
+                                            globalAspect = preset
+                                            viewModel.preferences.retroAspectPreset = preset
+                                            prefsRev += 1
+                                        },
+                                    )
+                                }
+                            }
+
+                            SettingsFieldLabel("OVERRIDE OPCIONAL POR CONSOLA")
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                items(videoConsoles, key = { it.first }) { (sysId, sysLabel) ->
+                                    val hasCustom = viewModel.preferences.platformShaderPreset(sysId) != null ||
+                                        viewModel.preferences.platformAspectPreset(sysId) != null
+                                    OzHudChip(
+                                        label = if (hasCustom) "$sysLabel •" else sysLabel,
+                                        selected = selectedConsoleForVideo == sysId,
+                                        compact = true,
+                                        onClick = { selectedConsoleForVideo = sysId },
+                                    )
+                                }
+                            }
+
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                item(key = "plat-shader-default") {
+                                    OzHudChip(
+                                        label = "Shader: Usar global",
+                                        selected = platformShader == null,
+                                        compact = true,
+                                        onClick = {
+                                            viewModel.preferences.setPlatformShaderPreset(selectedConsoleForVideo, null)
+                                            prefsRev += 1
+                                        },
+                                    )
+                                }
+                                items(RetroShaderPreset.entries, key = { "plat-shader-${it.id}" }) { preset ->
+                                    OzHudChip(
+                                        label = preset.shortLabel,
+                                        selected = platformShader == preset,
+                                        compact = true,
+                                        onClick = {
+                                            viewModel.preferences.setPlatformShaderPreset(selectedConsoleForVideo, preset)
+                                            prefsRev += 1
+                                        },
+                                    )
+                                }
+                            }
+
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                item(key = "plat-aspect-default") {
+                                    OzHudChip(
+                                        label = "Aspecto: Usar global",
+                                        selected = platformAspect == null,
+                                        compact = true,
+                                        onClick = {
+                                            viewModel.preferences.setPlatformAspectPreset(selectedConsoleForVideo, null)
+                                            prefsRev += 1
+                                        },
+                                    )
+                                }
+                                items(RetroAspectPreset.entries, key = { "plat-aspect-${it.id}" }) { preset ->
+                                    OzHudChip(
+                                        label = preset.shortLabel,
+                                        selected = platformAspect == preset,
+                                        compact = true,
+                                        onClick = {
+                                            viewModel.preferences.setPlatformAspectPreset(selectedConsoleForVideo, preset)
+                                            prefsRev += 1
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                     item {
                         var pillModeKey by remember(prefsRev) { mutableStateOf(viewModel.preferences.overlayPillMode) }
                         SettingsSectionBlock(
@@ -629,7 +831,7 @@ fun HylianSettingsScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 OzHudButton(
                                     text = "Guardar IA Key",
-                                    leadingVector = Icons.Rounded.AutoAwesome,
+                                    leadingVector = Icons.Rounded.Tune,
                                     primary = true,
                                     compact = true,
                                     onClick = { viewModel.setGeminiApiKey(geminiDraft) },
@@ -699,26 +901,93 @@ fun HylianSettingsScreen(
                 SettingsCategory.STORAGE -> {
                     item {
                         SettingsSectionBlock(
-                            title = "Bóveda de ROMs y FTP",
+                            title = "Bóveda local de ROMs",
                             subtitle = romFolderName,
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                OzHudButton(
-                                    text = "Carpeta ROMs",
-                                    leadingVector = Icons.Rounded.FolderOpen,
-                                    primary = true,
-                                    compact = isWide,
-                                    onClick = { romPicker.launch(viewModel.preferences.globalRomTreeUri) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                OzHudButton(
-                                    text = "FTP (${ftpTargets.size})",
-                                    primary = false,
-                                    compact = isWide,
-                                    onClick = onOpenFtpConfig,
-                                    modifier = Modifier.weight(1f),
-                                )
+                            OzHudButton(
+                                text = "Elegir carpeta ROMs",
+                                leadingVector = Icons.Rounded.FolderOpen,
+                                primary = true,
+                                compact = isWide,
+                                onClick = { romPicker.launch(viewModel.preferences.globalRomTreeUri) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    item {
+                        val primaryFtp = ftpTargets.firstOrNull()
+                        val updatePrimaryTarget: ((cl.gakuto.kizuna.ftp.FtpTargetConfig) -> cl.gakuto.kizuna.ftp.FtpTargetConfig) -> Unit = { transform ->
+                            val list = ftpTargets.toMutableList()
+                            if (list.isNotEmpty()) {
+                                list[0] = transform(list[0])
+                                viewModel.saveFtpTargets(list)
                             }
+                        }
+                        SettingsSectionBlock(
+                            title = "Servidor FTP y Rutas por Consola",
+                            subtitle = if (primaryFtp != null) {
+                                "${primaryFtp.name} · ${primaryFtp.host}:${primaryFtp.port}"
+                            } else {
+                                "Sin servidores FTP configurados"
+                            },
+                        ) {
+                            if (primaryFtp != null) {
+                                Text(
+                                    text = "Base: ${primaryFtp.basePath}\n" +
+                                        "PS1: ${primaryFtp.resolveRemoteDir("ps1")}\n" +
+                                        "Dreamcast: ${primaryFtp.resolveRemoteDir("dreamcast")}",
+                                    style = OzTypography.meta.copy(fontSize = 11.5.sp),
+                                    color = OzColors.TextSecondary,
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    OzHudButton(
+                                        text = "EmuELEC",
+                                        primary = false,
+                                        compact = true,
+                                        onClick = {
+                                            updatePrimaryTarget { cur ->
+                                                cur.copy(
+                                                    basePath = cl.gakuto.kizuna.ftp.FtpTargetConfig.EMUELEC_DEFAULT_BASE,
+                                                ).withConsoleOverride("ps1", "${cl.gakuto.kizuna.ftp.FtpTargetConfig.EMUELEC_DEFAULT_BASE}/psx")
+                                                    .withConsoleOverride("dreamcast", "${cl.gakuto.kizuna.ftp.FtpTargetConfig.EMUELEC_DEFAULT_BASE}/dreamcast")
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    OzHudButton(
+                                        text = "PS1 DuckStation",
+                                        primary = false,
+                                        compact = true,
+                                        onClick = {
+                                            updatePrimaryTarget { cur ->
+                                                cur.withConsoleOverride("ps1", cl.gakuto.kizuna.ftp.FtpTargetConfig.DUCKSTATION_PS1_PATH)
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    OzHudButton(
+                                        text = "DC Resonance",
+                                        primary = false,
+                                        compact = true,
+                                        onClick = {
+                                            updatePrimaryTarget { cur ->
+                                                cur.withConsoleOverride("dreamcast", cl.gakuto.kizuna.ftp.FtpTargetConfig.RESONANCE_DREAMCAST_PATH)
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                            OzHudButton(
+                                text = "Configurar servidor FTP y carpetas (${ftpTargets.size})",
+                                primary = true,
+                                compact = isWide,
+                                onClick = onOpenFtpConfig,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                     item {
@@ -803,49 +1072,58 @@ fun HylianSettingsScreen(
                 .fillMaxSize()
                 .background(OzColors.Bg),
         ) {
-            Column(
+            LazyColumn(
                 modifier = Modifier
                     .weight(0.28f)
                     .fillMaxHeight()
-                    .background(OzColors.Surface.copy(alpha = if (OzColors.isLightTheme) 0.92f else 0.72f))
-                    .padding(horizontal = 10.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .background(OzColors.Surface.copy(alpha = if (OzColors.isLightTheme) 0.92f else 0.72f)),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(
-                    text = "AJUSTES",
-                    style = OzTypography.section.copy(fontSize = 13.5.sp),
-                    color = OzColors.TextPrimary,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-                SettingsCategory.entries.forEach { cat ->
+                item {
+                    Text(
+                        text = "AJUSTES",
+                        style = OzTypography.section.copy(fontSize = 12.5.sp),
+                        color = OzColors.TextPrimary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+                items(SettingsCategory.entries, key = { it.name }) { cat ->
                     val selected = cat == activeCategory
                     val shape = remember { RoundedCornerShape(10.dp) }
+                    var focused by remember { mutableStateOf(false) }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 38.dp)
                             .clip(shape)
                             .background(
                                 when {
                                     selected && OzColors.isLightTheme -> OzColors.LightLilacWash
                                     selected -> OzColors.AccentPrimary.copy(alpha = 0.18f)
+                                    focused -> OzColors.SurfaceElevated.copy(alpha = 0.72f)
                                     else -> Color.Transparent
                                 },
                             )
+                            .then(
+                                if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), shape) else Modifier,
+                            )
+                            .onFocusChanged { focused = it.isFocused }
                             .clickable { activeCategory = cat }
-                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
                             imageVector = cat.icon,
                             contentDescription = null,
                             tint = if (selected) OzColors.AccentPrimary else OzColors.TextSecondary,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(17.dp),
                         )
                         Text(
                             text = cat.label,
                             style = OzTypography.cardTitle.copy(
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             ),
                             color = if (selected) OzColors.TextPrimary else OzColors.TextSecondary,

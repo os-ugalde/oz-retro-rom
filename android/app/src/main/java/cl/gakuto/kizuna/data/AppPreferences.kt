@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import java.util.Locale
 
 enum class ArtworkMode(val key: String, val label: String) {
     AUTO("auto", "Automático"),
@@ -530,12 +531,103 @@ class AppPreferences(context: Context) {
         set(value) = settingsStore.putString(KEY_OVERLAY_VIDEO_SIGNAL, value.trim())
 
     var overlayShaderPreset: String
-        get() = settingsStore.getString(KEY_OVERLAY_SHADER_PRESET, "CRT_GEOM").orEmpty().ifBlank { "CRT_GEOM" }
+        get() = settingsStore.getString(KEY_OVERLAY_SHADER_PRESET, cl.gakuto.kizuna.launch.RetroShaderPreset.NONE.id)
+            .orEmpty()
+            .ifBlank { cl.gakuto.kizuna.launch.RetroShaderPreset.NONE.id }
         set(value) = settingsStore.putString(KEY_OVERLAY_SHADER_PRESET, value.trim())
 
     var overlayAspectRatio: String
-        get() = settingsStore.getString(KEY_OVERLAY_ASPECT_RATIO, "RATIO_4_3").orEmpty().ifBlank { "RATIO_4_3" }
+        get() = settingsStore.getString(KEY_OVERLAY_ASPECT_RATIO, cl.gakuto.kizuna.launch.RetroAspectPreset.CORE_PROVIDED.id)
+            .orEmpty()
+            .ifBlank { cl.gakuto.kizuna.launch.RetroAspectPreset.CORE_PROVIDED.id }
         set(value) = settingsStore.putString(KEY_OVERLAY_ASPECT_RATIO, value.trim())
+
+    var retroShaderPreset: cl.gakuto.kizuna.launch.RetroShaderPreset
+        get() = cl.gakuto.kizuna.launch.RetroShaderPreset.fromId(overlayShaderPreset)
+        set(value) { overlayShaderPreset = value.id }
+
+    var retroAspectPreset: cl.gakuto.kizuna.launch.RetroAspectPreset
+        get() = cl.gakuto.kizuna.launch.RetroAspectPreset.fromId(overlayAspectRatio)
+        set(value) { overlayAspectRatio = value.id }
+
+    fun platformShaderPreset(systemId: String): cl.gakuto.kizuna.launch.RetroShaderPreset? {
+        val key = systemId.trim().lowercase(Locale.ROOT)
+        if (key.isEmpty()) return null
+        return cl.gakuto.kizuna.launch.RetroShaderPreset.fromIdOrNull(
+            settingsStore.getString(KEY_PLATFORM_SHADER_PRESET + key, null),
+        )
+    }
+
+    fun setPlatformShaderPreset(systemId: String, preset: cl.gakuto.kizuna.launch.RetroShaderPreset?) {
+        val key = systemId.trim().lowercase(Locale.ROOT)
+        if (key.isEmpty()) return
+        settingsStore.putString(KEY_PLATFORM_SHADER_PRESET + key, preset?.id)
+    }
+
+    fun platformAspectPreset(systemId: String): cl.gakuto.kizuna.launch.RetroAspectPreset? {
+        val key = systemId.trim().lowercase(Locale.ROOT)
+        if (key.isEmpty()) return null
+        return cl.gakuto.kizuna.launch.RetroAspectPreset.fromIdOrNull(
+            settingsStore.getString(KEY_PLATFORM_ASPECT_PRESET + key, null),
+        )
+    }
+
+    fun setPlatformAspectPreset(systemId: String, preset: cl.gakuto.kizuna.launch.RetroAspectPreset?) {
+        val key = systemId.trim().lowercase(Locale.ROOT)
+        if (key.isEmpty()) return
+        settingsStore.putString(KEY_PLATFORM_ASPECT_PRESET + key, preset?.id)
+    }
+
+    fun gameShaderPreset(gameId: String): cl.gakuto.kizuna.launch.RetroShaderPreset? {
+        if (gameId.isBlank()) return null
+        return cl.gakuto.kizuna.launch.RetroShaderPreset.fromIdOrNull(
+            settingsStore.getString(KEY_GAME_SHADER_PRESET + gameId, null),
+        )
+    }
+
+    fun setGameShaderPreset(gameId: String, preset: cl.gakuto.kizuna.launch.RetroShaderPreset?) {
+        if (gameId.isBlank()) return
+        settingsStore.putString(KEY_GAME_SHADER_PRESET + gameId, preset?.id)
+    }
+
+    fun gameAspectPreset(gameId: String): cl.gakuto.kizuna.launch.RetroAspectPreset? {
+        if (gameId.isBlank()) return null
+        return cl.gakuto.kizuna.launch.RetroAspectPreset.fromIdOrNull(
+            settingsStore.getString(KEY_GAME_ASPECT_PRESET + gameId, null),
+        )
+    }
+
+    fun setGameAspectPreset(gameId: String, preset: cl.gakuto.kizuna.launch.RetroAspectPreset?) {
+        if (gameId.isBlank()) return
+        settingsStore.putString(KEY_GAME_ASPECT_PRESET + gameId, preset?.id)
+    }
+
+    fun resolveVideoProfile(gameId: String, systemId: String): cl.gakuto.kizuna.launch.ResolvedRetroVideoProfile {
+        val gameShader = gameShaderPreset(gameId)
+        val platformShader = platformShaderPreset(systemId)
+        val shader = gameShader ?: platformShader ?: retroShaderPreset
+        val shaderSource = when {
+            gameShader != null -> "Juego"
+            platformShader != null -> "Plataforma"
+            else -> "Global"
+        }
+
+        val gameAspect = gameAspectPreset(gameId)
+        val platformAspect = platformAspectPreset(systemId)
+        val aspect = gameAspect ?: platformAspect ?: retroAspectPreset
+        val aspectSource = when {
+            gameAspect != null -> "Juego"
+            platformAspect != null -> "Plataforma"
+            else -> "Global"
+        }
+
+        return cl.gakuto.kizuna.launch.ResolvedRetroVideoProfile(
+            shader = shader,
+            aspect = aspect,
+            shaderSource = shaderSource,
+            aspectSource = aspectSource,
+        )
+    }
 
     var overlayBackdropOpacity: Float
         get() = settingsStore.getString(KEY_OVERLAY_BACKDROP_OPACITY, "0.80")?.toFloatOrNull()?.coerceIn(0.55f, 0.96f) ?: 0.80f
@@ -803,6 +895,10 @@ class AppPreferences(context: Context) {
         internal const val KEY_OVERLAY_VIDEO_SIGNAL = "overlay_video_signal"
         internal const val KEY_OVERLAY_SHADER_PRESET = "overlay_shader_preset"
         internal const val KEY_OVERLAY_ASPECT_RATIO = "overlay_aspect_ratio"
+        internal const val KEY_PLATFORM_SHADER_PRESET = "platform_shader_preset_"
+        internal const val KEY_PLATFORM_ASPECT_PRESET = "platform_aspect_preset_"
+        internal const val KEY_GAME_SHADER_PRESET = "game_shader_preset_"
+        internal const val KEY_GAME_ASPECT_PRESET = "game_aspect_preset_"
         internal const val KEY_OVERLAY_BACKDROP_OPACITY = "overlay_backdrop_opacity"
         internal const val KEY_OVERLAY_AUTO_PAUSE = "overlay_auto_pause"
         internal const val KEY_OVERLAY_TOUCH_PILL = "overlay_touch_pill"

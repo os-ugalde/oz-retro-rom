@@ -308,14 +308,6 @@
                     android:textSize="11sp" />
             </LinearLayout>
 
-            <!-- Dynamic RetroArch Preparation Panel -->
-            <androidx.compose.ui.platform.ComposeView
-                android:id="@+id/preparationCompose"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:visibility="gone" />
-
             <!-- Stall / Warning Callout -->
             <TextView
                 android:id="@+id/stallWarningText"
@@ -413,4 +405,14 @@
             </LinearLayout>
         </LinearLayout>
     </ScrollView>
+
+    <!-- Static centered full-screen RetroArch Preparation Panel (never scrolls vertically) -->
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/preparationCompose"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#070816"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 </FrameLayout>

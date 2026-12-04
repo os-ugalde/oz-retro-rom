@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,13 +18,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.paging.LoadState
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
@@ -35,6 +42,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,12 +50,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -61,6 +77,7 @@ import cl.gakuto.kizuna.ui.compose.OzViewModel
 import cl.gakuto.kizuna.ui.compose.components.HylianGameCard
 import cl.gakuto.kizuna.ui.compose.components.OzChamferShape
 import cl.gakuto.kizuna.ui.compose.components.OzCoverImage
+import cl.gakuto.kizuna.ui.compose.components.OzHudButton
 import cl.gakuto.kizuna.ui.compose.components.OzHudCard
 import cl.gakuto.kizuna.ui.compose.components.OzHudChip
 import cl.gakuto.kizuna.ui.compose.components.OzHudSearchField
@@ -137,6 +154,54 @@ private fun cleanConsoleChipLabel(systemId: String): String {
  * - `PORTRAIT_PHONE`: compact 36dp header + segmented bar + console chips + sort/search + 3-column grid.
  * - `DESKTOP_WIDE`: clean bar + 5–7 column cover grid.
  */
+internal object LibraryFocusMemory {
+    @Volatile var lastFocusedGameId: String? = null
+    @Volatile var lastFocusedIndex: Int = 0
+    @Volatile var lastIsGridView: Boolean = true
+
+    fun record(gameId: String, index: Int, isGridView: Boolean) {
+        lastFocusedGameId = gameId
+        lastFocusedIndex = index.coerceAtLeast(0)
+        lastIsGridView = isGridView
+    }
+
+    fun clear() {
+        lastFocusedGameId = null
+        lastFocusedIndex = 0
+        lastIsGridView = true
+    }
+}
+
+internal fun resolveLibraryFocusTargetIndex(
+    itemIds: List<String?>,
+    lastFocusedGameId: String?,
+    fallbackIndex: Int = 0,
+): Int {
+    if (itemIds.isEmpty()) return -1
+    if (!lastFocusedGameId.isNullOrBlank()) {
+        val exact = itemIds.indexOfFirst { it == lastFocusedGameId }
+        if (exact >= 0) return exact
+    }
+    return fallbackIndex.coerceIn(0, itemIds.lastIndex)
+}
+
+internal enum class LibraryContentState { LOADING, ERROR, EMPTY, CONTENT }
+
+internal fun resolveLibraryContentState(
+    refreshState: LoadState,
+    itemCount: Int,
+): LibraryContentState = when {
+    itemCount > 0 -> LibraryContentState.CONTENT
+    refreshState is LoadState.Loading -> LibraryContentState.LOADING
+    refreshState is LoadState.Error -> LibraryContentState.ERROR
+    else -> LibraryContentState.EMPTY
+}
+
+internal fun nextLibrarySectionIndex(currentIndex: Int, delta: Int, count: Int): Int {
+    if (count <= 0) return 0
+    return (currentIndex + delta).coerceIn(0, count - 1)
+}
+
 @Composable
 fun OzLibraryScreen(
     viewModel: OzViewModel,
@@ -155,18 +220,74 @@ fun OzLibraryScreen(
     val density by viewModel.gameGridDensity.collectAsStateWithLifecycle()
 
     val favoriteIds = remember(favorites) { favorites.mapTo(hashSetOf()) { it.id } }
-    var isGridView by remember { mutableStateOf(true) }
+    var isGridView by remember { mutableStateOf(LibraryFocusMemory.lastIsGridView) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
 
     val selectedSectionIndex = LIBRARY_SECTIONS.indexOf(section).coerceAtLeast(0)
     val consoleChips = remember(viewModel.systems) { viewModel.systems.take(14) }
     val isLandscape = shellLayout == OzShellLayout.LANDSCAPE_HANDHELD
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
+    val targetFocusRequester = remember { FocusRequester() }
+
+    val visibleIds = List(games.itemCount) { idx -> games.peek(idx)?.id }
+    val targetFocusIndex = resolveLibraryFocusTargetIndex(
+        itemIds = visibleIds,
+        lastFocusedGameId = LibraryFocusMemory.lastFocusedGameId,
+        fallbackIndex = LibraryFocusMemory.lastFocusedIndex,
+    )
+
+    val shiftSection: (Int) -> Unit = { delta ->
+        val next = nextLibrarySectionIndex(selectedSectionIndex, delta, LIBRARY_SECTIONS.size)
+        if (next != selectedSectionIndex) {
+            viewModel.setLibrarySection(LIBRARY_SECTIONS[next])
+        }
+    }
+    val currentShiftSection by androidx.compose.runtime.rememberUpdatedState(shiftSection)
+
+    LaunchedEffect(Unit) {
+        GamepadInputBus.triggerEdges.collect { edge ->
+            when (edge) {
+                GamepadTriggerEdge.L2_PRESSED -> currentShiftSection(-1)
+                GamepadTriggerEdge.R2_PRESSED -> currentShiftSection(+1)
+            }
+        }
+    }
+
+    LaunchedEffect(isGridView, games.itemCount, section, activePlatform) {
+        val searchActive = cl.gakuto.kizuna.ui.compose.components.GamepadImeGuard.searchFieldFocused || query.isNotBlank()
+        if (!searchActive && games.itemCount > 0 && targetFocusIndex in 0 until games.itemCount) {
+            if (isGridView) {
+                runCatching { gridState.scrollToItem(targetFocusIndex) }
+            } else {
+                runCatching { listState.scrollToItem(targetFocusIndex) }
+            }
+            runCatching { targetFocusRequester.requestFocus() }
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(OzColors.Bg)
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown) {
+                    when (event.key) {
+                        Key.ButtonL2, Key.ButtonL1 -> {
+                            shiftSection(-1)
+                            true
+                        }
+                        Key.ButtonR2, Key.ButtonR1 -> {
+                            shiftSection(+1)
+                            true
+                        }
+                        else -> false
+                    }
+                } else {
+                    false
+                }
+            }
             .padding(top = if (isLandscape) 4.dp else 6.dp),
     ) {
         if (isLandscape) {
@@ -174,7 +295,7 @@ fun OzLibraryScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(38.dp)
+                    .heightIn(min = 38.dp)
                     .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -205,7 +326,10 @@ fun OzLibraryScreen(
                 )
                 OzGridListToggle(
                     isGridView = isGridView,
-                    onToggle = { isGridView = it },
+                    onToggle = { next ->
+                        isGridView = next
+                        LibraryFocusMemory.lastIsGridView = next
+                    },
                     height = 34.dp,
                 )
                 OzLibraryOverflowButton(
@@ -220,11 +344,11 @@ fun OzLibraryScreen(
 
             Spacer(Modifier.height(4.dp))
 
-            // Row 2 (30dp): Console chips LazyRow + discrete count pinned on the right
+            // Row 2: Console chips LazyRow + discrete count pinned on the right
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(30.dp)
+                    .heightIn(min = 32.dp)
                     .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -453,30 +577,81 @@ fun OzLibraryScreen(
                 OzShellLayout.PORTRAIT_PHONE -> 14.dp
             }
 
-            if (games.itemCount == 0) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    OzHudCard(cut = 12.dp) {
+            val contentState = resolveLibraryContentState(games.loadState.refresh, games.itemCount)
+            when (contentState) {
+                LibraryContentState.LOADING -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Column(
-                            modifier = Modifier.padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text("BIBLIOTECA SIN COINCIDENCIAS", style = OzTypography.section, color = OzColors.TextPrimary)
-                            Text(
-                                "Ajusta los filtros de consola o añade ROMs desde Buscar.",
-                                style = OzTypography.body,
-                                color = OzColors.TextSecondary,
+                            androidx.compose.material3.CircularProgressIndicator(
+                                color = OzColors.AccentPrimary,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(28.dp),
                             )
+                            Text("Cargando biblioteca…", style = OzTypography.bodyMedium, color = OzColors.TextSecondary)
                         }
                     }
                 }
-            } else if (isGridView) {
+                LibraryContentState.ERROR -> {
+                    val errMsg = (games.loadState.refresh as? LoadState.Error)?.error?.message
+                        ?: "No se pudo cargar la biblioteca."
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        OzHudCard(cut = 12.dp) {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text("ERROR AL CARGAR BIBLIOTECA", style = OzTypography.section, color = OzColors.Error)
+                                Text(errMsg, style = OzTypography.body, color = OzColors.TextSecondary)
+                                OzHudButton(
+                                    text = "Reintentar",
+                                    primary = true,
+                                    compact = true,
+                                    onClick = { games.retry() },
+                                )
+                            }
+                        }
+                    }
+                }
+                LibraryContentState.EMPTY -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        OzHudCard(cut = 12.dp) {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text("BIBLIOTECA SIN COINCIDENCIAS", style = OzTypography.section, color = OzColors.TextPrimary)
+                                Text(
+                                    "Ajusta los filtros de consola o añade ROMs desde Buscar.",
+                                    style = OzTypography.body,
+                                    color = OzColors.TextSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
+                LibraryContentState.CONTENT -> if (isGridView) {
                 LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Fixed(cols),
                     contentPadding = PaddingValues(
                         horizontal = contentHPad,
@@ -494,15 +669,28 @@ fun OzLibraryScreen(
                                 preferences = viewModel.preferences,
                                 isFavorite = game.id in favoriteIds,
                                 onToggleFavorite = { viewModel.toggleFavorite(game.id) },
-                                onOpen = { onOpenGame(game.id) },
+                                onOpen = {
+                                    LibraryFocusMemory.record(game.id, idx, isGridView = true)
+                                    onOpenGame(game.id)
+                                },
                                 onStart = { onStartGameMenu(game) },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (idx == targetFocusIndex) Modifier.focusRequester(targetFocusRequester) else Modifier,
+                                    )
+                                    .onFocusChanged {
+                                        if (it.isFocused) {
+                                            LibraryFocusMemory.record(game.id, idx, isGridView = true)
+                                        }
+                                    },
                             )
                         }
                     }
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     contentPadding = PaddingValues(horizontal = contentHPad, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxSize(),
@@ -514,13 +702,26 @@ fun OzLibraryScreen(
                                 game = game,
                                 isFavorite = game.id in favoriteIds,
                                 onToggleFavorite = { viewModel.toggleFavorite(game.id) },
-                                onOpen = { onOpenGame(game.id) },
+                                onOpen = {
+                                    LibraryFocusMemory.record(game.id, idx, isGridView = false)
+                                    onOpenGame(game.id)
+                                },
                                 onMore = { onStartGameMenu(game) },
                                 viewModel = viewModel,
+                                modifier = Modifier
+                                    .then(
+                                        if (idx == targetFocusIndex) Modifier.focusRequester(targetFocusRequester) else Modifier,
+                                    )
+                                    .onFocusChanged {
+                                        if (it.isFocused) {
+                                            LibraryFocusMemory.record(game.id, idx, isGridView = false)
+                                        }
+                                    },
                             )
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -534,20 +735,24 @@ private fun OzSortIconButton(
     size: Dp,
 ) {
     val shape = remember { RoundedCornerShape(8.dp) }
+    var focused by remember { mutableStateOf(false) }
+    val active = expanded || focused
     Box {
         Box(
             modifier = Modifier
-                .size(size)
+                .sizeIn(minWidth = maxOf(size, 48.dp), minHeight = maxOf(size, 48.dp))
+                .semantics { contentDescription = "Ordenar biblioteca" }
                 .clip(shape)
-                .background(if (expanded) OzColors.AccentPrimary.copy(alpha = 0.2f) else OzColors.Surface)
+                .background(if (active) OzColors.AccentPrimary.copy(alpha = 0.2f) else OzColors.Surface)
                 .then(
-                    if (expanded) Modifier.border(1.2.dp, ozHudBorderBrush(0.95f), shape) else Modifier,
+                    if (active) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), shape) else Modifier,
                 )
+                .onFocusChanged { focused = it.isFocused }
                 .clickable { onExpandedChange(true) },
             contentAlignment = Alignment.Center,
         ) {
             OzSortVectorGlyph(
-                tint = if (expanded) OzColors.AccentPrimary else OzColors.TextPrimary,
+                tint = if (active) OzColors.AccentPrimary else OzColors.TextPrimary,
                 modifier = Modifier.size(16.dp),
             )
         }
@@ -592,15 +797,18 @@ private fun OzLibraryOverflowButton(
     size: Dp,
 ) {
     val btnShape = remember { RoundedCornerShape(8.dp) }
+    var focused by remember { mutableStateOf(false) }
+    val active = expanded || focused
     Box {
         Box(
             modifier = Modifier
-                .size(size)
+                .sizeIn(minWidth = maxOf(size, 48.dp), minHeight = maxOf(size, 48.dp))
                 .clip(btnShape)
-                .background(if (expanded) OzColors.AccentPrimary.copy(alpha = 0.2f) else OzColors.Surface)
+                .background(if (active) OzColors.AccentPrimary.copy(alpha = 0.2f) else OzColors.Surface)
                 .then(
-                    if (expanded) Modifier.border(1.2.dp, ozHudBorderBrush(0.95f), btnShape) else Modifier,
+                    if (active) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), btnShape) else Modifier,
                 )
+                .onFocusChanged { focused = it.isFocused }
                 .clickable { onExpandedChange(true) },
             contentAlignment = Alignment.Center,
         ) {
@@ -751,18 +959,27 @@ private fun OzLibraryListRow(
     onOpen: () -> Unit,
     onMore: () -> Unit,
     viewModel: OzViewModel,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val meta = remember(game.systemId) { ConsolePalette.forSystem(game.systemId) }
     val displayTitle = remember(game.title) { CatalogFilters.displayTitle(game.title).ifBlank { game.title } }
     val candidates = remember(game.id) { ArtworkResolver.tileCandidates(context, viewModel.preferences, game) }
+    var focused by remember { mutableStateOf(false) }
+    val rowShape = remember { RoundedCornerShape(8.dp) }
 
-    OzHudCard(cut = 8.dp) {
+    OzHudCard(
+        cut = 8.dp,
+        modifier = modifier
+            .then(if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), rowShape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onOpen),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 64.dp)
-                .clickable(onClick = onOpen)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -803,7 +1020,7 @@ private fun OzLibraryListRow(
             }
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(OzChamferShape(5.dp))
                     .clickable(onClick = onToggleFavorite),
                 contentAlignment = Alignment.Center,
@@ -817,7 +1034,7 @@ private fun OzLibraryListRow(
             }
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(OzChamferShape(5.dp))
                     .clickable(onClick = onMore),
                 contentAlignment = Alignment.Center,

@@ -184,6 +184,7 @@ fun FtpJobProgressRow(job: FtpTransferJob) {
     val color = when (job.state) {
         FtpTransferState.COMPLETE -> OzColors.Positive
         FtpTransferState.ERROR -> OzColors.Error
+        FtpTransferState.CANCELLED -> OzColors.Warning
         FtpTransferState.UPLOADING -> OzColors.AccentPrimary
         FtpTransferState.QUEUED -> OzColors.AccentSecondary
     }
@@ -198,6 +199,7 @@ fun FtpJobProgressRow(job: FtpTransferJob) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 "${job.title} → ${job.targetName}",
@@ -218,7 +220,28 @@ fun FtpJobProgressRow(job: FtpTransferJob) {
                 .height(5.dp)
                 .clip(RoundedCornerShape(3.dp)),
         )
-        Text(job.message, style = OzTypography.meta, color = OzColors.TextSecondary)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                job.message,
+                style = OzTypography.meta,
+                color = OzColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (job.state == FtpTransferState.QUEUED || job.state == FtpTransferState.UPLOADING) {
+                OzHudButton(
+                    text = "Cancelar",
+                    primary = false,
+                    compact = true,
+                    onClick = { cl.gakuto.kizuna.ftp.FtpBackgroundManager.cancelTransfer(job.jobId) },
+                )
+            }
+        }
     }
 }
 
@@ -327,9 +350,55 @@ fun FtpConfigModal(
                         ModalTextField(
                             value = item.basePath,
                             onValueChange = { updateItem(item.copy(basePath = it)) },
-                            label = "Carpeta base ROMs",
+                            label = "Carpeta base ROMs (EmuELEC por defecto)",
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ModalTextField(
+                                value = item.overrideFor("ps1"),
+                                onValueChange = { updateItem(item.withConsoleOverride("ps1", it)) },
+                                label = "Ruta PS1 (ej. data/duckstation/games)",
+                                modifier = Modifier.weight(0.5f),
+                            )
+                            ModalTextField(
+                                value = item.overrideFor("dreamcast"),
+                                onValueChange = { updateItem(item.withConsoleOverride("dreamcast", it)) },
+                                label = "Ruta Dreamcast (ej. data/resonance/games)",
+                                modifier = Modifier.weight(0.5f),
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OzHudButton(
+                                text = "EmuELEC",
+                                primary = false,
+                                compact = true,
+                                onClick = {
+                                    updateItem(
+                                        item.copy(
+                                            basePath = FtpTargetConfig.EMUELEC_DEFAULT_BASE,
+                                            pathOverrides = emptyMap(),
+                                        )
+                                            .withConsoleOverride("ps1", "${FtpTargetConfig.EMUELEC_DEFAULT_BASE}/psx")
+                                            .withConsoleOverride("dreamcast", "${FtpTargetConfig.EMUELEC_DEFAULT_BASE}/dreamcast"),
+                                    )
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            OzHudButton(
+                                text = "PS1 → DuckStation",
+                                primary = false,
+                                compact = true,
+                                onClick = { updateItem(item.withConsoleOverride("ps1", FtpTargetConfig.DUCKSTATION_PS1_PATH)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            OzHudButton(
+                                text = "DC → Resonance",
+                                primary = false,
+                                compact = true,
+                                onClick = { updateItem(item.withConsoleOverride("dreamcast", FtpTargetConfig.RESONANCE_DREAMCAST_PATH)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
             }

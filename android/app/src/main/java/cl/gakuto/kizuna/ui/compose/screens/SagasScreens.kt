@@ -34,8 +34,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Launch
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -139,49 +140,41 @@ fun SagasGalleryScreen(
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(OzColors.DeepSpace)) {
         val isWide = maxWidth >= 720.dp || maxWidth > maxHeight
         val cols = when {
-            maxWidth >= 1080.dp -> 4
-            isWide -> 3
+            maxWidth >= 1080.dp -> 5
+            isWide -> 4
             else -> 2
         }
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = if (isWide) 18.dp else 14.dp, vertical = 12.dp),
+                .padding(
+                    horizontal = if (isWide) 14.dp else 14.dp,
+                    vertical = if (isWide) 6.dp else 12.dp,
+                ),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("SAGAS", style = OzTypography.hero, color = OzColors.TextPrimary)
-                    Text(
-                        "${sagas.size} cronologías curadas · $sagasWithOwned con juegos en tu bóveda",
-                        style = OzTypography.meta,
-                        color = OzColors.Cyan,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            if (isWide) {
+            if (!isWide) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    SagaSearchInput(
-                        value = query,
-                        onValueChange = { query = it },
-                        modifier = Modifier.weight(1f),
-                    )
-                    SagaScopeRow(scope = scope, onSelect = { scope = it })
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("SAGAS", style = OzTypography.hero, color = OzColors.TextPrimary)
+                        Text(
+                            if (sagas.isNotEmpty()) {
+                                "${sagas.size} cronologías curadas · $sagasWithOwned con juegos en tu bóveda"
+                            } else {
+                                "Cargando cronologías…"
+                            },
+                            style = OzTypography.meta,
+                            color = OzColors.Cyan,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-            } else {
+                Spacer(Modifier.height(8.dp))
                 SagaSearchInput(
                     value = query,
                     onValueChange = { query = it },
@@ -189,9 +182,23 @@ fun SagasGalleryScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 SagaScopeRow(scope = scope, onSelect = { scope = it })
+                Spacer(Modifier.height(8.dp))
+            } else {
+                // Handheld landscape: single compact filter bar so sagas banners get maximum visual space
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SagaScopeRow(scope = scope, onSelect = { scope = it })
+                    SagaSearchInput(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
             }
-
-            Spacer(Modifier.height(10.dp))
 
             if (sagas.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -222,9 +229,9 @@ fun SagasGalleryScreen(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(cols),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isWide) 8.dp else 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isWide) 8.dp else 10.dp),
+                    contentPadding = PaddingValues(bottom = if (isWide) 16.dp else 24.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     if (spotlight != null) {
@@ -232,6 +239,7 @@ fun SagasGalleryScreen(
                             SagaSpotlightCard(
                                 saga = spotlight,
                                 onClick = { onSagaClick(spotlight.id) },
+                                compact = isWide,
                             )
                         }
                     }
@@ -239,6 +247,7 @@ fun SagasGalleryScreen(
                         SagaBannerCard(
                             saga = saga,
                             onClick = { onSagaClick(saga.id) },
+                            compact = isWide,
                         )
                     }
                 }
@@ -279,17 +288,52 @@ private fun SagaScopeRow(
     }
 }
 
+private object SagaArtSessionCache {
+    private val sgdbArtBySagaId = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+    fun get(sagaId: String): List<String>? = sgdbArtBySagaId[sagaId]
+    fun put(sagaId: String, urls: List<String>) {
+        sgdbArtBySagaId[sagaId] = urls
+    }
+}
+
+@Composable
+private fun rememberSagaSgdbFallback(saga: SagaSnapshot): List<String> {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val apiKey = remember(context) { AppPreferences(context).steamGridDbApiKey.trim() }
+    var urls by remember(saga.id) { mutableStateOf(SagaArtSessionCache.get(saga.id).orEmpty()) }
+    androidx.compose.runtime.LaunchedEffect(saga.id, apiKey) {
+        if (apiKey.isBlank() || SagaArtSessionCache.get(saga.id) != null) return@LaunchedEffect
+        val fetched = withContext(Dispatchers.IO) {
+            runCatching {
+                val matches = SteamGridDbClient.searchGames(saga.name, apiKey)
+                val match = SteamGridDbClient.pickTrustedSagaMatch(saga.name, matches) ?: return@runCatching emptyList()
+                val grids = SteamGridDbClient.fetchAssets(match.id, "grids", apiKey).take(2).map { it.url }
+                val heroes = SteamGridDbClient.fetchAssets(match.id, "heroes", apiKey).take(2).map { it.url }
+                (heroes + grids).distinct()
+            }.getOrDefault(emptyList())
+        }
+        SagaArtSessionCache.put(saga.id, fetched)
+        urls = fetched
+    }
+    return urls
+}
+
 @Composable
 private fun SagaSpotlightCard(
     saga: SagaSnapshot,
     onClick: () -> Unit,
+    compact: Boolean = false,
 ) {
     val accent = remember(saga.accentHex) { ConsolePalette.parseHexColor(saga.accentHex, OzColors.Cyan) }
     val progress = remember(saga.localOwnedCount, saga.totalCount) {
         if (saga.totalCount <= 0) 0f else (saga.localOwnedCount.toFloat() / saga.totalCount.toFloat()).coerceIn(0f, 1f)
     }
-    val bannerCands = remember(saga.id, saga.heroBannerUrl, saga.heroBannerCandidates) {
-        saga.heroBannerCandidates.ifEmpty { listOf(saga.heroBannerUrl, saga.keyArtUrl) }
+    val sgdbFallback = rememberSagaSgdbFallback(saga)
+    val bannerCands = remember(saga.id, saga.heroBannerUrl, saga.heroBannerCandidates, saga.keyArtCandidates, sgdbFallback) {
+        (saga.heroBannerCandidates + saga.keyArtCandidates + listOf(saga.heroBannerUrl, saga.keyArtUrl) + sgdbFallback)
+            .filter { it.isNotBlank() }
+            .distinct()
     }
     val keyArtCands = remember(saga.id, saga.keyArtUrl, saga.keyArtCandidates) {
         saga.keyArtCandidates.ifEmpty { listOf(saga.keyArtUrl, saga.heroBannerUrl) }
@@ -300,7 +344,7 @@ private fun SagaSpotlightCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(148.dp)
+            .heightIn(min = if (compact) 108.dp else 144.dp)
             .clip(spotlightShape)
             .background(OzColors.SurfaceElevated)
             .clickable(onClick = onClick),
@@ -312,11 +356,11 @@ private fun SagaSpotlightCard(
             contentScale = ContentScale.Crop,
             adaptiveBlur = false,
             showTitleOnFallback = false,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.matchParentSize(),
         )
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .matchParentSize()
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
@@ -329,9 +373,9 @@ private fun SagaSpotlightCard(
         )
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .fillMaxWidth()
+                .padding(if (compact) 12.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 OzHudTag(text = "DESTACADA", accent = accent)
@@ -339,17 +383,23 @@ private fun SagaSpotlightCard(
                     OzHudTag(text = "${saga.localOwnedCount}/${saga.totalCount}", accent = OzColors.Positive)
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     saga.name.uppercase(),
-                    style = OzTypography.hero.copy(fontSize = 20.sp),
+                    style = OzTypography.hero.copy(
+                        fontSize = if (compact) 17.sp else 20.sp,
+                        lineHeight = if (compact) 21.sp else 24.sp,
+                    ),
                     color = OzColors.TextPrimary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     saga.tagline,
-                    style = OzTypography.bodyMedium.copy(fontSize = 12.sp),
+                    style = OzTypography.bodyMedium.copy(
+                        fontSize = if (compact) 11.5.sp else 12.sp,
+                        lineHeight = 16.sp,
+                    ),
                     color = OzColors.TextSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -373,13 +423,15 @@ fun SagaBannerCard(
     saga: SagaSnapshot,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val accent = remember(saga.accentHex) { ConsolePalette.parseHexColor(saga.accentHex, OzColors.AccentPrimary) }
     val progress = remember(saga.localOwnedCount, saga.totalCount) {
         if (saga.totalCount <= 0) 0f else (saga.localOwnedCount.toFloat() / saga.totalCount.toFloat()).coerceIn(0f, 1f)
     }
-    val bannerCands = remember(saga.id, saga.heroBannerUrl, saga.heroBannerCandidates, saga.keyArtUrl, saga.keyArtCandidates) {
-        (saga.heroBannerCandidates + saga.keyArtCandidates + listOf(saga.heroBannerUrl, saga.keyArtUrl))
+    val sgdbFallback = rememberSagaSgdbFallback(saga)
+    val bannerCands = remember(saga.id, saga.heroBannerUrl, saga.heroBannerCandidates, saga.keyArtUrl, saga.keyArtCandidates, sgdbFallback) {
+        (saga.keyArtCandidates + saga.heroBannerCandidates + listOf(saga.keyArtUrl, saga.heroBannerUrl) + sgdbFallback)
             .filter { it.isNotBlank() }
             .distinct()
     }
@@ -396,7 +448,7 @@ fun SagaBannerCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(1f)
+            .aspectRatio(if (compact) 1.45f else 1f)
             .scale(scale)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
@@ -420,8 +472,8 @@ fun SagaBannerCard(
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
-                        0.48f to Color(0xFF0A0D18).copy(alpha = 0.42f),
-                        1f to Color(0xFF0A0D18).copy(alpha = 0.92f),
+                        0.42f to Color(0xFF0A0D18).copy(alpha = 0.48f),
+                        1f to Color(0xFF0A0D18).copy(alpha = 0.94f),
                     ),
                 ),
         )
@@ -431,7 +483,7 @@ fun SagaBannerCard(
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(8.dp),
+                .padding(if (compact) 6.dp else 8.dp),
         ) {
             OzHudTag(text = badgeText, accent = badgeColor)
         }
@@ -440,11 +492,14 @@ fun SagaBannerCard(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(10.dp),
+                .padding(if (compact) 8.dp else 10.dp),
         ) {
             Text(
                 saga.name,
-                style = OzTypography.cardTitle,
+                style = OzTypography.cardTitle.copy(
+                    fontSize = if (compact) 12.5.sp else 14.sp,
+                    lineHeight = if (compact) 16.sp else 18.sp,
+                ),
                 color = Color.White,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -452,12 +507,12 @@ fun SagaBannerCard(
             Spacer(Modifier.height(2.dp))
             Text(
                 "${saga.foundedYear} · ${saga.totalCount} juegos",
-                style = OzTypography.meta.copy(fontSize = 10.sp),
+                style = OzTypography.meta.copy(fontSize = 11.sp),
                 color = accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(4.dp))
             LinearProgressIndicator(
                 progress = { progress },
                 color = accent,
@@ -568,21 +623,59 @@ fun SagaDetailScreen(
                         SagaHistoryBox(saga = saga, accent = accent)
                     }
                 }
-                LazyColumn(
+                val eraNames = remember(eraGroups) { eraGroups.map { it.key } }
+                var selectedEra by remember(saga.id, eraNames) { mutableStateOf<String?>(null) }
+                val displayedEntries: List<SagaEntryItem> = remember(eraGroups, selectedEra) {
+                    if (selectedEra == null) {
+                        eraGroups.flatMap { it.value }
+                    } else {
+                        eraGroups.firstOrNull { it.key == selectedEra }?.value.orEmpty()
+                    }
+                }
+                val entryRows = remember(displayedEntries, eraColumns) { displayedEntries.chunked(eraColumns) }
+
+                Column(
                     modifier = Modifier
                         .weight(0.60f)
                         .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    eraGroups.forEach { (era, groupEntries) ->
-                        item(key = "header-$era") {
-                            SagaEraHeader(era = era, accent = accent)
+                    if (eraNames.size > 1) {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            item(key = "era-all") {
+                                OzHudChip(
+                                    label = "Todas (${visibleEntries.size})",
+                                    selected = selectedEra == null,
+                                    compact = true,
+                                    accent = accent,
+                                    onClick = { selectedEra = null },
+                                )
+                            }
+                            items(eraNames, key = { "era-tab-$it" }) { eraName ->
+                                val count = eraGroups.firstOrNull { it.key == eraName }?.value?.size ?: 0
+                                OzHudChip(
+                                    label = "$eraName ($count)",
+                                    selected = selectedEra == eraName,
+                                    compact = true,
+                                    accent = accent,
+                                    onClick = { selectedEra = eraName },
+                                )
+                            }
                         }
-                        val rows = groupEntries.chunked(eraColumns)
-                        items(rows.size, key = { idx -> "row-$era-$idx" }) { idx ->
+                    }
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 16.dp),
+                    ) {
+                        items(entryRows.size, key = { idx -> "row-${selectedEra ?: "all"}-$idx" }) { idx ->
                             SagaEraGridRow(
-                                entries = rows[idx],
+                                entries = entryRows[idx],
                                 columns = eraColumns,
                                 accent = accent,
                                 onOpenEntry = { entry ->
@@ -673,11 +766,68 @@ private fun SagaHeroHeader(
     }
     val primaryConsole = saga.consoles.firstOrNull() ?: "snes"
 
-    // Official franchise logo via local cache -> SteamGridDB /logos (when API key is set) -> stylized franchise wordmark fallback
-    val sagaLogoKey = remember(saga.id) { "saga-${saga.id}" }
+    // Official franchise logo via versioned local cache -> strictly validated SteamGridDB /logos -> Oxanium wordmark fallback
+    val sagaLogoKey = remember(saga.id) { "saga-v2-${saga.id}" }
     var franchiseLogoUrl by remember(saga.id) { mutableStateOf(preferences.cachedLogoUrl(sagaLogoKey)) }
     var franchiseHeroes by remember(saga.id) { mutableStateOf<List<String>>(emptyList()) }
     var franchiseLogoLoaded by remember(saga.id, franchiseLogoUrl) { mutableStateOf(false) }
+    val syncScope = androidx.compose.runtime.rememberCoroutineScope()
+    var isSyncingCovers by remember(saga.id) { mutableStateOf(false) }
+    var syncCoverStatus by remember(saga.id) { mutableStateOf<String?>(null) }
+
+    val syncSagaCoversNow: () -> Unit = {
+        if (!isSyncingCovers) {
+            isSyncingCovers = true
+            syncCoverStatus = "Sincronizando…"
+            syncScope.launch(Dispatchers.IO) {
+                runCatching {
+                    val apiKey = preferences.steamGridDbApiKey.trim()
+                    if (apiKey.isNotBlank()) {
+                        val matches = SteamGridDbClient.searchGames(saga.name, apiKey)
+                        val match = SteamGridDbClient.pickTrustedSagaMatch(saga.name, matches)
+                        if (match != null) {
+                            val resolvedLogo = SteamGridDbClient.fetchAssets(match.id, "logos", apiKey).firstOrNull()?.url
+                            if (!resolvedLogo.isNullOrBlank()) {
+                                franchiseLogoUrl = resolvedLogo
+                                preferences.setCachedLogoUrl(sagaLogoKey, resolvedLogo)
+                            }
+                            val heroes = SteamGridDbClient.fetchAssets(match.id, "heroes", apiKey).take(4).map { it.url }.distinct()
+                            if (heroes.isNotEmpty()) franchiseHeroes = heroes
+                        }
+                    }
+                    var resolvedCount = 0
+                    val total = saga.entries.size
+                    saga.entries.forEachIndexed { idx, entry ->
+                        syncCoverStatus = "Carátulas ${idx + 1}/$total"
+                        val cleanEntry = cl.gakuto.kizuna.util.CatalogFilters.displayTitle(entry.title).ifBlank { entry.title }
+                        val cacheKey = cl.gakuto.kizuna.ui.compose.components.OzCoverRuntimeCache.key(entry.consoleKey, cleanEntry)
+                        cl.gakuto.kizuna.ui.compose.components.OzCoverRuntimeCache.resetAttempt(cacheKey)
+                        var winner: String? = null
+                        if (apiKey.isNotBlank()) {
+                            runCatching {
+                                val query = SteamGridDbClient.searchableTitle(cleanEntry)
+                                val matches = SteamGridDbClient.searchGames(query, apiKey)
+                                val match = SteamGridDbClient.pickTrustedSagaMatch(query, matches)
+                                    ?: matches.firstOrNull { it.verified }
+                                if (match != null) {
+                                    winner = SteamGridDbClient.fetchAssets(match.id, "grids", apiKey).firstOrNull()?.url
+                                }
+                            }
+                        }
+                        if (!winner.isNullOrBlank()) {
+                            cl.gakuto.kizuna.ui.compose.components.OzCoverRuntimeCache.put(cacheKey, winner!!)
+                            resolvedCount += 1
+                        }
+                    }
+                    cl.gakuto.kizuna.ui.compose.components.OzCoverRuntimeCache.notifyUpdated()
+                    syncCoverStatus = if (resolvedCount > 0) "OK ($resolvedCount/$total)" else "Verificadas"
+                }.onFailure {
+                    syncCoverStatus = "Sin red"
+                }
+                isSyncingCovers = false
+            }
+        }
+    }
 
     androidx.compose.runtime.LaunchedEffect(saga.id, preferences.steamGridDbApiKey) {
         val apiKey = preferences.steamGridDbApiKey.trim()
@@ -685,18 +835,7 @@ private fun SagaHeroHeader(
         withContext(Dispatchers.IO) {
             runCatching {
                 val matches = SteamGridDbClient.searchGames(saga.name, apiKey)
-                val normTarget = saga.name.trim().lowercase()
-                // Prefer exact or shortest franchise match (avoid sequels like "Super Mario Galaxy 2" for "Super Mario")
-                val match = matches.minByOrNull { candidate ->
-                    val normName = candidate.name.trim().lowercase()
-                    when {
-                        normName == normTarget -> 0
-                        normName == "$normTarget bros." || normName == "$normTarget bros" -> 1
-                        normName.startsWith(normTarget) && !Regex("""\b(2|3|4|ii|iii|galaxy|deluxe|remake|hd|collection)\b""").containsMatchIn(normName) -> 2 + normName.length
-                        normName.startsWith(normTarget) -> 50 + normName.length
-                        else -> 200 + normName.length
-                    }
-                } ?: return@runCatching
+                val match = SteamGridDbClient.pickTrustedSagaMatch(saga.name, matches) ?: return@runCatching
                 val logos = SteamGridDbClient.fetchAssets(match.id, "logos", apiKey)
                 val heroes = SteamGridDbClient.fetchAssets(match.id, "heroes", apiKey)
                 val resolvedLogo = logos.firstOrNull()?.url
@@ -762,13 +901,36 @@ private fun SagaHeroHeader(
                         modifier = Modifier
                             .clip(actionShape)
                             .background(OzColors.SurfaceElevated.copy(alpha = 0.90f))
+                            .clickable(enabled = !isSyncingCovers, onClick = syncSagaCoversNow)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = "Sincronizar carátulas de la saga",
+                            tint = OzColors.AccentPrimary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            syncCoverStatus ?: "CARÁTULAS",
+                            style = OzTypography.meta.copy(fontSize = 10.sp),
+                            color = OzColors.AccentPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(actionShape)
+                            .background(OzColors.SurfaceElevated.copy(alpha = 0.90f))
                             .clickable(enabled = !isAuditing, onClick = onAuditAi)
                             .padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
+                            imageVector = Icons.Rounded.FactCheck,
                             contentDescription = "Revisar con IA",
                             tint = OzColors.AccentPrimary,
                             modifier = Modifier.size(14.dp),
@@ -821,7 +983,7 @@ private fun SagaHeroHeader(
                         Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             Text(
                                 text = "OZ ARCHIVE",
-                                style = OzTypography.hudTag.copy(fontSize = 8.sp, letterSpacing = 1.6.sp),
+                                style = OzTypography.hudTag.copy(fontSize = 11.sp, letterSpacing = 1.2.sp),
                                 color = OzColors.AccentPrimary,
                             )
                             Text(
@@ -1149,7 +1311,7 @@ private fun SagaAiAuditCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "✨ ${report.sourceLabel}",
+                        report.sourceLabel,
                         style = OzTypography.meta.copy(fontWeight = FontWeight.Bold),
                         color = OzColors.Cyan,
                     )

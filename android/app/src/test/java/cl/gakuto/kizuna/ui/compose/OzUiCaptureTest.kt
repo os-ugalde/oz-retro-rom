@@ -848,4 +848,35 @@ class OzUiCaptureTest {
         composeRule.waitForIdle()
         composeRule.onRoot().captureRoboImage(captureFile("loader_cartridge_snes"))
     }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
+    fun capture_loading_screen_landscape() {
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
+                RetroPreparationPanel(
+                    state = RetroPreparationUiState(
+                        visible = true,
+                        gameTitle = "Chrono Trigger",
+                        systemId = "snes",
+                        releaseYear = 1995,
+                        platformName = "Super Nintendo",
+                        cachedSynopsis = "Un grupo de viajeros del tiempo recorre distintas eras para cambiar el destino del planeta.",
+                        steps = listOf(
+                            RetroPreparationStep("file", "Archivo", RetroStepStatus.COMPLETE, "Chrono Trigger (USA).sfc"),
+                            RetroPreparationStep("core", "Motor", RetroStepStatus.COMPLETE, "snes9x listo"),
+                            RetroPreparationStep("compatibility", "Sistema", RetroStepStatus.PROCESSING, "Sincronizando juego, motor y controles…"),
+                            RetroPreparationStep("bios", "BIOS", RetroStepStatus.WAITING),
+                            RetroPreparationStep("open", "RetroArch", RetroStepStatus.WAITING),
+                        ),
+                    ),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile("loading_screen_landscape"))
+    }
 }

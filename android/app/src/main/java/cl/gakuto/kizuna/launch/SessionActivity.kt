@@ -28,7 +28,9 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import cl.gakuto.kizuna.OzApplication
 import cl.gakuto.kizuna.R
@@ -142,16 +144,37 @@ class SessionActivity : AppCompatActivity() {
         if (pending != null) begin(pending.game, pending.source, pending.biosSources, pending.resolvedRegion, pending.downloadSet, pending.sourcePlan)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyImmersiveSessionBars()
+        }
+    }
+
+    private fun applyImmersiveSessionBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         preferences = AppPreferences(this)
         returnToExternalLauncher = isExternalBridgeLaunch(intent)
         applySessionOrientation()
+        applyImmersiveSessionBars()
         binding = ActivitySessionBinding.inflate(layoutInflater)
         setContentView(binding.root)
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.setPadding(view.paddingLeft, bars.top, view.paddingRight, bars.bottom)
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(cutout.left, 0, cutout.right, 0)
             insets
         }
         retroArchManager = RetroArchManager(this)
@@ -401,6 +424,7 @@ class SessionActivity : AppCompatActivity() {
     }
 
     private fun showSourceRequired() {
+        binding.preparationCompose.visibility = View.GONE
         showSimpleStage("No encontré una fuente automática", "Biblioteca local")
         binding.helperText.text = if (preferences.romgiAutoEnabled) {
             "MiNERVA e Internet Archive no encontraron una ruta compatible para este sistema. Puedes usar una ROM propia."
@@ -1730,7 +1754,19 @@ class SessionActivity : AppCompatActivity() {
             error("La variante de RetroArch seleccionada no expone una actividad de lanzamiento válida.")
         }
         retroPreparationViewModel.processing("open", "${current.platform} · $coreName")
-        val launch = retroArchManager.buildDirectLaunchIntent(packageName, corePath, entry.absolutePath)
+        val videoProfile = preferences.resolveVideoProfile(current.id, current.systemId)
+        val overrideWritten = retroArchManager.writeNativeGameOverride(
+            packageName = packageName,
+            coreName = coreName,
+            romPath = entry.absolutePath,
+            shader = videoProfile.shader,
+            aspect = videoProfile.aspect,
+        )
+        val launch = retroArchManager.buildDirectLaunchIntent(
+            packageName = packageName,
+            corePath = corePath,
+            romPath = entry.absolutePath,
+        )
         try {
             emulatorLaunched = true
             startActivity(launch)
@@ -1740,12 +1776,14 @@ class SessionActivity : AppCompatActivity() {
                 gameTitle = CatalogFilters.displayTitle(current.title).ifBlank { current.title },
                 systemId = current.systemId,
                 coreName = coreName,
+                shaderLabel = videoProfile.shader.label,
+                aspectLabel = videoProfile.aspect.label,
             )
             markRetroPreparation("open", true, "RetroArch abierto")
             markPlayed(current.id)
             diagnostics.info(
                 "RETROARCH_NATIVE_LAUNCHED",
-                "package=$packageName core=$coreName file=${entry.displayName}",
+                "package=$packageName core=$coreName file=${entry.displayName} shader=${videoProfile.shader.id} aspect=${videoProfile.aspect.id} nativeOverride=$overrideWritten",
             )
         } catch (error: ActivityNotFoundException) {
             emulatorLaunched = false
@@ -1872,13 +1910,16 @@ class SessionActivity : AppCompatActivity() {
         binding.preparationCompose.visibility = View.VISIBLE
         binding.statusText.text = "Cargando juego…"
         val current = game
-        val coverUrl = current?.let {
-            ArtworkResolver.candidates(this, preferences, it).firstOrNull()
-        }
+        val coverUrl = intent.getStringExtra(EXTRA_COVER_URL)?.takeIf { it.isNotBlank() }
+            ?: current?.let { ArtworkResolver.cachedLoadedUrl(it.id) }
+            ?: current?.let { ArtworkResolver.candidates(this, preferences, it).firstOrNull() }
         retroPreparationViewModel.begin(
             gameTitle = current?.let { CatalogFilters.displayTitle(it.title) }.orEmpty(),
             systemId = current?.systemId.orEmpty(),
             coverUrl = coverUrl,
+            releaseYear = current?.year,
+            platformName = current?.platform.orEmpty(),
+            cachedSynopsis = current?.let { preferences.cachedDescription(it.id) },
         )
     }
 
@@ -2351,6 +2392,7 @@ class SessionActivity : AppCompatActivity() {
         const val EXTRA_BACKGROUND_DOWNLOAD = "oz.backgroundDownload"
         const val EXTRA_DOWNLOAD_ONLY = "oz.downloadOnly"
         const val EXTRA_PATCHED_ROM_PATH = "oz.patchedRomPath"
+        const val EXTRA_COVER_URL = "oz.coverUrl"
         const val EXTRA_EXTERNAL_LAUNCHER = "oz.externalLauncher"
         const val EXTRA_IIISU_ROM = "ROM"
         private const val MAX_DESCRIPTOR_BYTES = 128 * 1024
