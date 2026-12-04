@@ -342,11 +342,11 @@ fun OzLibraryScreen(
 
             Spacer(Modifier.height(4.dp))
 
-            // Row 2 (30dp): Console chips LazyRow + discrete count pinned on the right
+            // Row 2: Console chips LazyRow + discrete count pinned on the right
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(30.dp)
+                    .heightIn(min = 32.dp)
                     .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -795,15 +795,18 @@ private fun OzLibraryOverflowButton(
     size: Dp,
 ) {
     val btnShape = remember { RoundedCornerShape(8.dp) }
+    var focused by remember { mutableStateOf(false) }
+    val active = expanded || focused
     Box {
         Box(
             modifier = Modifier
-                .size(size)
+                .sizeIn(minWidth = maxOf(size, 48.dp), minHeight = maxOf(size, 48.dp))
                 .clip(btnShape)
-                .background(if (expanded) OzColors.AccentPrimary.copy(alpha = 0.2f) else OzColors.Surface)
+                .background(if (active) OzColors.AccentPrimary.copy(alpha = 0.2f) else OzColors.Surface)
                 .then(
-                    if (expanded) Modifier.border(1.2.dp, ozHudBorderBrush(0.95f), btnShape) else Modifier,
+                    if (active) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), btnShape) else Modifier,
                 )
+                .onFocusChanged { focused = it.isFocused }
                 .clickable { onExpandedChange(true) },
             contentAlignment = Alignment.Center,
         ) {

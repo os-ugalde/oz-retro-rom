@@ -1106,7 +1106,7 @@ fun OzAchievementToast(
             ) {
                 Text(
                     text = "LOGRO DESBLOQUEADO",
-                    style = OzTypography.hudTag.copy(fontSize = 9.5.sp, letterSpacing = 1.1.sp),
+                    style = OzTypography.hudTag.copy(fontSize = 11.sp, letterSpacing = 0.6.sp),
                     color = goldAccent,
                 )
                 if (hardcore) {
@@ -1122,7 +1122,7 @@ fun OzAchievementToast(
             )
             Text(
                 text = gameTitle,
-                style = OzTypography.meta.copy(fontSize = 10.5.sp),
+                style = OzTypography.meta.copy(fontSize = 11.sp),
                 color = Color(0xFF94A3B8),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

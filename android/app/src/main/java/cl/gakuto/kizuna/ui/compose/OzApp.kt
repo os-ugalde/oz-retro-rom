@@ -773,7 +773,10 @@ private fun OzPcHubButton(
     }
     Box(
         modifier = Modifier
-            .size(size)
+            .sizeIn(minWidth = maxOf(size, 48.dp), minHeight = maxOf(size, 48.dp))
+            .semantics {
+                contentDescription = if (sseConnected) "PC Hub conectado" else "PC Hub desconectado"
+            }
             .clip(shape)
             .background(bg)
             .then(if (focused) Modifier.border(1.4.dp, ozHudBorderBrush(0.95f), shape) else Modifier)
@@ -784,12 +787,12 @@ private fun OzPcHubButton(
     ) {
         OzMonitorGlyph(
             tint = if (sseConnected) OzColors.AccentPrimary else OzColors.TextPrimary,
-            modifier = Modifier.size(size * 0.54f),
+            modifier = Modifier.size(18.dp),
         )
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 4.dp, end = 4.dp)
+                .padding(top = 8.dp, end = 8.dp)
                 .size(6.5.dp)
                 .clip(CircleShape)
                 .background(if (sseConnected) OzColors.Positive else OzColors.TextSecondary.copy(alpha = 0.45f)),
@@ -812,7 +815,7 @@ private fun OzSettingsButton(
     }
     Box(
         modifier = Modifier
-            .size(size)
+            .sizeIn(minWidth = maxOf(size, 48.dp), minHeight = maxOf(size, 48.dp))
             .clip(shape)
             .background(bg)
             .then(if (focused) Modifier.border(1.4.dp, ozHudBorderBrush(0.95f), shape) else Modifier)
@@ -890,7 +893,7 @@ private fun OzSyncButton(
     }
     Box(
         modifier = Modifier
-            .size(size)
+            .sizeIn(minWidth = maxOf(size, 48.dp), minHeight = maxOf(size, 48.dp))
             .clip(shape)
             .background(bg)
             .then(if (focused) Modifier.border(1.4.dp, ozHudBorderBrush(0.95f), shape) else Modifier)
@@ -921,9 +924,9 @@ private fun OzMobileHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(OZ_MOBILE_HEADER_HEIGHT)
+            .heightIn(min = OZ_MOBILE_HEADER_HEIGHT)
             .background(OzColors.Bg.copy(alpha = 0.96f))
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
