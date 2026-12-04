@@ -691,21 +691,19 @@ fun OzHudSearchField(
 ) {
     val shape = remember { RoundedCornerShape(10.dp) }
     var focused by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf(false) }
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val internalFocusRequester = remember { FocusRequester() }
     val activeFocusRequester = focusRequester ?: internalFocusRequester
 
     val dismissEditing: () -> Unit = {
-        editing = false
         GamepadImeGuard.searchFieldFocused = false
         keyboardController?.hide()
         focusManager.clearFocus(force = true)
     }
 
-    androidx.compose.runtime.DisposableEffect(focused, editing) {
-        if (focused || editing) {
+    androidx.compose.runtime.DisposableEffect(focused) {
+        if (focused) {
             GamepadImeGuard.searchFieldFocused = true
             GamepadImeGuard.onDismissSearchInput = dismissEditing
         }
@@ -722,19 +720,17 @@ fun OzHudSearchField(
             .fillMaxWidth()
             .heightIn(min = height)
             .clip(shape)
-            .background(if (focused || editing) OzColors.SurfaceElevated else OzColors.Surface, shape)
+            .background(if (focused) OzColors.SurfaceElevated else OzColors.Surface, shape)
             .then(
-                if (focused || editing) Modifier.border(1.5.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE), shape) else Modifier,
+                if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE), shape) else Modifier,
             )
             .onFocusChanged { state ->
                 focused = state.isFocused || state.hasFocus
-                if (!focused && editing) {
-                    editing = false
+                if (!focused) {
                     keyboardController?.hide()
                 }
             }
             .clickable {
-                editing = true
                 runCatching { activeFocusRequester.requestFocus() }
                 keyboardController?.show()
             }
@@ -744,19 +740,14 @@ fun OzHudSearchField(
                         Key.ButtonA,
                         Key.Enter,
                         Key.DirectionCenter -> {
-                            if (!editing) {
-                                editing = true
-                                runCatching { activeFocusRequester.requestFocus() }
-                                keyboardController?.show()
-                                true
-                            } else {
-                                false
-                            }
+                            runCatching { activeFocusRequester.requestFocus() }
+                            keyboardController?.show()
+                            false
                         }
                         Key.ButtonB,
                         Key.Back,
                         Key.Escape -> {
-                            if (focused || editing) {
+                            if (focused) {
                                 dismissEditing()
                                 true
                             } else {
@@ -792,7 +783,7 @@ fun OzHudSearchField(
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
-                readOnly = !editing,
+                readOnly = false,
                 singleLine = true,
                 textStyle = OzTypography.body.copy(fontSize = 13.sp, color = OzColors.TextPrimary),
                 cursorBrush = SolidColor(OzColors.AccentPrimary),

@@ -355,6 +355,14 @@ fun OzApp(viewModel: OzViewModel) {
             when (shellLayout) {
                 OzShellLayout.LANDSCAPE_HANDHELD -> {
                     val catalogQuery by viewModel.catalogQuery.collectAsStateWithLifecycle()
+                    LaunchedEffect(handheldHudVisible, handheldSearchExpanded, isImeVisible, currentRoute, themeMode) {
+                        if (handheldHudVisible && !handheldSearchExpanded && !isImeVisible) {
+                            kotlinx.coroutines.delay(4_000L)
+                            if (!handheldSearchExpanded && !isImeVisible) {
+                                handheldHudVisible = false
+                            }
+                        }
+                    }
                     Box(Modifier.fillMaxSize()) {
                         // Fullscreen 100% content layer
                         Column(Modifier.fillMaxSize()) {
@@ -362,6 +370,21 @@ fun OzApp(viewModel: OzViewModel) {
                             if (!isImeVisible) {
                                 activitySheet()
                             }
+                        }
+
+                        // Tap outside the HUD top bar to retract immediately without swiping up
+                        if (handheldHudVisible && !handheldSearchExpanded && !isImeVisible) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(top = 56.dp)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) {
+                                        handheldHudVisible = false
+                                    },
+                            )
                         }
 
                         // Ultra-discreet 24dp top edge trigger (swipe down or tap pill handle)
@@ -1103,6 +1126,15 @@ private fun OzHandheldTopBar(
     val current = backStack?.destination
     val navDests = remember { dockDestinations.filter { it.route != TopDestination.Search.route } }
     val pillShape = remember { RoundedCornerShape(999.dp) }
+    val searchFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(searchExpanded) {
+        if (searchExpanded) {
+            runCatching { searchFocusRequester.requestFocus() }
+            keyboardController?.show()
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -1154,6 +1186,7 @@ private fun OzHandheldTopBar(
                     onValueChange = onSearchQueryChange,
                     placeholder = "Buscar juegos o consolas…",
                     height = 40.dp,
+                    focusRequester = searchFocusRequester,
                     onClear = {
                         onClearSearch()
                         onToggleSearch(false)
