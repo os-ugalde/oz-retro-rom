@@ -1948,6 +1948,9 @@ class SessionActivity : AppCompatActivity() {
             }.getOrDefault(false)
             require(readable) { "Android ya no permite leer la ROM guardada en tu biblioteca." }
 
+            if (entry.displayName.endsWith(".cue", ignoreCase = true)) {
+                mirrorCueCompanionTracks(sourceUri, entry.displayName)
+            }
             val mirrored = publicStore.publish(sourceUri, entry.displayName)
             diagnostics.info(
                 "RETROARCH_SAF_COMPAT_MIRROR",
@@ -1955,6 +1958,58 @@ class SessionActivity : AppCompatActivity() {
             )
             mirrored.copy(mediaUri = sourceUri)
         }
+
+    private fun mirrorCueCompanionTracks(sourceUri: Uri, cueDisplayName: String) {
+        val currentGame = game ?: return
+        val cueText = runCatching {
+            contentResolver.openInputStream(sourceUri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        }.getOrNull() ?: return
+        val referencedTracks = RomArchivePreparer.parseCueReferencedFiles(cueText)
+        if (referencedTracks.isEmpty()) return
+
+        val treeUri = preferences.romTreeUriFor(currentGame.systemId) ?: return
+        val selectedRoot = androidx.documentfile.provider.DocumentFile.fromTreeUri(this, treeUri) ?: return
+        val hasSystemTree = preferences.systemRomTreeUri(currentGame.systemId) != null
+        val platformFolder = safeCueFolderName(currentGame.platform.ifBlank { currentGame.systemId })
+        val baseDestination = if (hasSystemTree) {
+            selectedRoot
+        } else {
+            selectedRoot.findFile(platformFolder)?.takeIf { it.isDirectory } ?: selectedRoot
+        }
+        val cueSubfolderName = safeCueFolderName(cueDisplayName.substringBeforeLast('.'))
+        val candidateDirs = listOfNotNull(
+            baseDestination.findFile(cueSubfolderName)?.takeIf { it.isDirectory },
+            baseDestination,
+            if (baseDestination.uri != selectedRoot.uri) {
+                selectedRoot.findFile(cueSubfolderName)?.takeIf { it.isDirectory }
+            } else {
+                null
+            },
+            if (baseDestination.uri != selectedRoot.uri) selectedRoot else null,
+        ).distinctBy { it.uri }
+
+        var mirroredCount = 0
+        referencedTracks.forEach { binName ->
+            val binDoc = candidateDirs.firstNotNullOfOrNull { dir ->
+                dir.findFile(binName)?.takeIf { it.isFile }
+                    ?: dir.listFiles().firstOrNull { it.isFile && it.name.equals(binName, ignoreCase = true) }
+            }
+            if (binDoc != null) {
+                publicStore.publish(binDoc.uri, binName)
+                mirroredCount += 1
+            }
+        }
+        diagnostics.info(
+            "RETROARCH_CUE_TRACKS_MIRRORED",
+            "cue=$cueDisplayName expected=${referencedTracks.size} mirrored=$mirroredCount"
+        )
+    }
+
+    private fun safeCueFolderName(value: String): String = value
+        .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        .trim()
+        .take(80)
+        .ifBlank { "Sistema" }
 
     private suspend fun verifyRetroFileAccess(current: GameEntity, entry: PublicSessionStore.Entry): String = withContext(Dispatchers.IO) {
         val file = File(entry.absolutePath)

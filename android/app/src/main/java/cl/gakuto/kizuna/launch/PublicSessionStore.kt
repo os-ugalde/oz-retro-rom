@@ -34,10 +34,9 @@ class PublicSessionStore(
             context.contentResolver.openOutputStream(uri, "w")?.use { output -> source.inputStream().use { it.copyTo(output) } }
                 ?: error("Android no pudo escribir la sesión temporal.")
             context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-            @Suppress("DEPRECATION")
-            val path = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "OzRetroRom/Sessions/$sessionId/$safe").absolutePath
+            val (resolvedName, path) = resolvePublishedPath(uri, safe)
             created += uri to path
-            Entry(safe, path, uri)
+            Entry(resolvedName, path, uri)
         } else {
             @Suppress("DEPRECATION")
             val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "OzRetroRom/Sessions/$sessionId").apply { mkdirs() }
@@ -76,10 +75,9 @@ class PublicSessionStore(
                 runCatching { context.contentResolver.delete(uri, null, null) }
                 throw error
             }
-            @Suppress("DEPRECATION")
-            val path = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "OzRetroRom/Sessions/$sessionId/$safe").absolutePath
+            val (resolvedName, path) = resolvePublishedPath(uri, safe)
             created += uri to path
-            Entry(safe, path, uri)
+            Entry(resolvedName, path, uri)
         } else {
             @Suppress("DEPRECATION")
             val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "OzRetroRom/Sessions/$sessionId").apply { mkdirs() }
@@ -159,10 +157,39 @@ class PublicSessionStore(
         created.clear()
     }
 
+    private fun resolvePublishedPath(uri: Uri, fallbackName: String): Pair<String, String> {
+        var resolvedName = fallbackName
+        var resolvedPath: String? = null
+        runCatching {
+            val projection = arrayOf(
+                MediaStore.MediaColumns.DATA,
+                MediaStore.MediaColumns.DISPLAY_NAME,
+            )
+            context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val dataIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                    val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                    if (dataIdx >= 0) {
+                        resolvedPath = cursor.getString(dataIdx)?.takeIf { it.isNotBlank() }
+                    }
+                    if (nameIdx >= 0) {
+                        resolvedName = cursor.getString(nameIdx)?.takeIf { it.isNotBlank() } ?: fallbackName
+                    }
+                }
+            }
+        }
+        @Suppress("DEPRECATION")
+        val fallbackPath = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "OzRetroRom/Sessions/$sessionId/$resolvedName",
+        ).absolutePath
+        return resolvedName to (resolvedPath ?: fallbackPath)
+    }
+
     private fun mimeType(name: String) = when (name.substringAfterLast('.', "").lowercase()) {
         "zip" -> "application/zip"
         "iso" -> "application/x-iso9660-image"
-        "cue", "m3u" -> "text/plain"
+        "cue", "m3u" -> "application/octet-stream"
         else -> "application/octet-stream"
     }
 }
