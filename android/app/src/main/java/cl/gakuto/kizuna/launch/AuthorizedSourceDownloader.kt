@@ -683,6 +683,9 @@ class AuthorizedSourceDownloader internal constructor(
             val handle = manager.find(hash)
             val elapsed = elapsedSince(transferStartedAt)
             if (handle == null) {
+                if (elapsed >= METADATA_HARD_TIMEOUT_MS) {
+                    throw java.io.IOException("La red torrent no respondió tras ${METADATA_HARD_TIMEOUT_MS / 1000} s (sin pares activos).")
+                }
                 val connectingSlow = elapsed >= METADATA_WARNING_MS
                 onProgress(
                     Progress(
@@ -699,6 +702,9 @@ class AuthorizedSourceDownloader internal constructor(
             } else {
                 val status = handle.status()
                 val ready = handle.torrentFile() != null
+                if (!ready && elapsed >= METADATA_HARD_TIMEOUT_MS) {
+                    throw java.io.IOException("El torrent no devolvió metadatos tras ${METADATA_HARD_TIMEOUT_MS / 1000} s (pares=${status.numPeers()}).")
+                }
                 val metadataSlow = !ready && elapsed >= METADATA_WARNING_MS
                 onProgress(
                     Progress(
@@ -849,6 +855,7 @@ class AuthorizedSourceDownloader internal constructor(
         private const val DOWNLOAD_TIMEOUT_MS = 6L * 60L * 60L * 1000L
         private const val STALL_WARNING_MS = 30L * 1000L
         private const val METADATA_WARNING_MS = 12L * 1000L
+        private const val METADATA_HARD_TIMEOUT_MS = 45L * 1000L
         private const val STALL_TIMEOUT_MS = 15L * 60L * 1000L
         private val FALLBACK_TRACKERS = listOf(
             "udp://tracker.opentrackr.org:1337/announce",

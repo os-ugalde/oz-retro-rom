@@ -1077,13 +1077,13 @@ fun HylianSettingsScreen(
                     .weight(0.28f)
                     .fillMaxHeight()
                     .background(OzColors.Surface.copy(alpha = if (OzColors.isLightTheme) 0.92f else 0.72f)),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 item {
                     Text(
                         text = "AJUSTES",
-                        style = OzTypography.section.copy(fontSize = 13.sp),
+                        style = OzTypography.section.copy(fontSize = 12.5.sp),
                         color = OzColors.TextPrimary,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                     )
@@ -1095,7 +1095,7 @@ fun HylianSettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 42.dp)
+                            .heightIn(min = 38.dp)
                             .clip(shape)
                             .background(
                                 when {
@@ -1110,7 +1110,7 @@ fun HylianSettingsScreen(
                             )
                             .onFocusChanged { focused = it.isFocused }
                             .clickable { activeCategory = cat }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {

@@ -137,6 +137,31 @@ fun gridColumnsForDensity(
 /**
  * Resilient box-art image with stylized console-themed technical fallback (never a flat grey box).
  */
+/**
+ * Session-scoped verified cover cache shared across Library, Search, and Sagas.
+ * Prevents re-trying dead 404 Libretro URLs on recomposition and deduplicates
+ * automatic SteamGridDB fallbacks when Libretro thumbnails are exhausted.
+ */
+object OzCoverRuntimeCache {
+    private val verifiedUrls = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val sgdbAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun key(systemId: String, cleanTitle: String): String =
+        "${systemId.trim().lowercase(java.util.Locale.ROOT)}|${cleanTitle.trim().lowercase(java.util.Locale.ROOT)}"
+
+    fun get(cacheKey: String): String? = verifiedUrls[cacheKey]
+
+    fun put(cacheKey: String, url: String) {
+        if (url.isNotBlank()) verifiedUrls[cacheKey] = url
+    }
+
+    fun markSgdbAttempted(cacheKey: String): Boolean = sgdbAttempted.add(cacheKey)
+
+    fun resetAttempt(cacheKey: String) {
+        sgdbAttempted.remove(cacheKey)
+    }
+}
+
 @Composable
 fun OzCoverImage(
     candidates: List<String>,
@@ -152,11 +177,42 @@ fun OzCoverImage(
     val context = LocalContext.current
     val consoleVisual = remember(systemId) { ConsolePalette.forSystem(systemId) }
     val cleanTitle = remember(title) { CatalogFilters.displayTitle(title).ifBlank { title } }
-    var candidateIndex by remember(candidates) { mutableStateOf(0) }
-    var loaded by remember(candidates) { mutableStateOf(false) }
-    var exhausted by remember(candidates) { mutableStateOf(candidates.isEmpty()) }
+    val cacheKey = remember(systemId, cleanTitle) { OzCoverRuntimeCache.key(systemId, cleanTitle) }
+    var cachedResolvedUrl by remember(cacheKey) { mutableStateOf(OzCoverRuntimeCache.get(cacheKey)) }
+    val effectiveCandidates = remember(candidates, cachedResolvedUrl) {
+        val hit = cachedResolvedUrl
+        if (!hit.isNullOrBlank()) (listOf(hit) + candidates).distinct() else candidates
+    }
+    var candidateIndex by remember(cacheKey, effectiveCandidates) { mutableStateOf(0) }
+    var loaded by remember(cacheKey) { mutableStateOf(false) }
+    var exhausted by remember(cacheKey, effectiveCandidates) { mutableStateOf(effectiveCandidates.isEmpty()) }
 
-    val activeUrl = if (!exhausted) candidates.getOrNull(candidateIndex) else null
+    // Automatic SteamGridDB fallback whenever Libretro candidates are exhausted (fixes missing covers in Search & Sagas)
+    LaunchedEffect(exhausted, cacheKey) {
+        if (!exhausted || !cachedResolvedUrl.isNullOrBlank()) return@LaunchedEffect
+        val apiKey = cl.gakuto.kizuna.data.AppPreferences(context).steamGridDbApiKey.trim()
+        if (apiKey.isBlank() || cleanTitle.length < 2) return@LaunchedEffect
+        if (!OzCoverRuntimeCache.markSgdbAttempted(cacheKey)) return@LaunchedEffect
+        val sgdbUrl = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val query = cl.gakuto.kizuna.launch.SteamGridDbClient.searchableTitle(cleanTitle)
+                val matches = cl.gakuto.kizuna.launch.SteamGridDbClient.searchGames(query, apiKey)
+                val match = cl.gakuto.kizuna.launch.SteamGridDbClient.pickTrustedSagaMatch(query, matches)
+                    ?: matches.firstOrNull { it.verified }
+                    ?: return@runCatching null
+                cl.gakuto.kizuna.launch.SteamGridDbClient.fetchAssets(match.id, "grids", apiKey)
+                    .firstOrNull()?.url
+            }.getOrNull()
+        }
+        if (!sgdbUrl.isNullOrBlank()) {
+            OzCoverRuntimeCache.put(cacheKey, sgdbUrl)
+            cachedResolvedUrl = sgdbUrl
+            exhausted = false
+            candidateIndex = 0
+        }
+    }
+
+    val activeUrl = if (!exhausted) effectiveCandidates.getOrNull(candidateIndex) else null
 
     Box(
         modifier = modifier.background(
@@ -247,10 +303,11 @@ fun OzCoverImage(
                 modifier = Modifier.fillMaxSize(),
                 onSuccess = {
                     loaded = true
+                    OzCoverRuntimeCache.put(cacheKey, activeUrl)
                     onLoadedUrl(activeUrl)
                 },
                 onError = {
-                    if (candidateIndex < candidates.lastIndex) {
+                    if (candidateIndex < effectiveCandidates.lastIndex) {
                         candidateIndex += 1
                     } else {
                         exhausted = true

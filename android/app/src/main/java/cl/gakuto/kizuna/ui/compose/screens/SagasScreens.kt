@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Launch
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -732,6 +733,62 @@ private fun SagaHeroHeader(
     var franchiseLogoUrl by remember(saga.id) { mutableStateOf(preferences.cachedLogoUrl(sagaLogoKey)) }
     var franchiseHeroes by remember(saga.id) { mutableStateOf<List<String>>(emptyList()) }
     var franchiseLogoLoaded by remember(saga.id, franchiseLogoUrl) { mutableStateOf(false) }
+    val syncScope = androidx.compose.runtime.rememberCoroutineScope()
+    var isSyncingCovers by remember(saga.id) { mutableStateOf(false) }
+    var syncCoverStatus by remember(saga.id) { mutableStateOf<String?>(null) }
+
+    val syncSagaCoversNow: () -> Unit = {
+        if (!isSyncingCovers) {
+            isSyncingCovers = true
+            syncCoverStatus = "Sincronizando…"
+            syncScope.launch(Dispatchers.IO) {
+                runCatching {
+                    val apiKey = preferences.steamGridDbApiKey.trim()
+                    if (apiKey.isNotBlank()) {
+                        val matches = SteamGridDbClient.searchGames(saga.name, apiKey)
+                        val match = SteamGridDbClient.pickTrustedSagaMatch(saga.name, matches)
+                        if (match != null) {
+                            val resolvedLogo = SteamGridDbClient.fetchAssets(match.id, "logos", apiKey).firstOrNull()?.url
+                            if (!resolvedLogo.isNullOrBlank()) {
+                                franchiseLogoUrl = resolvedLogo
+                                preferences.setCachedLogoUrl(sagaLogoKey, resolvedLogo)
+                            }
+                            val heroes = SteamGridDbClient.fetchAssets(match.id, "heroes", apiKey).take(4).map { it.url }.distinct()
+                            if (heroes.isNotEmpty()) franchiseHeroes = heroes
+                        }
+                    }
+                    var resolvedCount = 0
+                    val total = saga.entries.size
+                    saga.entries.forEachIndexed { idx, entry ->
+                        syncCoverStatus = "Carátulas ${idx + 1}/$total"
+                        val cleanEntry = cl.gakuto.kizuna.util.CatalogFilters.displayTitle(entry.title).ifBlank { entry.title }
+                        val cacheKey = cl.gakuto.kizuna.ui.compose.components.OzCoverRuntimeCache.key(entry.consoleKey, cleanEntry)
+                        cl.gakuto.kizuna.ui.compose.components.OzCoverRuntimeCache.resetAttempt(cacheKey)
+                        var winner: String? = null
+                        if (apiKey.isNotBlank()) {
+                            runCatching {
+                                val query = SteamGridDbClient.searchableTitle(cleanEntry)
+                                val matches = SteamGridDbClient.searchGames(query, apiKey)
+                                val match = SteamGridDbClient.pickTrustedSagaMatch(query, matches)
+                                    ?: matches.firstOrNull { it.verified }
+                                if (match != null) {
+                                    winner = SteamGridDbClient.fetchAssets(match.id, "grids", apiKey).firstOrNull()?.url
+                                }
+                            }
+                        }
+                        if (!winner.isNullOrBlank()) {
+                            cl.gakuto.kizuna.ui.compose.components.OzCoverRuntimeCache.put(cacheKey, winner!!)
+                            resolvedCount += 1
+                        }
+                    }
+                    syncCoverStatus = if (resolvedCount > 0) "OK ($resolvedCount/$total)" else "Verificadas"
+                }.onFailure {
+                    syncCoverStatus = "Sin red"
+                }
+                isSyncingCovers = false
+            }
+        }
+    }
 
     androidx.compose.runtime.LaunchedEffect(saga.id, preferences.steamGridDbApiKey) {
         val apiKey = preferences.steamGridDbApiKey.trim()
@@ -801,6 +858,29 @@ private fun SagaHeroHeader(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .clip(actionShape)
+                            .background(OzColors.SurfaceElevated.copy(alpha = 0.90f))
+                            .clickable(enabled = !isSyncingCovers, onClick = syncSagaCoversNow)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = "Sincronizar carátulas de la saga",
+                            tint = OzColors.AccentPrimary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            syncCoverStatus ?: "CARÁTULAS",
+                            style = OzTypography.meta.copy(fontSize = 10.sp),
+                            color = OzColors.AccentPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                     Row(
                         modifier = Modifier
                             .clip(actionShape)

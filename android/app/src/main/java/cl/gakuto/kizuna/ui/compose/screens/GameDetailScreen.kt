@@ -581,13 +581,13 @@ fun GameDetailScreen(
                     }
                 }
 
-                // Right column (68%): Single unified flow — Title -> Primary CTA -> Compact Actions -> Synopsis + Achievements
+                // Right column (68%): Single-window compact console flow — Title -> CTA -> Actions -> Synopsis
                 LazyColumn(
                     modifier = Modifier
                         .weight(0.68f)
                         .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp),
                 ) {
                     item {
                         GameHeaderMetaBlock(

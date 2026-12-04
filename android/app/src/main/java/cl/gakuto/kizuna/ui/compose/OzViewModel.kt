@@ -476,8 +476,9 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                 out += Triple(plan.selectedSource, minerva.detectRegion(), plan)
             }
         }
-        // 4. Silent secondary fallback catalog if none of the primary engines matched
-        if (out.isEmpty()) {
+        // 4. Silent secondary fallback catalog whenever we still lack a direct HTTPS candidate
+        // (prevents PS1 MiNERVA magnets from having no direct HTTP failover if metadata stalls)
+        if (out.none { it.first.isHttp }) {
             runCatching {
                 val catalog = cl.gakuto.kizuna.catalog.RomgiCatalog(
                     context = app,
