@@ -27,9 +27,20 @@ object RetroArchNetworkCommands {
     const val SCREENSHOT = "SCREENSHOT"
     const val QUIT = "QUIT"
 
-    fun saveStateSlot(slot: Int): String = "SAVE_STATE_SLOT ${slot.coerceAtLeast(0)}"
+    /**
+     * Builds the RetroArch UDP command for saving to [slot].
+     * Note: `SAVE_STATE_SLOT <n>` / `LOAD_STATE_SLOT <n>` require RetroArch >= 1.15;
+     * for slot 0 on older builds, RetroArch also accepts `SAVE_STATE` / `LOAD_STATE`.
+     */
+    fun saveStateSlot(slot: Int): String {
+        val safeSlot = slot.coerceAtLeast(0)
+        return if (safeSlot == 0) "SAVE_STATE" else "SAVE_STATE_SLOT $safeSlot"
+    }
 
-    fun loadStateSlot(slot: Int): String = "LOAD_STATE_SLOT ${slot.coerceAtLeast(0)}"
+    fun loadStateSlot(slot: Int): String {
+        val safeSlot = slot.coerceAtLeast(0)
+        return if (safeSlot == 0) "LOAD_STATE" else "LOAD_STATE_SLOT $safeSlot"
+    }
 
     private val crcSuffixRegex = Regex(""",?\s*crc32=([0-9A-Fa-f]{1,16})\s*$""", RegexOption.IGNORE_CASE)
 
@@ -165,24 +176,33 @@ class OverlayCommandCoordinator(
     var pausedByOverlay: Boolean = false
         private set
 
-    suspend fun onMenuOpened(autoPause: Boolean): RetroArchNetworkCommands.RetroArchStatus? =
-        mutex.withLock {
+    @Volatile
+    private var menuIsOpen: Boolean = false
+
+    suspend fun onMenuOpened(autoPause: Boolean): RetroArchNetworkCommands.RetroArchStatus? {
+        menuIsOpen = true
+        return mutex.withLock {
+            if (!menuIsOpen) return@withLock null
             val status = udpClient.queryStatus()
-            if (autoPause && !pausedByOverlay && status?.state != RetroArchNetworkCommands.PlaybackState.PAUSED) {
+            if (menuIsOpen && autoPause && !pausedByOverlay && status?.state != RetroArchNetworkCommands.PlaybackState.PAUSED) {
                 if (udpClient.sendCommand(RetroArchNetworkCommands.PAUSE_TOGGLE)) {
                     pausedByOverlay = true
                 }
             }
             status
         }
+    }
 
-    suspend fun onMenuClosed(): Boolean = mutex.withLock {
-        if (!pausedByOverlay) return@withLock true
-        val sent = udpClient.sendCommand(RetroArchNetworkCommands.PAUSE_TOGGLE)
-        if (sent) {
-            pausedByOverlay = false
+    suspend fun onMenuClosed(): Boolean {
+        menuIsOpen = false
+        return mutex.withLock {
+            if (!pausedByOverlay) return@withLock true
+            val sent = udpClient.sendCommand(RetroArchNetworkCommands.PAUSE_TOGGLE)
+            if (sent) {
+                pausedByOverlay = false
+            }
+            sent
         }
-        sent
     }
 
     suspend fun quickSave(slot: Int): Boolean = mutex.withLock {

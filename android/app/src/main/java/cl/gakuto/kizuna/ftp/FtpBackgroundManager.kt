@@ -63,6 +63,7 @@ object FtpBackgroundManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val transferMutex = Mutex()
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val activeSessions = ConcurrentHashMap<String, FtpClientSession>()
     private val cancelledJobIds = ConcurrentHashMap.newKeySet<String>()
     private val _jobs = MutableStateFlow<List<FtpTransferJob>>(emptyList())
     val jobs: StateFlow<List<FtpTransferJob>> = _jobs
@@ -71,6 +72,7 @@ object FtpBackgroundManager {
 
     fun cancelTransfer(jobId: String) {
         cancelledJobIds.add(jobId)
+        activeSessions.remove(jobId)?.abortSockets()
         activeJobs.remove(jobId)?.cancel(CancellationException("Transferencia FTP cancelada por el usuario"))
         updateJob(jobId) {
             if (it.state == FtpTransferState.QUEUED || it.state == FtpTransferState.UPLOADING) {
@@ -235,6 +237,8 @@ object FtpBackgroundManager {
             notifyProgress(context, jobId, "Enviando ${game.title}", "Conectando con ${target.name}…", 5, ongoing = true)
 
             FtpClientSession(target.host.trim(), target.port).use { ftp ->
+                activeSessions[jobId] = ftp
+                try {
                 ftp.connectAndLogin(target.username.ifBlank { "anonymous" }, target.password)
                 val resolvedDir = ftp.ensureRemoteDir(remoteDir)
                 var completedBeforeCurrent = 0L
@@ -301,6 +305,9 @@ object FtpBackgroundManager {
                     )
                 }
                 notifyProgress(context, jobId, "${game.title} enviado", summaryMsg, 100, ongoing = false)
+                } finally {
+                    activeSessions.remove(jobId)
+                }
             }
         } catch (_: CancellationException) {
             updateJob(jobId) { it.copy(state = FtpTransferState.CANCELLED, message = "Cancelado por el usuario") }
@@ -434,6 +441,7 @@ object FtpBackgroundManager {
         ) {
             val (dataHost, dataPort) = enterPasv()
             val dataSock = Socket()
+            activeDataSocket = dataSock
             dataSock.connect(InetSocketAddress(dataHost, dataPort), timeoutMs)
             dataSock.soTimeout = 30_000
             try {
@@ -456,6 +464,7 @@ object FtpBackgroundManager {
                     out.flush()
                 }
             } finally {
+                activeDataSocket = null
                 runCatching { dataSock.close() }
             }
             val done = readReply()
@@ -508,8 +517,17 @@ object FtpBackgroundManager {
             return code to sb.toString().trim()
         }
 
+        @Volatile
+        private var activeDataSocket: Socket? = null
+
+        fun abortSockets() {
+            runCatching { activeDataSocket?.close() }
+            runCatching { socket?.close() }
+        }
+
         override fun close() {
             runCatching { sendCommand("QUIT") }
+            runCatching { activeDataSocket?.close() }
             runCatching { reader?.close() }
             runCatching { writer?.close() }
             runCatching { socket?.close() }

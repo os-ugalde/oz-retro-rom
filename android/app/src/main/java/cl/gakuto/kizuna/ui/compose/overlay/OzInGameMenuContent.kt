@@ -430,6 +430,7 @@ fun OzInGameMenuContent(
                                 activeAspectLabel = state.activeAspectLabel,
                                 onPrevShader = onPrevShader,
                                 onNextShader = onNextShader,
+                                scrollable = true,
                             )
                             OzOverlayTab.SESSION_TUNING -> OzSessionTuningDeck(
                                 state = state,
@@ -529,6 +530,7 @@ fun OzInGameMenuContent(
                             activeAspectLabel = state.activeAspectLabel,
                             onPrevShader = onPrevShader,
                             onNextShader = onNextShader,
+                            scrollable = false,
                         )
                         OzOverlayTab.SESSION_TUNING -> OzSessionTuningDeck(
                             state = state,
@@ -858,11 +860,12 @@ private fun OzVideoShadersDeck(
     activeAspectLabel: String,
     onPrevShader: () -> Unit,
     onNextShader: () -> Unit,
+    scrollable: Boolean = true,
 ) {
     var lastFeedback by remember { mutableStateOf<String?>(null) }
 
     Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
+        modifier = if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(

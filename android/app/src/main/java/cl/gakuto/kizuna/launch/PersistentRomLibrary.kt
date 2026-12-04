@@ -198,13 +198,51 @@ class PersistentRomLibrary(
             "La carpeta ROMs seleccionada no permite escritura. Vuelve a elegirla en Configuración."
         }
 
-        val destination = if (systemSpecificTree != null) {
+        val baseDestination = if (systemSpecificTree != null) {
             selectedRoot
         } else {
             val folderName = safeFolderName(game.platform.ifBlank { game.systemId })
             selectedRoot.findFile(folderName)?.takeIf { it.isDirectory }
                 ?: selectedRoot.createDirectory(folderName)
                 ?: error("No pude crear la carpeta $folderName dentro de la biblioteca ROMs.")
+        }
+
+        // If prepared is a PS1 .cue descriptor with companion .bin tracks in the same folder,
+        // persist all referenced .bin tracks into a dedicated game subfolder alongside the .cue.
+        val cueCompanions = if (prepared.extension.equals("cue", ignoreCase = true)) {
+            val parent = prepared.parentFile
+            if (parent != null && parent.isDirectory) {
+                val refs = runCatching { RomArchivePreparer.parseCueReferencedFiles(prepared.readText()) }.getOrDefault(emptyList())
+                refs.mapNotNull { ref ->
+                    File(parent, ref).takeIf { it.isFile && it.length() > 0L }
+                }.ifEmpty {
+                    parent.listFiles()?.filter { it.isFile && it.extension.equals("bin", ignoreCase = true) && it.length() > 0L }.orEmpty()
+                }
+            } else {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+
+        val destination = if (cueCompanions.isNotEmpty()) {
+            val bundleFolder = safeFolderName(prepared.nameWithoutExtension.ifBlank { game.title })
+            val subDir = baseDestination.findFile(bundleFolder)?.takeIf { it.isDirectory }
+                ?: baseDestination.createDirectory(bundleFolder)
+                ?: error("No pude crear la subcarpeta $bundleFolder para las pistas del disco.")
+            for (companion in cueCompanions) {
+                val compName = safeFileName(companion.name)
+                val existingComp = subDir.findFile(compName)?.takeIf { it.isFile }
+                if (existingComp == null || existingComp.length() != companion.length()) {
+                    existingComp?.delete()
+                    val compDoc = subDir.createFile(mimeType(compName), compName)
+                        ?: error("No pude guardar la pista $compName del disco PS1.")
+                    writePreparedDurably(compDoc.uri, companion)
+                }
+            }
+            subDir
+        } else {
+            baseDestination
         }
 
         val fileName = safeFileName(prepared.name.ifBlank { "${game.title}.${game.virtualExtension}" })

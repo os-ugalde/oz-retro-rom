@@ -385,13 +385,11 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
 
         serviceScope.launch {
             val sent = coordinator.quickSave(slot)
-            val confirmed = sent && udpClient.queryStatus() != null
-            val stateLabel = if (confirmed) "Confirmado" else "Enviado"
             uiState.update { cur ->
                 cur.copy(
-                    statusBanner = if (sent) "$stateLabel · Slot $slot ($stamp)" else "Error al enviar comando UDP",
+                    statusBanner = if (sent) "Enviado · Slot $slot ($stamp)" else "Error al enviar comando UDP",
                     saveSlots = cur.saveSlots.map { s ->
-                        if (s.slot == slot && sent) s.copy(occupied = true, timestampLabel = "$stateLabel · $stamp") else s
+                        if (s.slot == slot && sent) s.copy(occupied = true, timestampLabel = "Enviado · $stamp") else s
                     },
                 )
             }
@@ -451,20 +449,15 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
     private fun dispatchActionWithFeedback(
         command: String,
         sentLabel: String,
-        confirmedLabel: String,
+        @Suppress("UNUSED_PARAMETER") confirmedLabel: String,
         transformState: (OzInGameOverlayState) -> OzInGameOverlayState = { it },
     ) {
         uiState.update { cur -> transformState(cur).copy(statusBanner = sentLabel) }
         serviceScope.launch {
             val sent = coordinator.sendAction(command)
-            val confirmed = sent && udpClient.queryStatus() != null
             uiState.update { cur ->
                 cur.copy(
-                    statusBanner = when {
-                        !sent -> "Error al enviar comando UDP"
-                        confirmed -> confirmedLabel
-                        else -> sentLabel
-                    },
+                    statusBanner = if (sent) sentLabel else "Error al enviar comando UDP",
                 )
             }
         }

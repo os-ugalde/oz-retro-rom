@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -935,9 +936,14 @@ private fun GameHookSynopsisSection(
     }
     var expanded by remember(game.id, hookText) { mutableStateOf(false) }
     var isOverflowing by remember(game.id, hookText) { mutableStateOf(false) }
-    val showToggle = expanded || isOverflowing || hookText.length > 260
+    val showToggle = expanded || isOverflowing || hookText.length > 160
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         Text(
             text = hookText,
             style = OzTypography.body.copy(fontSize = 14.sp, lineHeight = 21.sp),
@@ -952,21 +958,29 @@ private fun GameHookSynopsisSection(
         )
         if (showToggle) {
             var toggleFocused by remember { mutableStateOf(false) }
-            val toggleShape = remember { RoundedCornerShape(8.dp) }
-            Text(
-                text = if (expanded) "Ver menos" else "Ver más",
-                style = OzTypography.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
-                color = OzColors.AccentPrimary,
+            val toggleShape = remember { RoundedCornerShape(999.dp) }
+            Box(
                 modifier = Modifier
+                    .heightIn(min = 38.dp)
                     .clip(toggleShape)
-                    .background(if (toggleFocused) OzColors.AccentPrimary.copy(alpha = 0.16f) else Color.Transparent)
+                    .background(
+                        if (toggleFocused) OzColors.AccentPrimary.copy(alpha = 0.22f)
+                        else OzColors.AccentPrimary.copy(alpha = 0.12f),
+                    )
                     .then(
-                        if (toggleFocused) Modifier.border(1.2.dp, ozHudBorderBrush(0.95f), toggleShape) else Modifier,
+                        if (toggleFocused) Modifier.border(1.4.dp, ozHudBorderBrush(0.95f), toggleShape) else Modifier,
                     )
                     .onFocusChanged { toggleFocused = it.isFocused }
                     .clickable { expanded = !expanded }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-            )
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = if (expanded) "Ver menos" else "Ver más",
+                    style = OzTypography.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+                    color = OzColors.AccentPrimary,
+                )
+            }
         }
     }
 }

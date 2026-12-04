@@ -129,4 +129,17 @@ class RetroArchVideoConfigTest {
         assertFalse(merged.contains("""network_cmd_enable = "false""""))
         assertFalse(merged.contains("""video_shader_enable = "false""""))
     }
+
+    @Test
+    fun coreOverrideDirectoryNameAndSlangpReferenceMatchRetroArchConventions() {
+        assertEquals("PCSX-ReARMed", RetroArchConfigBuilder.coreOverrideDirectoryName("pcsx_rearmed_libretro_android.so"))
+        assertEquals("Snes9x", RetroArchConfigBuilder.coreOverrideDirectoryName("snes9x_libretro_android.so"))
+        assertEquals("mGBA", RetroArchConfigBuilder.coreOverrideDirectoryName("mgba_libretro_android.so"))
+        assertEquals("FinalBurn Neo", RetroArchConfigBuilder.coreOverrideDirectoryName("fbneo_libretro_android.so"))
+        assertEquals(
+            "#reference \"/data/user/0/com.retroarch.aarch64/shaders/shaders_slang/crt/crt-easymode.slangp\"\n",
+            RetroArchConfigBuilder.buildSlangpReference(dataDir, RetroShaderPreset.CRT_EASYMODE),
+        )
+        assertEquals(null, RetroArchConfigBuilder.buildSlangpReference(dataDir, RetroShaderPreset.NONE))
+    }
 }

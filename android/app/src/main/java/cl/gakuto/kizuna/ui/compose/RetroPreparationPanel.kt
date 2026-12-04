@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -491,15 +492,15 @@ fun RetroPreparationPanel(state: RetroPreparationUiState, modifier: Modifier = M
                     }
                 }
 
-                // 4. Bottom "Sobre este juego" / "¿Sabías que...?" bar (max 4 lines, >= 12.sp, zero truncation)
+                // 4. Bottom "Sobre este juego" / "¿Sabías que...?" bar (max 5 lines, flexible height, zero truncation)
                 Column(
-                    modifier = if (isLandscape) {
+                    modifier = (if (isLandscape) {
                         Modifier.widthIn(max = 560.dp)
                     } else {
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 8.dp)
-                    },
+                    }).wrapContentHeight(),
                     horizontalAlignment = if (isLandscape) Alignment.Start else Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
@@ -514,7 +515,7 @@ fun RetroPreparationPanel(state: RetroPreparationUiState, modifier: Modifier = M
                         style = OzTypography.body.copy(fontSize = 12.sp, lineHeight = 18.sp),
                         color = OzColors.TextSecondary,
                         textAlign = if (isLandscape) TextAlign.Start else TextAlign.Center,
-                        maxLines = 4,
+                        maxLines = 5,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

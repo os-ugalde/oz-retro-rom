@@ -49,7 +49,23 @@ object RomArchivePreparer {
         extracted.file
     }
 
-    internal data class PreparedZipEntry(val entryName: String, val file: File)
+    internal data class PreparedZipEntry(
+        val entryName: String,
+        val file: File,
+        val companionFiles: List<File> = emptyList(),
+    )
+
+    private val CUE_FILE_REGEX = Regex("""^\s*FILE\s+(?:"([^"]+)"|(\S+))\s+""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
+
+    /** Extracts referenced track filenames from a `.cue` descriptor (e.g. `FILE "Game (Track 1).bin" BINARY`). */
+    internal fun parseCueReferencedFiles(cueText: String): List<String> =
+        CUE_FILE_REGEX.findAll(cueText)
+            .mapNotNull { match ->
+                val raw = match.groupValues[1].ifBlank { match.groupValues[2] }.trim()
+                raw.substringAfterLast('/').substringAfterLast('\\').takeIf { it.isNotBlank() }
+            }
+            .distinct()
+            .toList()
 
     /** Pure host-testable ZIP contract used by the Android session-store adapter above. */
     internal fun prepareZip(
@@ -60,31 +76,47 @@ object RomArchivePreparer {
     ): PreparedZipEntry {
         require(downloaded.isFile) { "El ZIP descargado no existe." }
         return ZipFile(downloaded).use { zip ->
+            val allFiles = zip.entries().asSequence().filterNot { it.isDirectory }.toList()
             val nativeExtensions = nativeExtensions(systemId)
-            val candidates = zip.entries().asSequence()
-                .filterNot { it.isDirectory }
-                .filter { entry ->
-                    val extension = entry.name.substringAfterLast('.', "").lowercase(Locale.ROOT)
-                    extension in nativeExtensions
-                }
-                .toList()
+            val candidates = allFiles.filter { entry ->
+                val extension = entry.name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                extension in nativeExtensions
+            }
 
             require(candidates.isNotEmpty()) {
                 "El ZIP descargado no contiene una ROM compatible para $platform."
             }
 
             if (systemId == "ps1") {
-                // One selected download represents one disc. Never guess a disc/release by size,
-                // or discard companion tracks. Bundle persistence is deliberately still unsupported.
-                require(candidates.size == 1 &&
-                    candidates.single().name.substringAfterLast('.', "").lowercase(Locale.ROOT) in
-                    setOf("chd", "iso", "pbp") &&
-                    zip.entries().asSequence().none {
-                        !it.isDirectory && it.name.substringAfterLast('.', "").lowercase(Locale.ROOT) in
-                            setOf("cue", "bin", "gdi", "m3u")
-                    }) {
-                    "El ZIP PS1 debe contener un único disco CHD, ISO o PBP sin pistas ni listas adicionales. " +
-                        "Selecciona una fuente autocontenida por disco; Oz conserva el ZIP para revisión."
+                val cueEntries = allFiles.filter {
+                    it.name.substringAfterLast('.', "").lowercase(Locale.ROOT) == "cue"
+                }
+                val binEntries = allFiles.filter {
+                    it.name.substringAfterLast('.', "").lowercase(Locale.ROOT) == "bin"
+                }
+                if (cueEntries.size == 1 && binEntries.isNotEmpty()) {
+                    return@use extractPs1CueBinBundle(
+                        zip = zip,
+                        cueEntry = cueEntries.single(),
+                        binEntries = binEntries,
+                        platform = platform,
+                        downloaded = downloaded,
+                        targetForName = targetForName,
+                    )
+                }
+
+                // Single self-contained PS1 disc (CHD, ISO, PBP)
+                require(
+                    candidates.size == 1 &&
+                        candidates.single().name.substringAfterLast('.', "").lowercase(Locale.ROOT) in
+                        setOf("chd", "iso", "pbp") &&
+                        allFiles.none {
+                            it.name.substringAfterLast('.', "").lowercase(Locale.ROOT) in
+                                setOf("cue", "bin", "gdi", "m3u")
+                        },
+                ) {
+                    "El ZIP PS1 debe contener un único disco CHD, ISO, PBP o un conjunto válido CUE + BIN. " +
+                        "Oz conserva el ZIP para revisión."
                 }
             }
 
@@ -218,11 +250,102 @@ object RomArchivePreparer {
         else -> legacyNativeExtensions(systemId).firstOrNull().orEmpty()
     }
 
+    private fun extractPs1CueBinBundle(
+        zip: ZipFile,
+        cueEntry: java.util.zip.ZipEntry,
+        binEntries: List<java.util.zip.ZipEntry>,
+        platform: String,
+        downloaded: File,
+        targetForName: (String) -> File,
+    ): PreparedZipEntry {
+        require(isSafeArchiveEntryName(cueEntry.name)) { "El ZIP contiene una ruta CUE no válida." }
+        binEntries.forEach { entry ->
+            require(isSafeArchiveEntryName(entry.name)) { "El ZIP contiene una ruta BIN no válida." }
+        }
+        val maxBytes = extractionLimit("ps1")
+        val declaredTotal = (listOf(cueEntry) + binEntries).sumOf { it.size.coerceAtLeast(0L) }
+        if (declaredTotal > 0L) {
+            require(declaredTotal <= maxBytes) {
+                "El disco PS1 dentro del ZIP excede el límite de seguridad para $platform."
+            }
+        }
+
+        val cueLeaf = cueEntry.name.substringAfterLast('/').substringAfterLast('\\')
+        require(cueLeaf.isNotBlank() && cueLeaf != "." && cueLeaf != "..") {
+            "El archivo CUE dentro del ZIP no tiene un nombre válido."
+        }
+        val probeTarget = targetForName(cueLeaf)
+        val bundleDir = File(
+            probeTarget.parentFile ?: downloaded.parentFile ?: File("."),
+            cueLeaf.substringBeforeLast('.').replace(Regex("""[<>:"/\\|?*]"""), "_").ifBlank { "ps1_disc" },
+        )
+        bundleDir.mkdirs()
+
+        if (declaredTotal > 0L) {
+            RomPayloadPolicy.requireSpace(bundleDir, RomPayloadPolicy.requiredExtractionBytes(declaredTotal))
+        }
+
+        var cumulativeBytes = 0L
+        fun copyEntry(entry: java.util.zip.ZipEntry, destination: File) {
+            zip.getInputStream(entry).buffered().use { input ->
+                FileOutputStream(destination, false).buffered().use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        cumulativeBytes += read
+                        require(cumulativeBytes <= maxBytes) {
+                            "La ROM extraída excede el límite de seguridad para $platform."
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                }
+            }
+        }
+
+        val cueFile = File(bundleDir, cueLeaf)
+        val extractedBins = mutableListOf<File>()
+        try {
+            copyEntry(cueEntry, cueFile)
+            val cueText = cueFile.readText(Charsets.UTF_8)
+            val referenced = parseCueReferencedFiles(cueText)
+
+            binEntries.forEach { binEntry ->
+                val binLeaf = binEntry.name.substringAfterLast('/').substringAfterLast('\\')
+                require(binLeaf.isNotBlank() && binLeaf != "." && binLeaf != "..") {
+                    "Una pista BIN dentro del ZIP no tiene nombre válido."
+                }
+                val binFile = File(bundleDir, binLeaf)
+                copyEntry(binEntry, binFile)
+                require(binFile.length() > 0L) { "La pista $binLeaf extraída está vacía." }
+                extractedBins += binFile
+            }
+
+            if (referenced.isNotEmpty()) {
+                val extractedNames = extractedBins.map { it.name.lowercase(Locale.ROOT) }.toSet()
+                val missing = referenced.filterNot { it.lowercase(Locale.ROOT) in extractedNames }
+                require(missing.isEmpty()) {
+                    "Al ZIP PS1 le faltan pistas referenciadas por el .cue: ${missing.joinToString()}"
+                }
+            }
+            require(extractedBins.isNotEmpty()) { "El ZIP PS1 no contiene pistas .bin válidas." }
+        } catch (err: Throwable) {
+            runCatching { cueFile.delete() }
+            extractedBins.forEach { runCatching { it.delete() } }
+            throw err
+        }
+
+        return PreparedZipEntry(cueEntry.name, cueFile, companionFiles = extractedBins)
+    }
+
     internal fun requiresUnsupportedBundlePersistence(
         systemId: String,
         candidateExtensions: Set<String>,
     ): Boolean {
         if (systemId !in MULTI_FILE_OPTICAL_SYSTEMS) return false
+        if (systemId == "ps1" && "cue" in candidateExtensions && "gdi" !in candidateExtensions) {
+            return false
+        }
         return candidateExtensions.any { it in MULTI_FILE_DESCRIPTOR_EXTENSIONS }
     }
 

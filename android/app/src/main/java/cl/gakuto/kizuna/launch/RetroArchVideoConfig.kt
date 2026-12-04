@@ -155,6 +155,55 @@ object RetroArchConfigBuilder {
     const val DEFAULT_NETWORK_CMD_PORT = 55355
     const val OVERRIDE_FILE_NAME = "oz_launch_override.cfg"
 
+    /**
+     * Maps libretro Android core filenames to RetroArch's official per-core override directory name
+     * under `/storage/emulated/0/RetroArch/config/<CoreName>/`.
+     */
+    fun coreOverrideDirectoryName(coreName: String): String {
+        val stem = coreName.substringAfterLast('/')
+            .removeSuffix("_libretro_android.so")
+            .removeSuffix("_libretro.so")
+            .removeSuffix(".so")
+            .trim()
+            .lowercase(Locale.ROOT)
+        return when (stem) {
+            "pcsx_rearmed" -> "PCSX-ReARMed"
+            "swanstation" -> "SwanStation"
+            "mednafen_psx_hw", "beetle_psx_hw" -> "Beetle PSX HW"
+            "mednafen_psx", "beetle_psx" -> "Beetle PSX"
+            "snes9x" -> "Snes9x"
+            "snes9x2010" -> "Snes9x 2010"
+            "bsnes" -> "bsnes"
+            "mgba" -> "mGBA"
+            "vba_next" -> "VBA Next"
+            "gambatte" -> "Gambatte"
+            "mupen64plus_next_gles3", "mupen64plus_next_gles2", "mupen64plus_next" -> "Mupen64Plus-Next"
+            "parallel_n64" -> "ParaLLEl N64"
+            "fbneo" -> "FinalBurn Neo"
+            "mame2003_plus" -> "MAME 2003-Plus"
+            "genesis_plus_gx" -> "Genesis Plus GX"
+            "picodrive" -> "PicoDrive"
+            "flycast" -> "Flycast"
+            "nestopia" -> "Nestopia"
+            "fceumm" -> "FCEUmm"
+            "ppsspp" -> "PPSSPP"
+            "melonds" -> "melonDS"
+            "desmume" -> "DeSmuME"
+            "dolphin" -> "Dolphin"
+            "mednafen_pce_fast" -> "Beetle PCE Fast"
+            "mednafen_saturn" -> "Beetle Saturn"
+            "yabasanshiro" -> "YabaSanshiro"
+            "stella" -> "Stella"
+            else -> stem.ifBlank { "RetroArch" }
+        }
+    }
+
+    /** Builds the native `.slangp` reference preset file content for Vulkan shaders. */
+    fun buildSlangpReference(dataDir: String, shader: RetroShaderPreset): String? {
+        val shaderPath = resolveShaderPath(dataDir, shader) ?: return null
+        return "#reference \"$shaderPath\"\n"
+    }
+
     fun resolveShaderPath(dataDir: String, preset: RetroShaderPreset): String? {
         val relative = preset.slangRelativePath ?: return null
         val cleanRoot = dataDir.trim().trimEnd('/')

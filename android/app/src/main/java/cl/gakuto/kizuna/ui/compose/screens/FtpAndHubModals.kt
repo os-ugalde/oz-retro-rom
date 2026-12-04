@@ -374,7 +374,10 @@ fun FtpConfigModal(
                                 compact = true,
                                 onClick = {
                                     updateItem(
-                                        item.copy(basePath = FtpTargetConfig.EMUELEC_DEFAULT_BASE)
+                                        item.copy(
+                                            basePath = FtpTargetConfig.EMUELEC_DEFAULT_BASE,
+                                            pathOverrides = emptyMap(),
+                                        )
                                             .withConsoleOverride("ps1", "${FtpTargetConfig.EMUELEC_DEFAULT_BASE}/psx")
                                             .withConsoleOverride("dreamcast", "${FtpTargetConfig.EMUELEC_DEFAULT_BASE}/dreamcast"),
                                     )

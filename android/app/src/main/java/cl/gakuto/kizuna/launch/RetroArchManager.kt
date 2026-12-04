@@ -143,67 +143,68 @@ class RetroArchManager(private val context: Context) {
     }
 
     /**
-     * Generates a launch-specific RetroArch `.cfg` file that preserves the user's readable base
-     * configuration while applying real Vulkan `.slangp` shader, aspect ratio, integer scale,
-     * and UDP network command overrides.
+     * Writes native RetroArch per-game override files under
+     * `/storage/emulated/0/RetroArch/config/<CoreName>/<RomBaseName>.cfg` (and `.slangp` when a
+     * Vulkan shader preset is enabled). RetroArch layers these overrides automatically on top of
+     * the user's intact `retroarch.cfg` without ever replacing or resetting their configuration.
      */
-    fun prepareLaunchConfigFile(
+    fun writeNativeGameOverride(
         packageName: String,
+        coreName: String,
+        romPath: String,
         shader: RetroShaderPreset,
         aspect: RetroAspectPreset,
-    ): String {
-        val defaultPath = defaultConfigPath(packageName)
+    ): Boolean {
         val dataDir = runCatching {
             context.packageManager.getApplicationInfoCompat(packageName).dataDir
         }.getOrElse { "/data/user/0/$packageName" }
 
+        val romBaseName = File(romPath).nameWithoutExtension.trim()
+        if (romBaseName.isBlank()) return false
+
+        val coreDirName = RetroArchConfigBuilder.coreOverrideDirectoryName(coreName)
         val externalRoot = Environment.getExternalStorageDirectory()
-        val baseCandidates = listOf(
-            File(defaultPath),
-            File(externalRoot, "RetroArch/$RETROARCH_CONFIG_FILE"),
-            File(externalRoot, "RetroArch/config/$RETROARCH_CONFIG_FILE"),
-        )
-        val baseText = baseCandidates.firstOrNull { it.isFile && it.canRead() }
-            ?.let { file -> runCatching { file.readText() }.getOrNull() }
+        val coreConfigDir = File(externalRoot, "RetroArch/config/$coreDirName")
 
         val overrides = RetroArchConfigBuilder.buildOverrides(
             dataDir = dataDir,
             shader = shader,
             aspect = aspect,
         )
-        val merged = RetroArchConfigBuilder.mergeConfigText(baseText, overrides)
+        val cfgText = RetroArchConfigBuilder.mergeConfigText(null, overrides)
+        val slangpRef = RetroArchConfigBuilder.buildSlangpReference(dataDir, shader)
 
-        val outputCandidates = listOfNotNull(
-            File(externalRoot, "RetroArch/config/${RetroArchConfigBuilder.OVERRIDE_FILE_NAME}"),
-            context.getExternalFilesDir(null)?.let { File(it, RetroArchConfigBuilder.OVERRIDE_FILE_NAME) },
-            File(context.cacheDir, RetroArchConfigBuilder.OVERRIDE_FILE_NAME),
-        )
-        for (target in outputCandidates) {
-            val written = runCatching {
-                target.parentFile?.mkdirs()
-                target.writeText(merged)
-                target.isFile && target.length() > 0L
-            }.getOrDefault(false)
-            if (written) return target.absolutePath
-        }
-        return defaultPath
+        return runCatching {
+            coreConfigDir.mkdirs()
+            val cfgFile = File(coreConfigDir, "$romBaseName.cfg")
+            cfgFile.writeText(cfgText)
+
+            val slangpFile = File(coreConfigDir, "$romBaseName.slangp")
+            if (slangpRef != null) {
+                slangpFile.writeText(slangpRef)
+            } else if (slangpFile.exists()) {
+                slangpFile.delete()
+            }
+            cfgFile.isFile && cfgFile.length() > 0L
+        }.getOrDefault(false)
     }
 
     /**
      * Reproduces the parameters prepared by RetroArch's own
      * MainMenuActivity.startRetroActivity(), so Oz does not depend on iiSU.
+     * Always passes RetroArch's own `defaultConfigPath` so the user's `retroarch.cfg` is never
+     * wiped or bypassed under Android 16 Scoped Storage.
      */
     fun buildDirectLaunchIntent(
         packageName: String,
         corePath: String,
         romPath: String,
-        configFileOverride: String? = null,
     ): Intent {
         val externalRoot = Environment.getExternalStorageDirectory().absolutePath
         val targetInfo = context.packageManager.getApplicationInfoCompat(packageName)
         val dataDir = targetInfo.dataDir
         val sourceApk = targetInfo.sourceDir
-        val configFile = configFileOverride?.takeIf(String::isNotBlank) ?: defaultConfigPath(packageName)
+        val configFile = defaultConfigPath(packageName)
         val ime = Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.DEFAULT_INPUT_METHOD,

@@ -244,18 +244,20 @@ fun OzLibraryScreen(
             viewModel.setLibrarySection(LIBRARY_SECTIONS[next])
         }
     }
+    val currentShiftSection by androidx.compose.runtime.rememberUpdatedState(shiftSection)
 
     LaunchedEffect(Unit) {
         GamepadInputBus.triggerEdges.collect { edge ->
             when (edge) {
-                GamepadTriggerEdge.L2_PRESSED -> shiftSection(-1)
-                GamepadTriggerEdge.R2_PRESSED -> shiftSection(+1)
+                GamepadTriggerEdge.L2_PRESSED -> currentShiftSection(-1)
+                GamepadTriggerEdge.R2_PRESSED -> currentShiftSection(+1)
             }
         }
     }
 
     LaunchedEffect(isGridView, games.itemCount, section, activePlatform) {
-        if (games.itemCount > 0 && targetFocusIndex in 0 until games.itemCount) {
+        val searchActive = cl.gakuto.kizuna.ui.compose.components.GamepadImeGuard.searchFieldFocused || query.isNotBlank()
+        if (!searchActive && games.itemCount > 0 && targetFocusIndex in 0 until games.itemCount) {
             if (isGridView) {
                 runCatching { gridState.scrollToItem(targetFocusIndex) }
             } else {

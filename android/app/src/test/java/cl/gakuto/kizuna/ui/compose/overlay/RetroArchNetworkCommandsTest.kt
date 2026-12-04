@@ -115,7 +115,9 @@ class RetroArchNetworkCommandsTest {
         openJob.await()
         closeJob.await()
 
-        assertEquals(listOf("GET_STATUS", "PAUSE_TOGGLE", "PAUSE_TOGGLE"), client.sentCommands)
+        // Closing while GET_STATUS is still in-flight cancels the pending auto-pause
+        // so RetroArch never receives a redundant double PAUSE_TOGGLE.
+        assertEquals(listOf("GET_STATUS"), client.sentCommands)
         assertFalse(coordinator.pausedByOverlay)
     }
 

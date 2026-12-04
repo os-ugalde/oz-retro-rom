@@ -359,6 +359,19 @@ fun OzControllerTestDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        val dialogView = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.DisposableEffect(dialogView) {
+            val rootView = dialogView.rootView ?: dialogView
+            val listener = android.view.View.OnGenericMotionListener { _, motionEvent ->
+                GamepadInputBus.onGenericMotionEvent(motionEvent)
+            }
+            rootView.setOnGenericMotionListener(listener)
+            dialogView.setOnGenericMotionListener(listener)
+            onDispose {
+                rootView.setOnGenericMotionListener(null)
+                dialogView.setOnGenericMotionListener(null)
+            }
+        }
         val shape = remember { RoundedCornerShape(16.dp) }
         Column(
             modifier = Modifier

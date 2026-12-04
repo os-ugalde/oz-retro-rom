@@ -424,6 +424,7 @@ class SessionActivity : AppCompatActivity() {
     }
 
     private fun showSourceRequired() {
+        binding.preparationCompose.visibility = View.GONE
         showSimpleStage("No encontré una fuente automática", "Biblioteca local")
         binding.helperText.text = if (preferences.romgiAutoEnabled) {
             "MiNERVA e Internet Archive no encontraron una ruta compatible para este sistema. Puedes usar una ROM propia."
@@ -1754,8 +1755,10 @@ class SessionActivity : AppCompatActivity() {
         }
         retroPreparationViewModel.processing("open", "${current.platform} · $coreName")
         val videoProfile = preferences.resolveVideoProfile(current.id, current.systemId)
-        val launchConfigPath = retroArchManager.prepareLaunchConfigFile(
+        val overrideWritten = retroArchManager.writeNativeGameOverride(
             packageName = packageName,
+            coreName = coreName,
+            romPath = entry.absolutePath,
             shader = videoProfile.shader,
             aspect = videoProfile.aspect,
         )
@@ -1763,7 +1766,6 @@ class SessionActivity : AppCompatActivity() {
             packageName = packageName,
             corePath = corePath,
             romPath = entry.absolutePath,
-            configFileOverride = launchConfigPath,
         )
         try {
             emulatorLaunched = true
@@ -1781,7 +1783,7 @@ class SessionActivity : AppCompatActivity() {
             markPlayed(current.id)
             diagnostics.info(
                 "RETROARCH_NATIVE_LAUNCHED",
-                "package=$packageName core=$coreName file=${entry.displayName} shader=${videoProfile.shader.id} aspect=${videoProfile.aspect.id} cfg=$launchConfigPath",
+                "package=$packageName core=$coreName file=${entry.displayName} shader=${videoProfile.shader.id} aspect=${videoProfile.aspect.id} nativeOverride=$overrideWritten",
             )
         } catch (error: ActivityNotFoundException) {
             emulatorLaunched = false

@@ -260,6 +260,8 @@ fun OzApp(viewModel: OzViewModel) {
 
     val density = androidx.compose.ui.platform.LocalDensity.current
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+    val rootKeyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val rootFocusManager = androidx.compose.ui.platform.LocalFocusManager.current
     var handheldSearchExpanded by remember { mutableStateOf(false) }
     var handheldHudVisible by remember { mutableStateOf(false) }
     var isLandscapeHandheld by remember { mutableStateOf(false) }
@@ -323,7 +325,13 @@ fun OzApp(viewModel: OzViewModel) {
                         )
                         when {
                             backDecision == cl.gakuto.kizuna.ui.compose.components.BackNavigationAction.DISMISS_IME_AND_CLEAR_FOCUS -> {
-                                cl.gakuto.kizuna.ui.compose.components.GamepadImeGuard.onDismissSearchInput?.invoke()
+                                val customDismiss = cl.gakuto.kizuna.ui.compose.components.GamepadImeGuard.onDismissSearchInput
+                                if (customDismiss != null) {
+                                    customDismiss.invoke()
+                                } else {
+                                    rootKeyboardController?.hide()
+                                    rootFocusManager.clearFocus(force = true)
+                                }
                                 true
                             }
                             handheldSearchExpanded -> { handheldSearchExpanded = false; true }
@@ -387,41 +395,36 @@ fun OzApp(viewModel: OzViewModel) {
                             )
                         }
 
-                        // Ultra-discreet 24dp top edge trigger (swipe down or tap pill handle)
+                        // Discreet top-left menu pill below Android's system gesture zone (never conflicts with notification shade)
                         if (!handheldHudVisible) {
+                            val triggerShape = remember { RoundedCornerShape(999.dp) }
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .fillMaxWidth()
-                                    .height(24.dp)
-                                    .pointerInput(Unit) {
-                                        var dragSum = 0f
-                                        detectVerticalDragGestures(
-                                            onDragStart = { dragSum = 0f },
-                                            onVerticalDrag = { _, dragAmount ->
-                                                dragSum += dragAmount
-                                                if (dragSum > 22.dp.toPx()) {
-                                                    handheldHudVisible = true
-                                                }
-                                            },
-                                        )
-                                    },
-                                contentAlignment = Alignment.TopCenter,
+                                    .align(Alignment.TopStart)
+                                    .padding(top = 12.dp, start = 12.dp)
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                    .semantics { contentDescription = "Abrir menú superior de OZ" }
+                                    .clip(triggerShape)
+                                    .clickable { handheldHudVisible = true },
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(
+                                Row(
                                     modifier = Modifier
-                                        .sizeIn(minWidth = 64.dp, minHeight = 24.dp)
-                                        .semantics { contentDescription = "Mostrar menú superior de OZ" }
-                                        .clickable { handheldHudVisible = true }
-                                        .padding(top = 5.dp),
-                                    contentAlignment = Alignment.TopCenter,
+                                        .clip(triggerShape)
+                                        .background(
+                                            if (OzColors.isLightTheme) OzColors.Surface.copy(alpha = 0.86f)
+                                            else OzColors.SurfaceElevated.copy(alpha = 0.80f),
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(38.dp)
-                                            .height(3.5.dp)
-                                            .clip(CircleShape)
-                                            .background(OzColors.TextSecondary.copy(alpha = 0.38f)),
+                                    OzBrandEmblem(size = 18.dp, circular = true, glow = false)
+                                    Text(
+                                        text = "MENÚ",
+                                        style = OzTypography.meta.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                                        color = OzColors.TextPrimary.copy(alpha = 0.88f),
+                                        maxLines = 1,
                                     )
                                 }
                             }
