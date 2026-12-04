@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -145,6 +146,8 @@ fun gridColumnsForDensity(
 object OzCoverRuntimeCache {
     private val verifiedUrls = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val sgdbAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val _revision = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val revision: kotlinx.coroutines.flow.StateFlow<Int> = _revision
 
     fun key(systemId: String, cleanTitle: String): String =
         "${systemId.trim().lowercase(java.util.Locale.ROOT)}|${cleanTitle.trim().lowercase(java.util.Locale.ROOT)}"
@@ -152,7 +155,16 @@ object OzCoverRuntimeCache {
     fun get(cacheKey: String): String? = verifiedUrls[cacheKey]
 
     fun put(cacheKey: String, url: String) {
-        if (url.isNotBlank()) verifiedUrls[cacheKey] = url
+        if (url.isNotBlank()) {
+            val prev = verifiedUrls.put(cacheKey, url)
+            if (prev != url) {
+                _revision.value = _revision.value + 1
+            }
+        }
+    }
+
+    fun notifyUpdated() {
+        _revision.value = _revision.value + 1
     }
 
     fun markSgdbAttempted(cacheKey: String): Boolean = sgdbAttempted.add(cacheKey)
@@ -178,17 +190,18 @@ fun OzCoverImage(
     val consoleVisual = remember(systemId) { ConsolePalette.forSystem(systemId) }
     val cleanTitle = remember(title) { CatalogFilters.displayTitle(title).ifBlank { title } }
     val cacheKey = remember(systemId, cleanTitle) { OzCoverRuntimeCache.key(systemId, cleanTitle) }
-    var cachedResolvedUrl by remember(cacheKey) { mutableStateOf(OzCoverRuntimeCache.get(cacheKey)) }
+    val cacheRevision by OzCoverRuntimeCache.revision.collectAsState()
+    val cachedResolvedUrl = remember(cacheKey, cacheRevision) { OzCoverRuntimeCache.get(cacheKey) }
     val effectiveCandidates = remember(candidates, cachedResolvedUrl) {
         val hit = cachedResolvedUrl
         if (!hit.isNullOrBlank()) (listOf(hit) + candidates).distinct() else candidates
     }
     var candidateIndex by remember(cacheKey, effectiveCandidates) { mutableStateOf(0) }
-    var loaded by remember(cacheKey) { mutableStateOf(false) }
+    var loaded by remember(cacheKey, cachedResolvedUrl) { mutableStateOf(false) }
     var exhausted by remember(cacheKey, effectiveCandidates) { mutableStateOf(effectiveCandidates.isEmpty()) }
 
     // Automatic SteamGridDB fallback whenever Libretro candidates are exhausted (fixes missing covers in Search & Sagas)
-    LaunchedEffect(exhausted, cacheKey) {
+    LaunchedEffect(exhausted, cacheKey, cacheRevision) {
         if (!exhausted || !cachedResolvedUrl.isNullOrBlank()) return@LaunchedEffect
         val apiKey = cl.gakuto.kizuna.data.AppPreferences(context).steamGridDbApiKey.trim()
         if (apiKey.isBlank() || cleanTitle.length < 2) return@LaunchedEffect
@@ -206,7 +219,6 @@ fun OzCoverImage(
         }
         if (!sgdbUrl.isNullOrBlank()) {
             OzCoverRuntimeCache.put(cacheKey, sgdbUrl)
-            cachedResolvedUrl = sgdbUrl
             exhausted = false
             candidateIndex = 0
         }

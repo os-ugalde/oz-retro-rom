@@ -114,6 +114,146 @@ fun OzHomeScreen(
         OzShellLayout.PORTRAIT_PHONE -> 138.dp
     }
 
+    if (isLandscape) {
+        var activeTab by remember { mutableStateOf(0) }
+        val tabLabels = remember { listOf("Destacado", "Continuar", "Consolas") }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(OzColors.Bg)
+                .padding(top = 6.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 104.dp, end = horizontalPad),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabLabels.forEachIndexed { idx, label ->
+                    OzHudChip(
+                        label = label,
+                        selected = activeTab == idx,
+                        compact = true,
+                        onClick = { activeTab = idx },
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                when (activeTab) {
+                    0 -> {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OzHomeHeroBanner(
+                                hero = quickResumeHero,
+                                fallbackGame = heroTargetGame,
+                                preferences = viewModel.preferences,
+                                artworkSyncVersion = artworkSyncVersion,
+                                shellLayout = shellLayout,
+                                horizontalPad = horizontalPad,
+                                onContinueNow = onLaunchGame,
+                                onOpenGame = { g -> onOpenGame(g.id) },
+                                onMoreActions = onStartGameMenu,
+                                onExplore = onOpenExplore,
+                                onSearch = onOpenSearch,
+                            )
+                            val quickPool = if (recent.isNotEmpty()) recent.take(10) else recommendedPool
+                            if (quickPool.isNotEmpty()) {
+                                OzHomeCarousel(
+                                    title = if (recent.isNotEmpty()) "Jugados recientemente" else "En tu bóveda",
+                                    games = quickPool,
+                                    favoriteIds = favoriteIds,
+                                    preferences = viewModel.preferences,
+                                    artworkSyncVersion = artworkSyncVersion,
+                                    cardWidth = cardWidth,
+                                    horizontalPad = horizontalPad,
+                                    onOpen = onOpenGame,
+                                    onStart = onStartGameMenu,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onViewAll = { onOpenLibraryPlatform("") },
+                                )
+                            }
+                        }
+                    }
+                    1 -> {
+                        val continuePool = (recent + recommendedPool).distinctBy { it.id }.take(16)
+                        if (continuePool.isNotEmpty()) {
+                            OzHomeCarousel(
+                                title = if (recent.isNotEmpty()) "Continuar jugando" else "Recomendados y favoritos",
+                                games = continuePool,
+                                favoriteIds = favoriteIds,
+                                preferences = viewModel.preferences,
+                                artworkSyncVersion = artworkSyncVersion,
+                                cardWidth = 140.dp,
+                                horizontalPad = horizontalPad,
+                                onOpen = onOpenGame,
+                                onStart = onStartGameMenu,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onViewAll = { onOpenLibraryPlatform("") },
+                            )
+                        } else {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("Explora la Biblioteca o Sagas para comenzar.", style = OzTypography.body, color = OzColors.TextSecondary)
+                            }
+                        }
+                    }
+                    else -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = horizontalPad),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OzHudSectionHeader(
+                                title = "Consolas y colecciones",
+                                actionLabel = "Explorar Sagas",
+                                onAction = onOpenExplore,
+                            )
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(platformSystems, key = { it.id }) { sys ->
+                                    val meta = ConsolePalette.forSystem(sys.id)
+                                    OzHudChip(
+                                        label = meta.shortLabel,
+                                        selected = false,
+                                        compact = false,
+                                        accent = meta.accent,
+                                        onClick = { onOpenLibraryPlatform(sys.id) },
+                                    )
+                                }
+                            }
+                            if (recommendedPool.isNotEmpty()) {
+                                OzHomeCarousel(
+                                    title = if (favorites.isNotEmpty()) "Favoritos" else "En tu bóveda",
+                                    games = recommendedPool,
+                                    favoriteIds = favoriteIds,
+                                    preferences = viewModel.preferences,
+                                    artworkSyncVersion = artworkSyncVersion,
+                                    cardWidth = cardWidth,
+                                    horizontalPad = 0.dp,
+                                    onOpen = onOpenGame,
+                                    onStart = onStartGameMenu,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onViewAll = { onOpenLibraryPlatform("") },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()

@@ -1062,13 +1062,13 @@ private fun OzMobileHeader(
                 .weight(1f)
                 .clip(brandShape)
                 .clickable(onClick = onHome)
-                .padding(end = 8.dp),
+                .padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(32.dp)
                     .clip(brandShape)
                     .background(
                         if (OzColors.isLightTheme) OzColors.LightLilacWash.copy(alpha = 0.72f)
@@ -1076,19 +1076,19 @@ private fun OzMobileHeader(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                OzBrandEmblem(size = 28.dp, circular = true, glow = true)
+                OzBrandEmblem(size = 26.dp, circular = true, glow = true)
             }
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "OZ RETROROM",
-                    style = OzTypography.tileTitle.copy(letterSpacing = 1.8.sp, fontSize = 13.sp),
+                    style = OzTypography.tileTitle.copy(letterSpacing = 1.4.sp, fontSize = 12.5.sp),
                     color = OzColors.TextPrimary,
                     maxLines = 1,
                     softWrap = false,
                 )
                 Text(
                     text = "PLAY. PRESERVE. REMEMBER.",
-                    style = OzTypography.hudTag.copy(fontSize = 11.sp, letterSpacing = 1.sp),
+                    style = OzTypography.hudTag.copy(fontSize = 9.5.sp, letterSpacing = 0.25.sp),
                     color = OzColors.AccentPrimary,
                     maxLines = 1,
                     softWrap = false,
@@ -1098,7 +1098,7 @@ private fun OzMobileHeader(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             OzSyncButton(isSyncing = isSyncing, onClick = onSync, size = 34.dp)
             OzPcHubButton(sseConnected = sseConnected, onClick = onOpenPcHub, size = 34.dp, bordered = true)

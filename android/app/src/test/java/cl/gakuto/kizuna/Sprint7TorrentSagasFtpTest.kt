@@ -34,6 +34,17 @@ class Sprint7TorrentSagasFtpTest {
                 stage = "Descargando archivo seleccionado…",
             ),
         )
+        // Global torrent download rate (>0) must NOT block fallback when selected file stays at 0 bytes
+        assertTrue(
+            TorrentFallbackPolicy.shouldFallbackToDirect(
+                isTorrent = true,
+                hasDirectFallback = true,
+                elapsedMs = TorrentFallbackPolicy.ZERO_PROGRESS_FALLBACK_MS,
+                downloadedBytes = 0L,
+                bytesPerSecond = 909_000L,
+                stage = "Descargando archivo seleccionado…",
+            ),
+        )
         // Must NOT fallback once bytes are flowing or without direct alternative
         assertFalse(
             TorrentFallbackPolicy.shouldFallbackToDirect(

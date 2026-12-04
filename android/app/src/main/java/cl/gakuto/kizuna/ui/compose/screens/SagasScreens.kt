@@ -623,21 +623,59 @@ fun SagaDetailScreen(
                         SagaHistoryBox(saga = saga, accent = accent)
                     }
                 }
-                LazyColumn(
+                val eraNames = remember(eraGroups) { eraGroups.map { it.key } }
+                var selectedEra by remember(saga.id, eraNames) { mutableStateOf<String?>(null) }
+                val displayedEntries: List<SagaEntryItem> = remember(eraGroups, selectedEra) {
+                    if (selectedEra == null) {
+                        eraGroups.flatMap { it.value }
+                    } else {
+                        eraGroups.firstOrNull { it.key == selectedEra }?.value.orEmpty()
+                    }
+                }
+                val entryRows = remember(displayedEntries, eraColumns) { displayedEntries.chunked(eraColumns) }
+
+                Column(
                     modifier = Modifier
                         .weight(0.60f)
                         .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    eraGroups.forEach { (era, groupEntries) ->
-                        item(key = "header-$era") {
-                            SagaEraHeader(era = era, accent = accent)
+                    if (eraNames.size > 1) {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            item(key = "era-all") {
+                                OzHudChip(
+                                    label = "Todas (${visibleEntries.size})",
+                                    selected = selectedEra == null,
+                                    compact = true,
+                                    accent = accent,
+                                    onClick = { selectedEra = null },
+                                )
+                            }
+                            items(eraNames, key = { "era-tab-$it" }) { eraName ->
+                                val count = eraGroups.firstOrNull { it.key == eraName }?.value?.size ?: 0
+                                OzHudChip(
+                                    label = "$eraName ($count)",
+                                    selected = selectedEra == eraName,
+                                    compact = true,
+                                    accent = accent,
+                                    onClick = { selectedEra = eraName },
+                                )
+                            }
                         }
-                        val rows = groupEntries.chunked(eraColumns)
-                        items(rows.size, key = { idx -> "row-$era-$idx" }) { idx ->
+                    }
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 16.dp),
+                    ) {
+                        items(entryRows.size, key = { idx -> "row-${selectedEra ?: "all"}-$idx" }) { idx ->
                             SagaEraGridRow(
-                                entries = rows[idx],
+                                entries = entryRows[idx],
                                 columns = eraColumns,
                                 accent = accent,
                                 onOpenEntry = { entry ->
@@ -781,6 +819,7 @@ private fun SagaHeroHeader(
                             resolvedCount += 1
                         }
                     }
+                    cl.gakuto.kizuna.ui.compose.components.OzCoverRuntimeCache.notifyUpdated()
                     syncCoverStatus = if (resolvedCount > 0) "OK ($resolvedCount/$total)" else "Verificadas"
                 }.onFailure {
                     syncCoverStatus = "Sin red"

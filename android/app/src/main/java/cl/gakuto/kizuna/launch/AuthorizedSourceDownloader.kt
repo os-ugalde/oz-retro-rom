@@ -531,9 +531,10 @@ class AuthorizedSourceDownloader internal constructor(
             require(size > 0L) { "El archivo seleccionado dentro del torrent está vacío." }
             diagnostics.info("TORRENT_FILE_SELECTED", "index=$index path=$relativePath bytes=$size")
 
-            for (i in 0 until info.numFiles()) {
-                handle.filePriority(i, if (i == index) Priority.DEFAULT else Priority.IGNORE)
+            val priorities = Array(info.numFiles()) { i ->
+                if (i == index) Priority.DEFAULT else Priority.IGNORE
             }
+            handle.prioritizeFiles(priorities)
             diagnostics.info(
                 "TORRENT_PRIORITIES_APPLIED",
                 "target=$index active=1 ignored=${(info.numFiles() - 1).coerceAtLeast(0)}",
@@ -683,9 +684,6 @@ class AuthorizedSourceDownloader internal constructor(
             val handle = manager.find(hash)
             val elapsed = elapsedSince(transferStartedAt)
             if (handle == null) {
-                if (elapsed >= METADATA_HARD_TIMEOUT_MS) {
-                    throw java.io.IOException("La red torrent no respondió tras ${METADATA_HARD_TIMEOUT_MS / 1000} s (sin pares activos).")
-                }
                 val connectingSlow = elapsed >= METADATA_WARNING_MS
                 onProgress(
                     Progress(
@@ -702,9 +700,6 @@ class AuthorizedSourceDownloader internal constructor(
             } else {
                 val status = handle.status()
                 val ready = handle.torrentFile() != null
-                if (!ready && elapsed >= METADATA_HARD_TIMEOUT_MS) {
-                    throw java.io.IOException("El torrent no devolvió metadatos tras ${METADATA_HARD_TIMEOUT_MS / 1000} s (pares=${status.numPeers()}).")
-                }
                 val metadataSlow = !ready && elapsed >= METADATA_WARNING_MS
                 onProgress(
                     Progress(
@@ -855,7 +850,6 @@ class AuthorizedSourceDownloader internal constructor(
         private const val DOWNLOAD_TIMEOUT_MS = 6L * 60L * 60L * 1000L
         private const val STALL_WARNING_MS = 30L * 1000L
         private const val METADATA_WARNING_MS = 12L * 1000L
-        private const val METADATA_HARD_TIMEOUT_MS = 45L * 1000L
         private const val STALL_TIMEOUT_MS = 15L * 60L * 1000L
         private val FALLBACK_TRACKERS = listOf(
             "udp://tracker.opentrackr.org:1337/announce",
@@ -898,6 +892,6 @@ object TorrentFallbackPolicy {
         if (inMetadataOrConnecting && elapsedMs >= METADATA_STALL_FALLBACK_MS) {
             return true
         }
-        return elapsedMs >= ZERO_PROGRESS_FALLBACK_MS && bytesPerSecond <= 0L
+        return elapsedMs >= ZERO_PROGRESS_FALLBACK_MS
     }
 }
