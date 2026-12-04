@@ -12,11 +12,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Android 14+ user-initiated transfer jobs. Each task keeps its own Job and engine keyed by taskId
- * so concurrent jobs never cancel or overwrite each other.
+ * Android 14+ user-initiated transfer jobs. Uses a shared Semaphore(1) so downloads run
+ * sequentially in a clean queue (matching RomDownloadForegroundService) without triggering
+ * Archive.org parallel throttling/disconnects.
  */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class RomDownloadJobService : JobService() {
@@ -30,16 +32,34 @@ class RomDownloadJobService : JobService() {
         val snapshot = store.findByTaskId(taskId) ?: return false
         val initialTitle = snapshot.fileName.ifBlank { "ROM" }
 
-        val initial = store.markRunning(snapshot.gameId) ?: snapshot
         setNotification(
             params,
-            RomDownloadNotification.progressId(initial),
-            RomDownloadNotification.progress(this, initial, initialTitle),
+            RomDownloadNotification.progressId(snapshot),
+            RomDownloadNotification.progress(this, snapshot, initialTitle),
             JobService.JOB_END_NOTIFICATION_POLICY_REMOVE,
         )
         jobs.remove(taskId)?.cancel()
         jobs[taskId] = scope.launch {
             val manager = getSystemService(NotificationManager::class.java)
+            var acquired = runSlot.tryAcquire()
+            if (!acquired) {
+                val queued = store.updateProgress(
+                    snapshot.gameId,
+                    AuthorizedSourceDownloader.Progress(
+                        stage = "En cola…",
+                        downloaded = snapshot.downloaded,
+                        total = snapshot.total,
+                        fileName = snapshot.fileName,
+                    ),
+                ) ?: snapshot
+                manager?.notify(
+                    RomDownloadNotification.progressId(queued),
+                    RomDownloadNotification.progress(this@RomDownloadJobService, queued, resultTitle(initialTitle, queued)),
+                )
+                runSlot.acquire()
+                acquired = true
+            }
+            val initial = store.markRunning(snapshot.gameId) ?: snapshot
             try {
                 val engine = BackgroundRomDownloadEngine(applicationContext, params.network)
                 engines[taskId] = engine
@@ -74,6 +94,7 @@ class RomDownloadJobService : JobService() {
                 )
                 jobFinished(params, false)
             } finally {
+                if (acquired) runSlot.release()
                 engines.remove(taskId)
                 jobs.remove(taskId)
             }
@@ -106,4 +127,8 @@ class RomDownloadJobService : JobService() {
 
     private fun resultTitle(fallback: String, snapshot: RomDownloadTaskSnapshot): String =
         snapshot.storedDisplayName?.takeIf { it.isNotBlank() } ?: fallback
+
+    companion object {
+        private val runSlot = Semaphore(1)
+    }
 }

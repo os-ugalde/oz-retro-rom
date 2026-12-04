@@ -23,6 +23,7 @@ import org.libtorrent4j.SessionManager
 import org.libtorrent4j.SessionParams
 import org.libtorrent4j.SettingsPack
 import org.libtorrent4j.Sha1Hash
+import org.libtorrent4j.TorrentFlags
 import org.libtorrent4j.TorrentHandle
 import org.libtorrent4j.alerts.Alert
 import org.libtorrent4j.alerts.AlertType
@@ -510,7 +511,7 @@ class AuthorizedSourceDownloader internal constructor(
             manager.start(SessionParams(settings))
             manager.applySettings(settings)
             val enrichedMagnet = ensureMagnetTrackers(source.value)
-            manager.download(enrichedMagnet, temporary, torrent_flags_t())
+            manager.download(enrichedMagnet, temporary, TorrentFlags.DEFAULT_DONT_DOWNLOAD)
             diagnostics.info("TORRENT_STARTED", "infohash=$infohash")
 
             val handle = try {

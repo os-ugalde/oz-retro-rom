@@ -340,6 +340,8 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                         sourcePlan = sourcePlan,
                     )
                     val startedAt = System.currentTimeMillis()
+                    var lastDownloadedBytes = 0L
+                    var lastProgressAt = startedAt
                     var failoverTriggered = false
                     while (true) {
                         kotlinx.coroutines.delay(550L)
@@ -347,15 +349,24 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                         val done = snap.status == cl.gakuto.kizuna.launch.RomDownloadStatus.SUCCESS
                         val failed = snap.status == cl.gakuto.kizuna.launch.RomDownloadStatus.FAILED
                         val cancelled = snap.status == cl.gakuto.kizuna.launch.RomDownloadStatus.CANCELLED
-                        val elapsed = System.currentTimeMillis() - startedAt
-                        val pct = if (snap.total > 0L) ((snap.downloaded * 100L) / snap.total).toInt() else 0
-                        // Auto-failover if Archive.org throttles to <85 KB/s (like 52 KB/s) with <3% after 18s
+                        val nowMs = System.currentTimeMillis()
+                        val elapsed = nowMs - startedAt
+                        if (snap.downloaded > lastDownloadedBytes) {
+                            lastDownloadedBytes = snap.downloaded
+                            lastProgressAt = nowMs
+                        }
+                        val stalledMs = nowMs - lastProgressAt
+                        val avgBytesPerSec = if (elapsed > 0L) (snap.downloaded * 1000L) / elapsed else 0L
+                        // Never kill an active HTTPS download that is steadily receiving bytes (>= 100 KB/s).
+                        // Only failover if Archive.org makes zero progress or averages < 20 KB/s for 45 consecutive seconds.
                         val archiveThrottled = hasNextFallback &&
                             isArchiveHttp &&
                             !done && !failed && !cancelled &&
-                            elapsed >= 18_000L &&
-                            pct < 3 &&
-                            snap.bytesPerSecond in 1L..85_000L
+                            snap.bytesPerSecond < 100_000L &&
+                            (
+                                stalledMs >= 45_000L ||
+                                    (elapsed >= 45_000L && avgBytesPerSec < 20_000L && snap.bytesPerSecond < 20_000L)
+                            )
                         // Auto-failover if a torrent stalls in metadata / 0% when a direct fallback is available
                         val torrentStalled = !done && !failed && !cancelled &&
                             cl.gakuto.kizuna.launch.TorrentFallbackPolicy.shouldFallbackToDirect(

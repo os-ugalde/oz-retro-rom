@@ -1709,12 +1709,25 @@ private fun InlineDownloadProgressCard(
                     modifier = Modifier.weight(1f),
                 )
             }
-            if (pct != null && state.error == null) {
-                Text(
-                    text = "$pct%",
-                    style = OzTypography.section.copy(fontSize = 14.sp),
-                    color = OzColors.AccentPrimary,
-                )
+            if (state.error == null) {
+                val dlMb = state.downloaded / (1024.0 * 1024.0)
+                val progressBadge = when {
+                    pct != null && state.total > 0L -> {
+                        val totalMb = state.total / (1024.0 * 1024.0)
+                        String.format(Locale.US, "%.1f / %.0f MB · %d%%", dlMb, totalMb, pct)
+                    }
+                    state.downloaded > 0L -> String.format(Locale.US, "%.1f MB", dlMb)
+                    pct != null -> "$pct%"
+                    else -> null
+                }
+                if (progressBadge != null) {
+                    Text(
+                        text = progressBadge,
+                        style = OzTypography.section.copy(fontSize = 12.5.sp),
+                        color = OzColors.AccentPrimary,
+                        maxLines = 1,
+                    )
+                }
             }
         }
         if (state.error == null) {
