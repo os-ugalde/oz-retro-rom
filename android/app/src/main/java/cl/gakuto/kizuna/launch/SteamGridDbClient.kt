@@ -84,4 +84,61 @@ object SteamGridDbClient {
         .replace(Regex("\\s*\\([^)]*(USA|Europe|Japan|World|Asia|Rev|Disc|Disk|Beta|Proto)[^)]*\\)", RegexOption.IGNORE_CASE), " ")
         .replace(Regex("\\s+"), " ")
         .trim()
+
+    private val sagaNoiseTokens = setOf(
+        "mod", "fangame", "hack", "randomizer", "demake", "parody", "soundtrack", "ost",
+        "dlc", "demo", "beta", "maker", "pinball", "kart", "party", "tennis", "golf",
+        "soccer", "olympics", "vr", "collection", "trilogy", "anthology", "remastered",
+    )
+
+    private val nonAlnumRegex = Regex("""[^a-z0-9]+""")
+
+    private fun normalizeSagaText(value: String): String =
+        nonAlnumRegex.replace(value.lowercase(java.util.Locale.ROOT), " ").trim()
+
+    /**
+     * Strictly validates SteamGridDB search matches for a franchise/saga name so unrelated
+     * games, fangames, or mods are rejected instead of caching a wrong logo.
+     * Returns null when no trustworthy match exists (caller should render the Oxanium wordmark).
+     */
+    fun pickTrustedSagaMatch(sagaName: String, matches: List<GameMatch>): GameMatch? {
+        val normTarget = normalizeSagaText(sagaName)
+        if (normTarget.isBlank() || matches.isEmpty()) return null
+        val targetTokens = normTarget.split(' ').filter { it.isNotBlank() }
+        if (targetTokens.isEmpty()) return null
+        val targetTokenSet = targetTokens.toSet()
+
+        val scored = matches.mapNotNull { candidate ->
+            val normCand = normalizeSagaText(candidate.name)
+            if (normCand.isBlank()) return@mapNotNull null
+            val candTokens = normCand.split(' ').filter { it.isNotBlank() }
+            val candTokenSet = candTokens.toSet()
+
+            // Reject fangames, mods, soundtracks, or spin-off noise unless part of the saga name itself
+            val hasForbiddenNoise = candTokenSet.any { token ->
+                token in sagaNoiseTokens && token !in targetTokenSet
+            }
+            if (hasForbiddenNoise) return@mapNotNull null
+
+            val extraTokens = candTokens.size - targetTokens.size
+            val allTargetTokensPresent = targetTokens.all { it in candTokenSet }
+
+            val score = when {
+                normCand == normTarget -> 0
+                normCand == "$normTarget bros" || normCand == "the $normTarget" -> 1
+                normCand.startsWith("$normTarget ") && extraTokens in 1..2 &&
+                    !Regex("""\b(2|3|4|5|ii|iii|iv|galaxy|deluxe|remake|hd|plus|dx)\b""").containsMatchIn(normCand) ->
+                    5 + extraTokens
+                allTargetTokensPresent && extraTokens in 0..1 && candidate.verified ->
+                    12 + extraTokens
+                else -> null
+            } ?: return@mapNotNull null
+
+            // Prefer verified SteamGridDB entries on ties
+            val verifiedBonus = if (candidate.verified) 0 else 2
+            candidate to (score * 10 + verifiedBonus + normCand.length.coerceAtMost(40))
+        }
+
+        return scored.minByOrNull { it.second }?.first
+    }
 }

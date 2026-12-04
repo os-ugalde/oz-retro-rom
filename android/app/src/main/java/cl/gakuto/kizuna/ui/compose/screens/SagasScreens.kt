@@ -287,6 +287,37 @@ private fun SagaScopeRow(
     }
 }
 
+private object SagaArtSessionCache {
+    private val sgdbArtBySagaId = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+    fun get(sagaId: String): List<String>? = sgdbArtBySagaId[sagaId]
+    fun put(sagaId: String, urls: List<String>) {
+        sgdbArtBySagaId[sagaId] = urls
+    }
+}
+
+@Composable
+private fun rememberSagaSgdbFallback(saga: SagaSnapshot): List<String> {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val apiKey = remember(context) { AppPreferences(context).steamGridDbApiKey.trim() }
+    var urls by remember(saga.id) { mutableStateOf(SagaArtSessionCache.get(saga.id).orEmpty()) }
+    androidx.compose.runtime.LaunchedEffect(saga.id, apiKey) {
+        if (apiKey.isBlank() || SagaArtSessionCache.get(saga.id) != null) return@LaunchedEffect
+        val fetched = withContext(Dispatchers.IO) {
+            runCatching {
+                val matches = SteamGridDbClient.searchGames(saga.name, apiKey)
+                val match = SteamGridDbClient.pickTrustedSagaMatch(saga.name, matches) ?: return@runCatching emptyList()
+                val grids = SteamGridDbClient.fetchAssets(match.id, "grids", apiKey).take(2).map { it.url }
+                val heroes = SteamGridDbClient.fetchAssets(match.id, "heroes", apiKey).take(2).map { it.url }
+                (heroes + grids).distinct()
+            }.getOrDefault(emptyList())
+        }
+        SagaArtSessionCache.put(saga.id, fetched)
+        urls = fetched
+    }
+    return urls
+}
+
 @Composable
 private fun SagaSpotlightCard(
     saga: SagaSnapshot,
@@ -297,8 +328,11 @@ private fun SagaSpotlightCard(
     val progress = remember(saga.localOwnedCount, saga.totalCount) {
         if (saga.totalCount <= 0) 0f else (saga.localOwnedCount.toFloat() / saga.totalCount.toFloat()).coerceIn(0f, 1f)
     }
-    val bannerCands = remember(saga.id, saga.heroBannerUrl, saga.heroBannerCandidates) {
-        saga.heroBannerCandidates.ifEmpty { listOf(saga.heroBannerUrl, saga.keyArtUrl) }
+    val sgdbFallback = rememberSagaSgdbFallback(saga)
+    val bannerCands = remember(saga.id, saga.heroBannerUrl, saga.heroBannerCandidates, saga.keyArtCandidates, sgdbFallback) {
+        (saga.heroBannerCandidates + saga.keyArtCandidates + listOf(saga.heroBannerUrl, saga.keyArtUrl) + sgdbFallback)
+            .filter { it.isNotBlank() }
+            .distinct()
     }
     val keyArtCands = remember(saga.id, saga.keyArtUrl, saga.keyArtCandidates) {
         saga.keyArtCandidates.ifEmpty { listOf(saga.keyArtUrl, saga.heroBannerUrl) }
@@ -394,8 +428,9 @@ fun SagaBannerCard(
     val progress = remember(saga.localOwnedCount, saga.totalCount) {
         if (saga.totalCount <= 0) 0f else (saga.localOwnedCount.toFloat() / saga.totalCount.toFloat()).coerceIn(0f, 1f)
     }
-    val bannerCands = remember(saga.id, saga.heroBannerUrl, saga.heroBannerCandidates, saga.keyArtUrl, saga.keyArtCandidates) {
-        (saga.heroBannerCandidates + saga.keyArtCandidates + listOf(saga.heroBannerUrl, saga.keyArtUrl))
+    val sgdbFallback = rememberSagaSgdbFallback(saga)
+    val bannerCands = remember(saga.id, saga.heroBannerUrl, saga.heroBannerCandidates, saga.keyArtUrl, saga.keyArtCandidates, sgdbFallback) {
+        (saga.keyArtCandidates + saga.heroBannerCandidates + listOf(saga.keyArtUrl, saga.heroBannerUrl) + sgdbFallback)
             .filter { it.isNotBlank() }
             .distinct()
     }
@@ -692,8 +727,8 @@ private fun SagaHeroHeader(
     }
     val primaryConsole = saga.consoles.firstOrNull() ?: "snes"
 
-    // Official franchise logo via local cache -> SteamGridDB /logos (when API key is set) -> stylized franchise wordmark fallback
-    val sagaLogoKey = remember(saga.id) { "saga-${saga.id}" }
+    // Official franchise logo via versioned local cache -> strictly validated SteamGridDB /logos -> Oxanium wordmark fallback
+    val sagaLogoKey = remember(saga.id) { "saga-v2-${saga.id}" }
     var franchiseLogoUrl by remember(saga.id) { mutableStateOf(preferences.cachedLogoUrl(sagaLogoKey)) }
     var franchiseHeroes by remember(saga.id) { mutableStateOf<List<String>>(emptyList()) }
     var franchiseLogoLoaded by remember(saga.id, franchiseLogoUrl) { mutableStateOf(false) }
@@ -704,18 +739,7 @@ private fun SagaHeroHeader(
         withContext(Dispatchers.IO) {
             runCatching {
                 val matches = SteamGridDbClient.searchGames(saga.name, apiKey)
-                val normTarget = saga.name.trim().lowercase()
-                // Prefer exact or shortest franchise match (avoid sequels like "Super Mario Galaxy 2" for "Super Mario")
-                val match = matches.minByOrNull { candidate ->
-                    val normName = candidate.name.trim().lowercase()
-                    when {
-                        normName == normTarget -> 0
-                        normName == "$normTarget bros." || normName == "$normTarget bros" -> 1
-                        normName.startsWith(normTarget) && !Regex("""\b(2|3|4|ii|iii|galaxy|deluxe|remake|hd|collection)\b""").containsMatchIn(normName) -> 2 + normName.length
-                        normName.startsWith(normTarget) -> 50 + normName.length
-                        else -> 200 + normName.length
-                    }
-                } ?: return@runCatching
+                val match = SteamGridDbClient.pickTrustedSagaMatch(saga.name, matches) ?: return@runCatching
                 val logos = SteamGridDbClient.fetchAssets(match.id, "logos", apiKey)
                 val heroes = SteamGridDbClient.fetchAssets(match.id, "heroes", apiKey)
                 val resolvedLogo = logos.firstOrNull()?.url
