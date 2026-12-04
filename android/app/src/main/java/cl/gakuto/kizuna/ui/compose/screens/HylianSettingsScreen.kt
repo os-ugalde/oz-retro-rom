@@ -931,28 +931,30 @@ fun HylianSettingsScreen(
                 .fillMaxSize()
                 .background(OzColors.Bg),
         ) {
-            Column(
+            LazyColumn(
                 modifier = Modifier
                     .weight(0.28f)
                     .fillMaxHeight()
-                    .background(OzColors.Surface.copy(alpha = if (OzColors.isLightTheme) 0.92f else 0.72f))
-                    .padding(horizontal = 10.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .background(OzColors.Surface.copy(alpha = if (OzColors.isLightTheme) 0.92f else 0.72f)),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    text = "AJUSTES",
-                    style = OzTypography.section.copy(fontSize = 13.5.sp),
-                    color = OzColors.TextPrimary,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-                SettingsCategory.entries.forEach { cat ->
+                item {
+                    Text(
+                        text = "AJUSTES",
+                        style = OzTypography.section.copy(fontSize = 13.sp),
+                        color = OzColors.TextPrimary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+                items(SettingsCategory.entries, key = { it.name }) { cat ->
                     val selected = cat == activeCategory
                     val shape = remember { RoundedCornerShape(10.dp) }
                     var focused by remember { mutableStateOf(false) }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = 42.dp)
                             .clip(shape)
                             .background(
                                 when {
@@ -967,20 +969,20 @@ fun HylianSettingsScreen(
                             )
                             .onFocusChanged { focused = it.isFocused }
                             .clickable { activeCategory = cat }
-                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
                             imageVector = cat.icon,
                             contentDescription = null,
                             tint = if (selected) OzColors.AccentPrimary else OzColors.TextSecondary,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(17.dp),
                         )
                         Text(
                             text = cat.label,
                             style = OzTypography.cardTitle.copy(
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             ),
                             color = if (selected) OzColors.TextPrimary else OzColors.TextSecondary,

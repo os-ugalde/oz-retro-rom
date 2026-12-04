@@ -727,10 +727,8 @@ private fun GameHeaderMetaBlock(
             if (!logoLoaded) {
                 Text(
                     text = displayTitle.uppercase(),
-                    style = OzTypography.hero.copy(fontSize = 21.sp, lineHeight = 25.sp),
+                    style = OzTypography.hero.copy(fontSize = 21.sp, lineHeight = 26.sp),
                     color = OzColors.TextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (!activeLogoUrl.isNullOrBlank()) {
@@ -805,8 +803,6 @@ private fun PlayerFactItem(icon: ImageVector, text: String) {
             text = text,
             style = OzTypography.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
             color = OzColors.TextPrimary,
-            maxLines = 1,
-            softWrap = false,
         )
     }
 }
@@ -826,11 +822,42 @@ private fun GameHookSynopsisSection(
             "Sumérgete en $displayTitle, un imprescindible $genreHint de ${game.platform} listo para revivir al instante en tu pantalla."
         }
     }
-    Text(
-        text = hookText,
-        style = OzTypography.body.copy(fontSize = 14.sp, lineHeight = 21.sp),
-        color = OzColors.TextPrimary.copy(alpha = 0.92f),
-    )
+    var expanded by remember(game.id, hookText) { mutableStateOf(false) }
+    var isOverflowing by remember(game.id, hookText) { mutableStateOf(false) }
+    val showToggle = expanded || isOverflowing || hookText.length > 260
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = hookText,
+            style = OzTypography.body.copy(fontSize = 14.sp, lineHeight = 21.sp),
+            color = OzColors.TextPrimary.copy(alpha = 0.92f),
+            maxLines = if (expanded) Int.MAX_VALUE else 4,
+            overflow = if (expanded) TextOverflow.Clip else TextOverflow.Ellipsis,
+            onTextLayout = { layoutResult ->
+                if (!expanded) {
+                    isOverflowing = layoutResult.hasVisualOverflow
+                }
+            },
+        )
+        if (showToggle) {
+            var toggleFocused by remember { mutableStateOf(false) }
+            val toggleShape = remember { RoundedCornerShape(8.dp) }
+            Text(
+                text = if (expanded) "Ver menos" else "Ver más",
+                style = OzTypography.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+                color = OzColors.AccentPrimary,
+                modifier = Modifier
+                    .clip(toggleShape)
+                    .background(if (toggleFocused) OzColors.AccentPrimary.copy(alpha = 0.16f) else Color.Transparent)
+                    .then(
+                        if (toggleFocused) Modifier.border(1.2.dp, ozHudBorderBrush(0.95f), toggleShape) else Modifier,
+                    )
+                    .onFocusChanged { toggleFocused = it.isFocused }
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+        }
+    }
 }
 
 @Immutable

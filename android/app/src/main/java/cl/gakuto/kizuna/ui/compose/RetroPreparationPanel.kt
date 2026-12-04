@@ -491,11 +491,15 @@ fun RetroPreparationPanel(state: RetroPreparationUiState, modifier: Modifier = M
                     }
                 }
 
-                // 4. Bottom "Sobre este juego" / "¿Sabías que...?" bar (max 2 lines, >= 11.5.sp)
+                // 4. Bottom "Sobre este juego" / "¿Sabías que...?" bar (max 4 lines, >= 12.sp, zero truncation)
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 720.dp),
+                    modifier = if (isLandscape) {
+                        Modifier.widthIn(max = 560.dp)
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp)
+                    },
                     horizontalAlignment = if (isLandscape) Alignment.Start else Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
@@ -507,10 +511,10 @@ fun RetroPreparationPanel(state: RetroPreparationUiState, modifier: Modifier = M
                     )
                     Text(
                         text = footnote.body,
-                        style = OzTypography.body.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                        style = OzTypography.body.copy(fontSize = 12.sp, lineHeight = 18.sp),
                         color = OzColors.TextSecondary,
                         textAlign = if (isLandscape) TextAlign.Start else TextAlign.Center,
-                        maxLines = 2,
+                        maxLines = 4,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
