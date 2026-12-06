@@ -85,32 +85,83 @@ class CollectionDownloadManager(
             preferredRegion = preferences.preferredRegion,
             internetArchiveAuthenticated = auth.isLoggedIn(),
         )
-        onProgress(Progress("Preparando catálogo ROMgi para el lote…", total = missing.size))
-        catalog.ensureReady { catalogProgress ->
-            onProgress(
-                Progress(
-                    stage = catalogProgress.stage,
-                    total = missing.size,
-                    currentDownloaded = catalogProgress.downloaded,
-                    currentTotal = catalogProgress.total,
-                ),
-            )
+        // ROMgi is only the last resort: prepare its catalog the first time a game needs it.
+        var catalogReady = false
+        suspend fun readyCatalog(): RomgiCatalog {
+            if (!catalogReady) {
+                onProgress(Progress("Preparando catálogo ROMgi para el lote…", total = missing.size))
+                catalog.ensureReady { catalogProgress ->
+                    onProgress(
+                        Progress(
+                            stage = catalogProgress.stage,
+                            total = missing.size,
+                            currentDownloaded = catalogProgress.downloaded,
+                            currentTotal = catalogProgress.total,
+                        ),
+                    )
+                }
+                catalogReady = true
+            }
+            return catalog
         }
+        val chain = GameSourceChain.standard(context, preferences)
 
         val taskStore = RomDownloadTaskStore(context)
         var downloaded = 0
         val failed = mutableListOf<String>()
         val needsConfirmation = mutableListOf<String>()
 
+        suspend fun runTask(game: GameEntity, index: Int, snapshot: RomDownloadTaskSnapshot) {
+            taskStore.markRunning(game.id, "Lote · ${index + 1}/${missing.size} · iniciando…")
+            val result = BackgroundRomDownloadEngine(context.applicationContext, network).run(snapshot) { progress ->
+                taskStore.updateProgress(game.id, progress)
+                onProgress(
+                    Progress(
+                        stage = progress.stage,
+                        gameTitle = game.title,
+                        completed = index,
+                        total = missing.size,
+                        currentDownloaded = progress.downloaded,
+                        currentTotal = progress.total,
+                    ),
+                )
+            }
+            taskStore.markSuccess(
+                game.id,
+                result.stored.uri.toString(),
+                result.stored.displayName,
+                result.stored.bytes,
+            )
+            downloaded++
+            onProgress(Progress("ROM guardada en Biblioteca Oz", game.title, index + 1, missing.size))
+        }
+
         missing.forEachIndexed { index, game ->
             try {
                 onProgress(Progress("Resolviendo ROM ${index + 1}/${missing.size}…", game.title, index, missing.size))
-                if (!GameDescriptor.supports(game.systemId)) {
-                    failed += "${game.title}: ROMgi no publica una ruta automática para ${game.platform}"
+                // 1-3. Own index, Internet Archive, MiNERVA: the same chain as opening the game.
+                val automatic = chain.resolve(game, torrentsEnabled = preferences.romgiTorrentsEnabled)
+                automatic.first?.let { found ->
+                    val snapshot = taskStore.createOrReuse(
+                        gameId = game.id,
+                        source = found.source,
+                        biosSources = emptyList(),
+                        resolvedRegion = found.region,
+                        sourcePlan = found.sourcePlan,
+                    )
+                    runTask(game, index, snapshot)
+                    return@forEachIndexed
+                }
+                // 4. ROMgi, only for the consoles it knows.
+                if (!GameSourceChain.romgiApplies(game.systemId)) {
+                    failed += "${game.title}: " + when (automatic.miss) {
+                        GameSourceMiss.TORRENTS_DISABLED -> "sin fuente directa y MiNERVA necesita torrents (desactivados)"
+                        GameSourceMiss.NOT_FOUND -> "Internet Archive y MiNERVA no lo encontraron"
+                    }
                     return@forEachIndexed
                 }
 
-                val resolution = catalog.resolveEditions(GameDescriptor.fromEntity(game))
+                val resolution = readyCatalog().resolveEditions(GameDescriptor.fromEntity(game))
                 if (resolution.requiresConfirmation) {
                     needsConfirmation += game.title
                     return@forEachIndexed
@@ -150,29 +201,7 @@ class CollectionDownloadManager(
                     resolvedRegion = selected.region,
                     downloadSet = selected.toDownloadSet(sources),
                 )
-                taskStore.markRunning(game.id, "Lote · ${index + 1}/${missing.size} · iniciando…")
-
-                val result = BackgroundRomDownloadEngine(context.applicationContext, network).run(snapshot) { progress ->
-                    taskStore.updateProgress(game.id, progress)
-                    onProgress(
-                        Progress(
-                            stage = progress.stage,
-                            gameTitle = game.title,
-                            completed = index,
-                            total = missing.size,
-                            currentDownloaded = progress.downloaded,
-                            currentTotal = progress.total,
-                        ),
-                    )
-                }
-                taskStore.markSuccess(
-                    game.id,
-                    result.stored.uri.toString(),
-                    result.stored.displayName,
-                    result.stored.bytes,
-                )
-                downloaded++
-                onProgress(Progress("ROM guardada en Biblioteca Oz", game.title, index + 1, missing.size))
+                runTask(game, index, snapshot)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {

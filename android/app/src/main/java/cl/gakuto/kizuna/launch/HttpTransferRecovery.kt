@@ -190,6 +190,38 @@ internal sealed interface HttpResumeDecision {
     data class Reject(val failure: TransferFailure) : HttpResumeDecision
 }
 
+/**
+ * Catalog sizes are not always exact. The ROMgi catalog stores many sizes as a rounded label
+ * turned back into bytes ("117.8M" -> 117.8 * 1024 * 1024 = 123522252), while the server sends
+ * the real length (123557337). Such a size is a hint: it matches any length within half of its
+ * last decimal. A size that does not look rounded must match exactly, as before.
+ */
+internal object ExpectedSize {
+    private val units = longArrayOf(1L shl 40, 1L shl 30, 1L shl 20, 1L shl 10)
+
+    /** Half a step of the label the size was rounded from, or 0 when it does not look rounded. */
+    fun roundingTolerance(expected: Long): Long {
+        if (expected <= 0L) return 0L
+        for (unit in units) {
+            if (expected < unit) continue
+            for (decimals in 1..2) {
+                val step = if (decimals == 1) 10.0 else 100.0
+                val label = Math.round(expected.toDouble() / unit * step) / step
+                // ROMgi truncates label * unit to whole bytes, so allow one byte either way.
+                if (kotlin.math.abs(label * unit - expected) <= 1.0) {
+                    return (unit / step / 2.0).toLong() + 1L
+                }
+            }
+        }
+        return 0L
+    }
+
+    fun matches(expected: Long, actual: Long): Boolean {
+        if (expected <= 0L || actual <= 0L || expected == actual) return true
+        return kotlin.math.abs(actual - expected) <= roundingTolerance(expected)
+    }
+}
+
 internal object HttpResumePolicy {
     fun decide(
         requestedOffset: Long,
@@ -199,8 +231,8 @@ internal object HttpResumePolicy {
         response: HttpResponseEvidence,
     ): HttpResumeDecision {
         if (response.status == HttpURLConnection.HTTP_OK) {
-            if (expectedLength > 0L && response.completeLength > 0L && expectedLength != response.completeLength) {
-                return HttpResumeDecision.Reject(TransferFailure.RepresentationMismatch)
+            if (!ExpectedSize.matches(expectedLength, response.completeLength)) {
+                return HttpResumeDecision.Reject(TransferFailure.SizeMismatch(expectedLength, response.completeLength))
             }
             return HttpResumeDecision.Replace(HttpRepresentationState.fromResponse(response))
         }
@@ -209,7 +241,7 @@ internal object HttpResumePolicy {
                 ?: return HttpResumeDecision.Reject(TransferFailure.UnsafeHttpResponse("Content-Range ausente o invalido"))
             val total = range.completeLength
                 ?: return HttpResumeDecision.Reject(TransferFailure.UnsafeHttpResponse("Content-Range sin longitud completa"))
-            val expectedCompatible = expectedLength <= 0L || expectedLength == total
+            val expectedCompatible = ExpectedSize.matches(expectedLength, total)
             val persistedCompatible = persisted?.totalLength?.let { it <= 0L || it == total } ?: true
             val responseLengthCompatible = range.first != null && range.last != null &&
                 (response.contentLength < 0L || response.contentLength == (range.last - range.first + 1L))
@@ -226,7 +258,7 @@ internal object HttpResumePolicy {
             val total = range?.completeLength
             val safe = requestedOffset > 0L && persisted != null && persisted.ifRangeValue != null &&
                 range?.unsatisfied == true && total != null && localLength == total &&
-                (expectedLength <= 0L || expectedLength == total) &&
+                ExpectedSize.matches(expectedLength, total) &&
                 (persisted.totalLength <= 0L || persisted.totalLength == total) &&
                 !persisted.contradicts(response)
             return if (safe) HttpResumeDecision.AlreadyComplete
@@ -247,6 +279,10 @@ sealed interface TransferFailure {
     }
     data object RepresentationMismatch : TransferFailure {
         override val retryDisposition = RetryDisposition.SAME_SOURCE
+    }
+    /** The server's file is not the size the catalog promised: retrying the same link changes nothing. */
+    data class SizeMismatch(val expected: Long, val actual: Long) : TransferFailure {
+        override val retryDisposition = RetryDisposition.NEXT_CANDIDATE
     }
     data object UnsafeRangeNotSatisfiable : TransferFailure {
         override val retryDisposition = RetryDisposition.SAME_SOURCE

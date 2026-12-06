@@ -84,18 +84,11 @@ object ArtworkResolver {
     }
 
     /**
-     * Artwork candidates for dense navigation tiles. A synchronized square SteamGridDB icon wins
-     * over normal box art, while user custom art keeps absolute priority. If no square icon exists,
-     * the normal Libretro/local chain is preserved as an offline-safe fallback.
+     * Artwork candidates for navigation tiles: the same chain as [candidates]. SteamGridDB square
+     * icons are community art (app icons, pixel art), not covers, so they never stand in for one.
      */
-    fun tileCandidates(context: Context, preferences: AppPreferences, game: GameEntity): List<String> {
-        val custom = listOfNotNull(
-            preferences.customArtworkUri(game.id)?.toString(),
-            preferences.customArtworkUrl(game.id),
-        )
-        val square = preferences.syncedGameIconLocalUri(game.id)?.let(::listOf).orEmpty()
-        return (custom + square + candidates(context, preferences, game)).distinct()
-    }
+    fun tileCandidates(context: Context, preferences: AppPreferences, game: GameEntity): List<String> =
+        candidates(context, preferences, game)
 
     fun label(preferences: AppPreferences, gameId: String): String =
         (preferences.gameArtworkMode(gameId) ?: preferences.artworkMode).label

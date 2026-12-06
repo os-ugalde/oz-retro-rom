@@ -67,7 +67,7 @@ internal fun interface MinervaHttpClient {
 }
 
 internal class MinervaCatalogResolver(
-    private val http: MinervaHttpClient = MinervaHttpClient(::httpGet),
+    private val http: MinervaHttpClient = MinervaHttpClient(::minervaHttpGet),
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     fun resolve(request: MinervaResolveRequest): MinervaResolvedObject {
@@ -210,8 +210,8 @@ internal data class MinervaSpikeDiagnostics(
     val failureReason: MinervaFailure? = null,
 )
 
-private fun JSONObject.optional(name: String): String? = optString(name).takeIf(String::isNotBlank)
-private fun extractDetailJson(html: String): String? {
+internal fun JSONObject.optional(name: String): String? = optString(name).takeIf(String::isNotBlank)
+internal fun extractDetailJson(html: String): String? {
     val marker = html.indexOf("window.rom")
     if (marker < 0) return null
     val start = html.indexOf('{', marker)
@@ -220,17 +220,17 @@ private fun extractDetailJson(html: String): String? {
     if (end < 0) return null
     return html.substring(start, end + 1)
 }
-private fun urlEncode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
-private fun stableMinervaIdentity(vararg parts: String): String = MessageDigest.getInstance("SHA-256")
+internal fun urlEncode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
+internal fun stableMinervaIdentity(vararg parts: String): String = MessageDigest.getInstance("SHA-256")
     .digest(parts.joinToString("|") { "${it.length}:$it" }.toByteArray())
     .joinToString("") { "%02x".format(it) }
 
-private fun httpGet(url: String): String {
+internal fun minervaHttpGet(url: String): String {
     val connection = URI(url).toURL().openConnection() as HttpURLConnection
     return try {
         connection.connectTimeout = 15_000
-        connection.readTimeout = 60_000
-        connection.setRequestProperty("User-Agent", "OzRetroRom-MinervaSpike/0.1")
+        connection.readTimeout = 45_000
+        connection.setRequestProperty("User-Agent", "OzRetroRom/2.0")
         require(connection.responseCode == 200) { "HTTP ${connection.responseCode}" }
         connection.inputStream.bufferedReader().use { it.readText() }
     } finally {

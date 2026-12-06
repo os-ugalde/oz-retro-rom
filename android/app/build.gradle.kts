@@ -138,6 +138,10 @@ dependencies {
     implementation("org.libtorrent4j:libtorrent4j:$libtorrent4jVersion")
     implementation("org.libtorrent4j:libtorrent4j-android-arm64:$libtorrent4jVersion")
 
+    // 7z extraction (SevenZFile) for games only published as .7z; xz provides LZMA/LZMA2.
+    implementation("org.apache.commons:commons-compress:1.28.0")
+    implementation("org.tukaani:xz:1.12")
+
     testImplementation("junit:junit:4.13.2")
     // Android supplies org.json at runtime; JVM provider tests need the reference implementation.
     testImplementation("org.json:json:20260814")

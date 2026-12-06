@@ -71,11 +71,11 @@ class CatalogSystemRoutingTest {
         val projected = sourceIndexGame("oz-source-index-snes-game-test")
         assertEquals(
             UnresolvedGameSourceRoute.SOURCE_INDEX,
-            SnesSourceIndexCatalog.unresolvedSourceRoute(projected, romgiEnabled = true),
+            SnesSourceIndexCatalog.unresolvedSourceRoute(projected, autoEnabled = true),
         )
         assertEquals(
-            UnresolvedGameSourceRoute.ROMGI,
-            SnesSourceIndexCatalog.unresolvedSourceRoute(projected.copy(source = "libretro"), romgiEnabled = true),
+            UnresolvedGameSourceRoute.AUTOMATIC,
+            SnesSourceIndexCatalog.unresolvedSourceRoute(projected.copy(source = "libretro"), autoEnabled = true),
         )
     }
 

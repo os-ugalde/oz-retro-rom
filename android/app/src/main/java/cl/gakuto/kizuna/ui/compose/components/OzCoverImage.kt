@@ -315,7 +315,9 @@ fun OzCoverImage(
                 modifier = Modifier.fillMaxSize(),
                 onSuccess = {
                     loaded = true
-                    OzCoverRuntimeCache.put(cacheKey, activeUrl)
+                    // Only remote covers are shared across screens: a local file belongs to the
+                    // screen that chose it and must not jump ahead of another screen's own chain.
+                    if (activeUrl.startsWith("https://", ignoreCase = true)) OzCoverRuntimeCache.put(cacheKey, activeUrl)
                     onLoadedUrl(activeUrl)
                 },
                 onError = {

@@ -82,6 +82,62 @@ class RomArchivePreparerOpticalTest {
     }
 
     @Test
+    fun segaCdPcEngineCdPcFxSaturnAndDreamcastExtractTheirCueBinDiscs() {
+        listOf("sega-cd", "pc-engine-cd", "pc-fx", "saturn", "dreamcast").forEach { system ->
+            assertFalse(system, RomArchivePreparer.requiresUnsupportedBundlePersistence(system, setOf("cue", "bin")))
+            val tempDir = File(System.getProperty("java.io.tmpdir"), "oz-cue-$system-${System.nanoTime()}").apply { mkdirs() }
+            try {
+                val zipFile = File(tempDir, "Game.zip")
+                ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
+                    zos.putNextEntry(ZipEntry("Game (USA).cue"))
+                    zos.write(
+                        """
+                        FILE "Game (USA) (Track 1).bin" BINARY
+                          TRACK 01 MODE1/2352
+                            INDEX 01 00:00:00
+                        FILE "Game (USA) (Track 2).bin" BINARY
+                          TRACK 02 AUDIO
+                            INDEX 01 00:00:00
+                        """.trimIndent().toByteArray(),
+                    )
+                    zos.closeEntry()
+                    listOf("Game (USA) (Track 1).bin", "Game (USA) (Track 2).bin").forEach { track ->
+                        zos.putNextEntry(ZipEntry(track))
+                        zos.write(ByteArray(2 * 1024 * 1024) { 0x11 })
+                        zos.closeEntry()
+                    }
+                }
+                val outDir = File(tempDir, "out").apply { mkdirs() }
+                val result = RomArchivePreparer.prepareZip(system, system, zipFile) { File(outDir, it) }
+                assertEquals(system, "Game (USA).cue", result.file.name)
+                assertEquals(system, 2, result.companionFiles.size)
+                RomPreparedPayloadValidator.validate(result.file, system)
+            } finally {
+                tempDir.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun aLoneBinTrackWithoutItsCueIsNeverTakenAsTheDisc() {
+        val tempDir = File(System.getProperty("java.io.tmpdir"), "oz-cue-lone-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val zipFile = File(tempDir, "Game.zip")
+            ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
+                zos.putNextEntry(ZipEntry("Game (Track 1).bin"))
+                zos.write(ByteArray(2 * 1024 * 1024))
+                zos.closeEntry()
+            }
+            val error = runCatching {
+                RomArchivePreparer.prepareZip("sega-cd", "Sega CD", zipFile) { File(tempDir, it) }
+            }.exceptionOrNull()
+            assertTrue(error?.message.orEmpty(), error?.message.orEmpty().contains("CUE/BIN incompleto"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun selfContainedOpticalImagesRemainEligible() {
         assertFalse(
             RomArchivePreparer.requiresUnsupportedBundlePersistence(

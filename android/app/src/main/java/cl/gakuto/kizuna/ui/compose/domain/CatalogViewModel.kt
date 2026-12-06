@@ -22,7 +22,6 @@ import cl.gakuto.kizuna.data.AppPreferences
 import cl.gakuto.kizuna.data.CollectionSummary
 import cl.gakuto.kizuna.data.GameEntity
 import cl.gakuto.kizuna.data.GameListSpec
-import cl.gakuto.kizuna.data.GameTileStyle
 import cl.gakuto.kizuna.data.LibraryOrigin
 import cl.gakuto.kizuna.data.LibraryRepository
 import cl.gakuto.kizuna.data.OzDatabase
@@ -31,7 +30,6 @@ import cl.gakuto.kizuna.launch.CollectionArtworkSyncManager
 import cl.gakuto.kizuna.launch.CollectionBatchStatus
 import cl.gakuto.kizuna.launch.CollectionBatchTaskStore
 import cl.gakuto.kizuna.launch.CollectionDownloadScheduler
-import cl.gakuto.kizuna.launch.SteamGridDbIconSyncManager
 import cl.gakuto.kizuna.ui.compose.CatalogPreparationUi
 import cl.gakuto.kizuna.ui.compose.CollectionArtworkSyncUi
 import cl.gakuto.kizuna.ui.compose.CollectionDownloadUi
@@ -547,40 +545,24 @@ class CatalogDomainHolder(
     fun syncSelectedCollectionArtwork() {
         val id = _selectedCollectionId.value ?: return
         if (_artworkSyncUi.value.running) return
-        val compactIcons = preferences.gameTileStyle == GameTileStyle.COMPACT_ICON
         scope.launch {
             _artworkSyncUi.value = CollectionArtworkSyncUi(
                 running = true,
-                stage = if (compactIcons) "Preparando SteamGridDB…" else "Preparando artwork…",
+                stage = "Preparando artwork…",
             )
             runCatching {
-                if (compactIcons) {
-                    val result = SteamGridDbIconSyncManager(application, preferences, database).sync(id) { progress ->
-                        _artworkSyncUi.value = CollectionArtworkSyncUi(
-                            running = true,
-                            stage = progress.stage,
-                            gameTitle = progress.gameTitle,
-                            completed = progress.completed,
-                            total = progress.total,
-                            resolved = progress.resolved,
-                            missing = progress.missing,
-                        )
-                    }
-                    Triple(result.total, result.resolved, result.missing)
-                } else {
-                    val result = CollectionArtworkSyncManager(application, preferences, database).sync(id) { progress ->
-                        _artworkSyncUi.value = CollectionArtworkSyncUi(
-                            running = true,
-                            stage = progress.stage,
-                            gameTitle = progress.gameTitle,
-                            completed = progress.completed,
-                            total = progress.total,
-                            resolved = progress.resolved,
-                            missing = progress.missing,
-                        )
-                    }
-                    Triple(result.total, result.resolved, result.missing)
+                val result = CollectionArtworkSyncManager(application, preferences, database).sync(id) { progress ->
+                    _artworkSyncUi.value = CollectionArtworkSyncUi(
+                        running = true,
+                        stage = progress.stage,
+                        gameTitle = progress.gameTitle,
+                        completed = progress.completed,
+                        total = progress.total,
+                        resolved = progress.resolved,
+                        missing = progress.missing,
+                    )
                 }
+                Triple(result.total, result.resolved, result.missing)
             }.onSuccess { result ->
                 val (total, resolved, missing) = result
                 _artworkSyncUi.value = CollectionArtworkSyncUi(
@@ -591,7 +573,7 @@ class CatalogDomainHolder(
                     missing = missing,
                     syncedAt = System.currentTimeMillis(),
                 )
-                val label = if (compactIcons) "SteamGridDB" else "Artwork Libretro"
+                val label = "Artwork Libretro"
                 messages.emit("$label: $resolved/$total imágenes disponibles${if (missing > 0) " · $missing sin coincidencia" else ""}")
             }.onFailure { error ->
                 _artworkSyncUi.value = CollectionArtworkSyncUi()
@@ -602,12 +584,10 @@ class CatalogDomainHolder(
 
     fun syncAllArtwork(includePcHub: Boolean = true) {
         if (_artworkSyncUi.value.running) return
-        val useSteamGrid = preferences.gameTileStyle == GameTileStyle.COMPACT_ICON &&
-            preferences.steamGridDbApiKey.trim().isNotBlank()
         scope.launch {
             _artworkSyncUi.value = CollectionArtworkSyncUi(
                 running = true,
-                stage = if (useSteamGrid) "Escaneando iconos SteamGridDB…" else "Buscando carátulas faltantes…",
+                stage = "Buscando carátulas faltantes…",
             )
             runCatching {
                 val targetGames = withContext(Dispatchers.IO) {
@@ -617,20 +597,7 @@ class CatalogDomainHolder(
                     if (pool.isNotEmpty()) pool else repository.moodCandidatesOnce().take(60)
                 }
                 require(targetGames.isNotEmpty()) { "No hay juegos indexados todavía para sincronizar carátulas." }
-                val res = if (useSteamGrid) {
-                    val out = SteamGridDbIconSyncManager(application, preferences, database).syncGames(targetGames) { progress ->
-                        _artworkSyncUi.value = CollectionArtworkSyncUi(
-                            running = true,
-                            stage = progress.stage,
-                            gameTitle = progress.gameTitle,
-                            completed = progress.completed,
-                            total = progress.total,
-                            resolved = progress.resolved,
-                            missing = progress.missing,
-                        )
-                    }
-                    Triple(out.total, out.resolved, out.missing)
-                } else {
+                val res = run {
                     val out = CollectionArtworkSyncManager(application, preferences, database).syncGames(
                         games = targetGames,
                         onlyMissing = true,

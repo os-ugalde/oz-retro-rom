@@ -617,8 +617,15 @@ fun GameDetailScreen(
                                     state = activeDownload,
                                     onRetry = { triggerDownloadOrPlay(false) },
                                     onCancel = { viewModel.cancelInlineDownload(currentGame.id) },
+                                    onSwitchSource = { viewModel.switchInlineDownloadSource(currentGame.id) },
                                 )
                             } else {
+                                SourceAvailabilityBadge(
+                                    systemId = currentGame.systemId,
+                                    hasLocalRom = hasLocal,
+                                    torrentsEnabled = viewModel.preferences.romgiTorrentsEnabled,
+                                    autoDownloadEnabled = viewModel.preferences.romgiAutoEnabled,
+                                )
                                 OzHudButton(
                                     text = if (hasLocal) "Jugar ahora" else "Descargar y jugar",
                                     leadingVector = if (hasLocal) Icons.Rounded.PlayArrow else Icons.Rounded.Download,
@@ -737,15 +744,24 @@ fun GameDetailScreen(
                             state = activeDownload,
                             onRetry = { triggerDownloadOrPlay(false) },
                             onCancel = { viewModel.cancelInlineDownload(currentGame.id) },
+                            onSwitchSource = { viewModel.switchInlineDownloadSource(currentGame.id) },
                         )
                     } else {
-                        OzHudButton(
-                            text = if (hasLocal) "Jugar ahora en RetroArch" else "Descargar y jugar",
-                            leadingVector = if (hasLocal) Icons.Rounded.PlayArrow else Icons.Rounded.Download,
-                            primary = patchedRom == null,
-                            onClick = { triggerDownloadOrPlay(false) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SourceAvailabilityBadge(
+                                systemId = currentGame.systemId,
+                                hasLocalRom = hasLocal,
+                                torrentsEnabled = viewModel.preferences.romgiTorrentsEnabled,
+                                autoDownloadEnabled = viewModel.preferences.romgiAutoEnabled,
+                            )
+                            OzHudButton(
+                                text = if (hasLocal) "Jugar ahora en RetroArch" else "Descargar y jugar",
+                                leadingVector = if (hasLocal) Icons.Rounded.PlayArrow else Icons.Rounded.Download,
+                                primary = patchedRom == null,
+                                onClick = { triggerDownloadOrPlay(false) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
                 item {
@@ -1664,16 +1680,117 @@ private fun RetroAchievementsShowcase(
 }
 
 @Composable
+private fun SourceAvailabilityBadge(
+    systemId: String,
+    hasLocalRom: Boolean,
+    torrentsEnabled: Boolean,
+    autoDownloadEnabled: Boolean,
+) {
+    val availability = remember(systemId, hasLocalRom, torrentsEnabled, autoDownloadEnabled) {
+        cl.gakuto.kizuna.catalog.SourceAvailabilityPolicy.evaluate(
+            systemId = systemId,
+            hasLocalRom = hasLocalRom,
+            torrentsEnabled = torrentsEnabled,
+            autoDownloadEnabled = autoDownloadEnabled,
+        )
+    }
+    if (availability.tier == cl.gakuto.kizuna.catalog.SourceAvailabilityTier.LOCAL_READY) return
+    val accent = when (availability.tier) {
+        cl.gakuto.kizuna.catalog.SourceAvailabilityTier.DIRECT_HTTPS,
+        cl.gakuto.kizuna.catalog.SourceAvailabilityTier.DIRECT_AND_TORRENT,
+        -> OzColors.AccentPrimary
+        cl.gakuto.kizuna.catalog.SourceAvailabilityTier.TORRENT_ONLY -> OzColors.Warning
+        cl.gakuto.kizuna.catalog.SourceAvailabilityTier.TORRENT_REQUIRED_OFF,
+        cl.gakuto.kizuna.catalog.SourceAvailabilityTier.AUTO_DISABLED,
+        -> OzColors.Warning
+        cl.gakuto.kizuna.catalog.SourceAvailabilityTier.LOCAL_ROM_ONLY -> OzColors.TextSecondary
+        cl.gakuto.kizuna.catalog.SourceAvailabilityTier.LOCAL_READY -> OzColors.AccentPrimary
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(accent.copy(alpha = 0.10f))
+            .border(1.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OzHudTag(text = availability.badgeLabel, accent = accent)
+        Text(
+            text = availability.detailHint,
+            style = OzTypography.meta.copy(fontSize = 11.sp),
+            color = OzColors.TextSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun DownloadSpeedSparkline(
+    samples: List<Long>,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    if (samples.size < 2) return
+    val maxVal = samples.maxOrNull()?.coerceAtLeast(1L) ?: 1L
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+        val stepX = w / (samples.size - 1).coerceAtLeast(1)
+        val linePath = androidx.compose.ui.graphics.Path()
+        val fillPath = androidx.compose.ui.graphics.Path()
+        samples.forEachIndexed { idx, value ->
+            val x = idx * stepX
+            val normalized = (value.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f)
+            val y = h - (normalized * (h - 4f)) - 2f
+            if (idx == 0) {
+                linePath.moveTo(x, y)
+                fillPath.moveTo(x, h)
+                fillPath.lineTo(x, y)
+            } else {
+                linePath.lineTo(x, y)
+                fillPath.lineTo(x, y)
+            }
+        }
+        fillPath.lineTo(w, h)
+        fillPath.close()
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(accent.copy(alpha = 0.26f), accent.copy(alpha = 0.02f)),
+            ),
+        )
+        drawPath(
+            path = linePath,
+            color = accent,
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+private fun formatEtaLabel(seconds: Long): String = when {
+    seconds < 60L -> "~${seconds}s"
+    seconds < 3600L -> "~${seconds / 60L}m ${seconds % 60L}s"
+    else -> "~${seconds / 3600L}h ${(seconds % 3600L) / 60L}m"
+}
+
+@Composable
 private fun InlineDownloadProgressCard(
     state: cl.gakuto.kizuna.ui.compose.InlineDownloadUi,
     onRetry: () -> Unit,
     onCancel: () -> Unit,
+    onSwitchSource: (() -> Unit)? = null,
 ) {
     val pct = if (state.total > 0L) ((state.downloaded * 100L) / state.total).toInt().coerceIn(0, 100) else null
     val speedLabel = if (state.bytesPerSecond > 0L) {
         val kb = state.bytesPerSecond / 1024.0
         if (kb >= 1024.0) String.format(Locale.US, "%.1f MB/s", kb / 1024.0) else "${kb.toInt()} KB/s"
     } else ""
+    val sparkAccent = if (state.isTorrent) OzColors.Warning else OzColors.AccentPrimary
 
     Column(
         modifier = Modifier
@@ -1697,8 +1814,8 @@ private fun InlineDownloadProgressCard(
                 modifier = Modifier.weight(1f),
             ) {
                 OzHudTag(
-                    text = if (state.isTorrent) "TORRENT" else "DIRECTA",
-                    accent = if (state.isTorrent) OzColors.Warning else OzColors.AccentPrimary,
+                    text = state.sourceLabel.ifBlank { if (state.isTorrent) "TORRENT" else "DIRECTA" },
+                    accent = sparkAccent,
                 )
                 Text(
                     text = state.error ?: state.stage.ifBlank { if (state.isTorrent) "Obteniendo metadatos del torrent…" else "Descargando ROM…" },
@@ -1736,14 +1853,26 @@ private fun InlineDownloadProgressCard(
                 LinearProgressIndicator(
                     progress = { pct / 100f },
                     modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
-                    color = OzColors.AccentPrimary,
+                    color = sparkAccent,
                     trackColor = OzColors.Surface,
                 )
             } else {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
-                    color = OzColors.AccentPrimary,
+                    color = sparkAccent,
                     trackColor = OzColors.Surface,
+                )
+            }
+            if (state.speedHistory.size >= 2 && state.speedHistory.any { it > 0L }) {
+                DownloadSpeedSparkline(
+                    samples = state.speedHistory,
+                    accent = sparkAccent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(OzColors.Surface.copy(alpha = 0.55f))
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                 )
             }
             val metaLine = buildList {
@@ -1753,10 +1882,13 @@ private fun InlineDownloadProgressCard(
                     add("${state.peers} pares")
                     if (speedLabel.isNotBlank()) add(speedLabel) else add("0 KB/s")
                 } else {
-                    add("Descarga Directa HTTPS")
+                    add(state.sourceLabel.ifBlank { "Descarga Directa HTTPS" })
                     if (speedLabel.isNotBlank()) add(speedLabel)
                 }
-                add("Notificación activa")
+                state.etaSeconds?.let { add(formatEtaLabel(it)) }
+                if (state.candidateCount > 1) {
+                    add("Fuente ${state.candidateIndex + 1}/${state.candidateCount}")
+                }
             }.joinToString(" · ")
             Text(
                 text = metaLine,
@@ -1774,6 +1906,14 @@ private fun InlineDownloadProgressCard(
                     primary = true,
                     compact = true,
                     onClick = onRetry,
+                    modifier = Modifier.weight(1f),
+                )
+            } else if (state.canSwitchSource && onSwitchSource != null) {
+                OzHudButton(
+                    text = "Cambiar fuente",
+                    primary = false,
+                    compact = true,
+                    onClick = onSwitchSource,
                     modifier = Modifier.weight(1f),
                 )
             }

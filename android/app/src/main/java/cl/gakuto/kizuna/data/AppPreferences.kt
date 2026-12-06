@@ -436,6 +436,21 @@ class AppPreferences(context: Context) {
     fun setSyncedGameIconLocalUri(gameId: String, value: String?) =
         gameStore.saveSyncedGameIconLocalUri(gameId, value)
 
+    /** Ids of games whose metadata still points at a SteamGridDB square icon (legacy). */
+    fun gamesWithSyncedIcon(): Set<String> =
+        gameStore.gameIdsWithSyncedIcon().toSet() +
+            settingsStore.keysStartingWith(KEY_SYNCED_GAME_ICON_LOCAL_URI).map { it.removePrefix(KEY_SYNCED_GAME_ICON_LOCAL_URI) }
+
+    /** Forgets every SteamGridDB square icon pointer, in Room and in the legacy settings keys. */
+    fun clearAllSyncedGameIcons() {
+        gameStore.gameIdsWithSyncedIcon().forEach { gameStore.saveSyncedGameIconLocalUri(it, null) }
+        settingsStore.removeAll(settingsStore.keysStartingWith(KEY_SYNCED_GAME_ICON_LOCAL_URI))
+    }
+
+    var steamGridIconsCleared: Boolean
+        get() = settingsStore.getBoolean(KEY_STEAMGRID_ICONS_CLEARED, false)
+        set(value) = settingsStore.putBoolean(KEY_STEAMGRID_ICONS_CLEARED, value)
+
     fun steamGridDbGameId(gameId: String): Int? =
         settingsStore.getInt("$KEY_STEAMGRIDDB_GAME_ID$gameId", -1).takeIf { it > 0 }
 
@@ -876,6 +891,7 @@ class AppPreferences(context: Context) {
         internal const val KEY_SYNCED_ARTWORK_REPO = "synced_artwork_repo_"
         internal const val KEY_SYNCED_ARTWORK_LOCAL_URI = "synced_artwork_local_uri_"
         internal const val KEY_SYNCED_GAME_ICON_LOCAL_URI = "synced_game_icon_local_uri_"
+        internal const val KEY_STEAMGRID_ICONS_CLEARED = "steamgrid_icons_cleared_v1"
         internal const val KEY_STEAMGRIDDB_GAME_ID = "steamgriddb_game_id_"
         internal const val KEY_COLLECTION_ARTWORK_SYNC_RESOLVED = "collection_artwork_sync_resolved_"
         internal const val KEY_COLLECTION_ARTWORK_SYNC_TOTAL = "collection_artwork_sync_total_"

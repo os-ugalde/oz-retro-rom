@@ -327,6 +327,16 @@ class AuthorizedSourceDownloader internal constructor(
                 }
                 val displayName = expectedArcade ?: offeredName
                 val target = resumeTarget ?: store.candidateFile(owner, displayName)
+                // A web page (login, error, notice) is never the game: check it before the size,
+                // so it moves on to the next source instead of being retried as a size problem.
+                if (RomPayloadPolicy.isHtmlContentType(active.contentType)) {
+                    diagnostics.info("HTTP_SOURCE_HTML_REJECTED", "host=${currentUrl.host} status=$responseCode type=${active.contentType}")
+                    throw TransferFailureException(
+                        failure = TransferFailure.UnexpectedHtml(currentUrl.host),
+                        message = "${currentUrl.host} respondió con una página web en vez del juego. No se guardó nada; " +
+                            "prueba otra fuente o revisa tu sesión.",
+                    )
+                }
                 val evidence = HttpResponseEvidence(
                     status = responseCode,
                     contentRange = active.getHeaderField("Content-Range"),
@@ -349,10 +359,18 @@ class AuthorizedSourceDownloader internal constructor(
                 }
                 if (decision is HttpResumeDecision.Reject) {
                     recovery?.let { quarantinePartial(owner, it, resumeTarget, recoveryAccess) }
-                    diagnostics.info("HTTP_RESUME_REJECTED", "host=${currentUrl.host} status=$responseCode reason=${decision.failure}")
+                    diagnostics.info(
+                        "HTTP_RESUME_REJECTED",
+                        "host=${currentUrl.host} status=$responseCode reason=${decision.failure} " +
+                            "expected=${source.expectedSize} served=${evidence.completeLength}",
+                    )
                     throw TransferFailureException(
                         decision.failure,
-                        "La respuesta HTTP no permite reutilizar el parcial de forma segura; Oz reiniciará este candidato.",
+                        if (decision.failure is TransferFailure.SizeMismatch) {
+                            "El archivo de ${currentUrl.host} no tiene el tamaño que indica el catálogo; Oz probará otra fuente."
+                        } else {
+                            "La respuesta HTTP no permite reutilizar el parcial de forma segura; Oz reiniciará este candidato."
+                        },
                     )
                 }
                 val canAppend = decision is HttpResumeDecision.Append
@@ -389,14 +407,6 @@ class AuthorizedSourceDownloader internal constructor(
                     resumeOffset = 0L
                 } else if (canAppend) {
                     diagnostics.info("HTTP_RESUME_ACCEPTED", "host=${currentUrl.host} file=$displayName offset=$resumeOffset total=$total")
-                }
-                if (RomPayloadPolicy.isHtmlContentType(active.contentType)) {
-                    diagnostics.info("HTTP_SOURCE_HTML_REJECTED", "host=${currentUrl.host} status=$responseCode type=${active.contentType}")
-                    throw TransferFailureException(
-                        failure = TransferFailure.UnexpectedHtml(currentUrl.host),
-                        message = "${currentUrl.host} respondió con una página web en vez del juego. No se guardó nada; " +
-                            "prueba otra fuente o revisa tu sesión.",
-                    )
                 }
                 diagnostics.info("HTTP_SOURCE_BEGIN", "host=${currentUrl.host} file=$displayName expected=$total redirects=$redirects resume=$resumeOffset")
                 BufferedInputStream(active.inputStream, BUFFER_SIZE).use { input ->
@@ -530,7 +540,10 @@ class AuthorizedSourceDownloader internal constructor(
             val relativePath = info.files().filePath(index)
             val size = info.files().fileSize(index)
             require(size > 0L) { "El archivo seleccionado dentro del torrent está vacío." }
-            diagnostics.info("TORRENT_FILE_SELECTED", "index=$index path=$relativePath bytes=$size")
+            diagnostics.info(
+                "TORRENT_FILE_SELECTED",
+                "index=$index path=$relativePath bytes=$size piece_bytes=${info.pieceLength()} pieces=${info.numPieces()}",
+            )
 
             val priorities = Array(info.numFiles()) { i ->
                 if (i == index) Priority.DEFAULT else Priority.IGNORE
@@ -549,19 +562,26 @@ class AuthorizedSourceDownloader internal constructor(
                     coroutineContext.ensureActive()
                     val status = handle.status()
                     val perFile = runCatching { handle.fileProgress() }.getOrNull()
-                    val downloaded = perFile?.getOrNull(index) ?: 0L
+                    // Verified bytes only grow when a whole piece checks out, and pieces of a large
+                    // collection torrent can be many MB. Received payload grows with every block,
+                    // so the card and the stall checks follow it, capped below the file size until
+                    // the file is really complete.
+                    val verified = maxOf(perFile?.getOrNull(index) ?: 0L, status.totalWantedDone()).coerceAtMost(size)
+                    val received = status.totalPayloadDownload().coerceAtLeast(0L)
+                    val downloaded = TorrentProgress.shown(verified = verified, received = received, size = size)
                     if (downloaded != lastBytes) {
                         lastBytes = downloaded
                         stagnantSince = System.currentTimeMillis()
                     }
-                    val rate = status.downloadRate().toLong().coerceAtLeast(0L)
+                    val rate = status.downloadPayloadRate().toLong().coerceAtLeast(0L)
                     val stagnantMillis = System.currentTimeMillis() - stagnantSince
-                    val isComplete = downloaded >= size
+                    val isComplete = verified >= size
                     onProgress(
                         Progress(
                             stage = when {
                                 isComplete -> "Verificando archivo descargado…"
-                                status.numPeers() == 0 -> "Buscando pares para iniciar la descarga…"
+                                status.numPeers() == 0 && received == 0L -> "Buscando pares para iniciar la descarga…"
+                                verified == 0L && received > 0L -> "Recibiendo datos del torrent…"
                                 else -> "Descargando archivo seleccionado…"
                             },
                             downloaded = downloaded,
@@ -578,7 +598,7 @@ class AuthorizedSourceDownloader internal constructor(
                             } else null,
                         ),
                     )
-                    if (downloaded >= size && sourceFile.isFile && sourceFile.length() >= size) break
+                    if (verified >= size && sourceFile.isFile && sourceFile.length() >= size) break
                     if (System.currentTimeMillis() - stagnantSince > STALL_TIMEOUT_MS) {
                         error("La fuente torrent no avanzó durante 15 minutos.")
                     }
@@ -872,6 +892,15 @@ class AuthorizedSourceDownloader internal constructor(
  * Pure-Kotlin policy for detecting torrents stalled at 0% / metadata phase so
  * the download pipeline can automatically fall back to a direct HTTPS source.
  */
+/** What the torrent card shows: verified bytes, or received bytes while pieces are still checking. */
+object TorrentProgress {
+    fun shown(verified: Long, received: Long, size: Long): Long {
+        if (size <= 0L) return maxOf(verified, received, 0L)
+        if (verified >= size) return size
+        return maxOf(verified, received.coerceAtMost(size - 1L)).coerceAtLeast(0L)
+    }
+}
+
 object TorrentFallbackPolicy {
     const val METADATA_STALL_FALLBACK_MS = 22_000L
     const val ZERO_PROGRESS_FALLBACK_MS = 30_000L

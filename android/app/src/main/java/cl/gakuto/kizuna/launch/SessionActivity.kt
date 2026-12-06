@@ -318,10 +318,12 @@ class SessionActivity : AppCompatActivity() {
                 }
                 else -> when (SourceIndexCatalogs.unresolvedSourceRoute(
                     loaded,
-                    preferences.romgiAutoEnabled && GameDescriptor.supports(loaded.systemId),
+                    // Internet Archive and MiNERVA cover consoles ROMgi doesn't know, so the
+                    // automatic search no longer depends on GameDescriptor.supports.
+                    preferences.romgiAutoEnabled,
                 )) {
                     UnresolvedGameSourceRoute.SOURCE_INDEX -> beginSourceIndexGame(loaded)
-                    UnresolvedGameSourceRoute.ROMGI -> beginRomgi(loaded)
+                    UnresolvedGameSourceRoute.AUTOMATIC -> beginRomgi(loaded)
                     UnresolvedGameSourceRoute.SOURCE_REQUIRED -> showSourceRequired()
                 }
             }
@@ -423,13 +425,16 @@ class SessionActivity : AppCompatActivity() {
         )
     }
 
-    private fun showSourceRequired() {
+    private fun showSourceRequired(miss: GameSourceMiss = GameSourceMiss.NOT_FOUND) {
         binding.preparationCompose.visibility = View.GONE
         showSimpleStage("No encontré una fuente automática", "Biblioteca local")
-        binding.helperText.text = if (preferences.romgiAutoEnabled) {
-            "MiNERVA e Internet Archive no encontraron una ruta compatible para este sistema. Puedes usar una ROM propia."
-        } else {
-            "La descarga automática de MiNERVA está desactivada en Configuración."
+        binding.helperText.text = when {
+            !preferences.romgiAutoEnabled ->
+                "La descarga automática está desactivada en Configuración."
+            miss == GameSourceMiss.TORRENTS_DISABLED ->
+                "Internet Archive no tiene este juego y MiNERVA necesita torrents, que están desactivados en Configuración. Puedes activarlos o usar una ROM propia."
+            else ->
+                "Internet Archive y MiNERVA no encontraron este juego. Puedes usar una ROM propia."
         }
         binding.progressBar.isIndeterminate = false
         binding.progressBar.progress = 0
@@ -451,68 +456,42 @@ class SessionActivity : AppCompatActivity() {
                     error("La descarga automática está configurada solo para Wi-Fi. Conéctate a una red Wi-Fi o cambia la opción en Configuración.")
                 }
 
-                // 1. Internet Archive direct HTTPS (matches Windows Hub ia_client.py — fast CHD/ISO/PBP/RVZ/NDS/ZIP)
-                showSimpleStage("Buscando en Internet Archive (descarga directa)…", "Internet Archive", current.title)
-                val iaDirect = runCatching {
-                    cl.gakuto.kizuna.catalog.sourceindex.InternetArchiveDirectResolver.resolveBest(
-                        context = this@SessionActivity,
-                        game = current,
-                        preferredRegion = preferences.preferredRegion,
-                    )
-                }.getOrNull()
-                if (iaDirect != null) {
-                    val iaPlan = iaDirect.toSourcePlan(current.id)
+                // 1-3. The shared automatic chain: own index, Internet Archive (HTTPS), MiNERVA.
+                // Same order as the inline download and the collection batch.
+                val chain = GameSourceChain.standard(this@SessionActivity, preferences).resolve(
+                    game = current,
+                    torrentsEnabled = preferences.romgiTorrentsEnabled,
+                ) { provider ->
+                    showSimpleStage("Buscando en $provider…", provider, current.title)
+                }
+                chain.first?.let { found ->
                     diagnostics.info(
-                        "IA_DIRECT_RESOLVED",
-                        "game=${current.id} id=${iaDirect.identifier} file=${iaDirect.fileName} bytes=${iaDirect.size}",
+                        "AUTO_SOURCE_RESOLVED",
+                        "game=${current.id} provider=${found.provider} file=${found.source.expectedFileName} " +
+                            "bytes=${found.source.expectedSize} torrent=${found.source.isMagnet}",
                     )
                     showSimpleStage(
-                        "Fuente directa encontrada · iniciando descarga…",
-                        "Internet Archive · ${iaDirect.region}",
-                        iaDirect.title,
+                        "Fuente encontrada · iniciando descarga…",
+                        listOfNotNull(found.provider, found.region).joinToString(" · "),
+                        found.title ?: current.title,
                     )
                     job = null
                     begin(
                         current = current,
-                        source = iaPlan.selectedSource,
-                        resolvedRegion = iaDirect.region,
-                        sourcePlan = iaPlan,
+                        source = found.source,
+                        resolvedRegion = found.region,
+                        sourcePlan = found.sourcePlan,
                     )
                     return@launch
                 }
 
-                // 2. MiNERVA Expansion offline shard (matches Windows Hub minerva.py — PS1/N64/Arcade FBNeo)
-                if (preferences.romgiTorrentsEnabled &&
-                    cl.gakuto.kizuna.catalog.sourceindex.MinervaExpansionCatalog.supportsSystem(current.systemId)
-                ) {
-                    showSimpleStage("Buscando en catálogo MiNERVA…", "MiNERVA", current.title)
-                    val minervaEntry = runCatching {
-                        cl.gakuto.kizuna.catalog.sourceindex.MinervaExpansionCatalog.resolveBest(
-                            context = this@SessionActivity,
-                            game = current,
-                            preferredRegion = preferences.preferredRegion,
-                        )
-                    }.getOrNull()
-                    if (minervaEntry != null) {
-                        val sourcePlan = minervaEntry.toSourcePlan(current.id)
-                        diagnostics.info(
-                            "MINERVA_EXPANSION_RESOLVED",
-                            "game=${current.id} platform=${minervaEntry.platform} file=${minervaEntry.filename} hash=${minervaEntry.infoHash}",
-                        )
-                        showSimpleStage(
-                            "Fuente MiNERVA encontrada · iniciando descarga…",
-                            "MiNERVA · ${minervaEntry.detectRegion()}",
-                            minervaEntry.title,
-                        )
-                        job = null
-                        begin(
-                            current = current,
-                            source = sourcePlan.selectedSource,
-                            resolvedRegion = minervaEntry.detectRegion(),
-                            sourcePlan = sourcePlan,
-                        )
-                        return@launch
-                    }
+                // 4. ROMgi is the last resort, and only exists for the consoles it knows.
+                if (!GameSourceChain.romgiApplies(current.systemId)) {
+                    diagnostics.info("AUTO_SOURCE_NOT_FOUND", "game=${current.id} system=${current.systemId} miss=${chain.miss}")
+                    job = null
+                    binding.cancelButton.visibility = View.GONE
+                    showSourceRequired(chain.miss)
+                    return@launch
                 }
 
                 // 3. Silent secondary fallback catalog if neither Internet Archive nor MiNERVA Expansion had a match

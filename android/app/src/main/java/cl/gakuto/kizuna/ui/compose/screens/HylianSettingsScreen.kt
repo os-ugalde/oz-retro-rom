@@ -150,7 +150,6 @@ fun HylianSettingsScreen(
                 initialSteamGridKey = viewModel.preferences.steamGridDbApiKey,
                 onSaveSteamGridKey = { key ->
                     viewModel.preferences.steamGridDbApiKey = key
-                    if (key.isNotBlank()) viewModel.syncAllArtwork(includePcHub = false)
                 },
                 onOpenInternetArchiveLogin = {
                     viewModel.preferences.onboardingCompleted = true

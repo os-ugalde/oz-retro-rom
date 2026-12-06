@@ -49,7 +49,9 @@ class Ps1CatalogResolutionTest {
         val catalog = RomgiCatalog(context, allowTorrents = false, preferredRegion = "usa")
         assertEquals("game.chd", catalog.resolve(descriptor).fileName)
         val resolution = catalog.resolveEditions(descriptor)
-        assertEquals(listOf("CHD"), resolution.allPlans.map { it.format })
+        // CUE + BIN in a ZIP is now a playable alternative, never ahead of the CHD; a lone BIN and
+        // a 7z stay out.
+        assertEquals(listOf("CHD", "BIN/CUE"), resolution.allPlans.map { it.format })
         assertEquals("game.chd", resolution.recommended.discs.single().source.fileName)
     }
 
