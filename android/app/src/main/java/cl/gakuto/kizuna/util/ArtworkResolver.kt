@@ -31,6 +31,59 @@ object ArtworkResolver {
     fun cachedLoadedUrl(gameId: String): String? =
         if (gameId.isBlank()) null else loadedCoverUrls[gameId]
 
+    /**
+     * Game logo candidates, tried in order: libretro-thumbnails `Named_Logos` (exists for PS1,
+     * SNES, Genesis, GBA, Dreamcast, N64; not for FBNeo), then the SteamGridDB logo the game page
+     * already cached. Empty list = show the title as text.
+     */
+    fun logoCandidates(preferences: AppPreferences, game: GameEntity): List<String> {
+        val remoteGame = syncedAlias(preferences, game)
+        val libretro = LibretroThumbnailHelper.candidateUrls(
+            remoteGame.thumbnailRepo,
+            remoteGame.systemId,
+            remoteGame.title,
+            folders = listOf("Named_Logos"),
+            maxUrls = 4,
+        )
+        return (libretro + listOfNotNull(preferences.cachedLogoUrl(game.id))).distinct()
+    }
+
+    /**
+     * libretro-thumbnails stores many files as git symlinks: raw.githubusercontent then serves a
+     * short text body naming the real file (e.g. "Dance Dance Revolution (Japan).png"). Returns the
+     * first candidate that is a real image, following one such link. Null = none found.
+     */
+    suspend fun resolveFirstImage(candidates: List<String>): String? = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        for (url in candidates) {
+            val resolved = runCatching { probeImage(url) }.getOrNull()
+            if (resolved != null) return@withContext resolved
+        }
+        null
+    }
+
+    private fun probeImage(url: String, depth: Int = 0): String? {
+        if (!url.startsWith("https://raw.githubusercontent.com/")) return url
+        val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 4_000
+            readTimeout = 4_000
+        }
+        try {
+            if (conn.responseCode != 200) return null
+            val head = conn.inputStream.use { input -> ByteArray(256).let { buf -> buf.copyOf(input.read(buf).coerceAtLeast(0)) } }
+            if (head.size >= 4 && head[0] == 0x89.toByte() && head[1] == 'P'.code.toByte()) return url
+            val text = String(head, Charsets.UTF_8).trim()
+            if (depth == 0 && text.endsWith(".png", ignoreCase = true) && '\n' !in text && text.length < 200) {
+                val folder = url.substringBeforeLast('/')
+                val target = folder + "/" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+                    .replace("%28", "(").replace("%29", ")").replace("%2C", ",")
+                return probeImage(target, depth + 1)
+            }
+            return null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     fun candidates(context: Context, preferences: AppPreferences, game: GameEntity): List<String> {
         val mode = preferences.gameArtworkMode(game.id) ?: preferences.artworkMode
         val custom = listOfNotNull(

@@ -312,7 +312,7 @@ class AppPreferences(context: Context) {
         set(value) = settingsStore.putString(KEY_APP_THEME_MODE, value.key)
 
     var appThemePreset: AppThemePreset
-        get() = AppThemePreset.fromKey(settingsStore.getString(KEY_APP_THEME_PRESET, AppThemePreset.CYBER_VAULT.key))
+        get() = AppThemePreset.fromKey(settingsStore.getString(KEY_APP_THEME_PRESET, AppThemePreset.ANTIGRAVITY_OBSIDIAN.key))
         set(value) = settingsStore.putString(KEY_APP_THEME_PRESET, value.key)
 
     var appOrientationMode: AppOrientationMode
@@ -742,6 +742,10 @@ class AppPreferences(context: Context) {
         get() = settingsStore.getBoolean(KEY_ONBOARDING_COMPLETED, false)
         set(value) = settingsStore.putBoolean(KEY_ONBOARDING_COMPLETED, value)
 
+    var onboardingStep: Int
+        get() = settingsStore.getInt(KEY_ONBOARDING_STEP, 0)
+        set(value) = settingsStore.putInt(KEY_ONBOARDING_STEP, value.coerceAtLeast(0))
+
     fun cachedLogoUrl(gameId: String): String? =
         settingsStore.getString(KEY_CACHED_LOGO_URL + gameId, null)?.takeIf { it.isNotBlank() }
 
@@ -999,6 +1003,7 @@ class AppPreferences(context: Context) {
         internal const val KEY_CUSTOM_LOADING_GIF_URI = "custom_loading_gif_uri"
         internal const val KEY_APP_LANGUAGE = "app_language"
         internal const val KEY_ONBOARDING_COMPLETED = "oz_onboarding_completed"
+        internal const val KEY_ONBOARDING_STEP = "oz_onboarding_step"
         internal const val KEY_CACHED_LOGO_URL = "cached_logo_url_"
         internal const val KEY_AUTO_LAUNCH_AFTER_DOWNLOAD = "auto_launch_after_download"
         internal const val KEY_FTP_TARGETS_JSON = "ftp_targets_json"

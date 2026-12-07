@@ -495,7 +495,14 @@ fun GameDetailScreen(
     ) {
         val isWide = shellLayout != OzShellLayout.PORTRAIT_PHONE || maxWidth >= 680.dp || maxWidth > maxHeight
 
-        // Prominent panoramic fanart backdrop at the top; changes cleanly on re-entry (zero distracting timer while reading)
+        val ambientPalette = cl.gakuto.kizuna.ui.compose.theme.rememberOzAmbientPalette(
+            cacheKey = "detail-${currentGame.id}",
+            imageUrl = loadedCoverUrl ?: artworkCandidates.firstOrNull(),
+            fallbackPrimary = consoleVisual.accent,
+            fallbackSecondary = OzColors.AccentPrimary,
+        )
+
+        // Prominent panoramic fanart backdrop + Antigravity Paleta Viva live radial lighting
         OzFanartBackdrop(
             candidates = backdropCandidates,
             title = displayTitle,
@@ -507,6 +514,20 @@ fun GameDetailScreen(
             initialIndex = backdropVisitIndex,
             fullBleedBottomMelt = true,
             blurRadius = 6.dp,
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (isWide) 300.dp else 400.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            ambientPalette.primaryGlow.copy(alpha = if (OzColors.isLightTheme) 0.16f else 0.32f),
+                            ambientPalette.secondaryGlow.copy(alpha = if (OzColors.isLightTheme) 0.06f else 0.12f),
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
         )
 
         if (isWide) {
@@ -539,7 +560,17 @@ fun GameDetailScreen(
                             .fillMaxWidth(if (naturalCoverRatio >= 1.15f) 0.96f else 0.78f)
                             .heightIn(max = 220.dp)
                             .aspectRatio(naturalCoverRatio)
-                            .clip(RoundedCornerShape(12.dp)),
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(
+                                1.2.dp,
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.28f),
+                                        ambientPalette.primaryGlow.copy(alpha = 0.45f),
+                                    ),
+                                ),
+                                RoundedCornerShape(12.dp),
+                            ),
                     ) {
                         OzCoverImage(
                             candidates = artworkCandidates,
@@ -641,14 +672,34 @@ fun GameDetailScreen(
                                         onRetry = { triggerDownloadOrPlay(false) },
                                         onCancel = { viewModel.cancelInlineDownload(currentGame.id) },
                                     )
-                                } else {
+                                } else if (hasLocal) {
                                     OzHudButton(
-                                        text = if (hasLocal) "Jugar ahora" else "Descargar y jugar",
-                                        leadingVector = if (hasLocal) Icons.Rounded.PlayArrow else Icons.Rounded.Download,
+                                        text = "Jugar ahora",
+                                        leadingVector = Icons.Rounded.PlayArrow,
                                         primary = patchedRom == null,
                                         onClick = { triggerDownloadOrPlay(false) },
                                         modifier = Modifier.fillMaxWidth(),
                                     )
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        OzHudButton(
+                                            text = "Descargar y jugar",
+                                            leadingVector = Icons.Rounded.PlayArrow,
+                                            primary = true,
+                                            onClick = { triggerDownloadOrPlay(false) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        OzHudButton(
+                                            text = "Solo descargar",
+                                            leadingVector = Icons.Rounded.Download,
+                                            primary = false,
+                                            onClick = { triggerDownloadOrPlay(true) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
                                 }
                                 GameSecondaryActionsRow(
                                     hasLocal = hasLocal,
@@ -730,7 +781,17 @@ fun GameDetailScreen(
                             modifier = Modifier
                                 .width(if (naturalCoverRatio >= 1.15f) 144.dp else 118.dp)
                                 .aspectRatio(naturalCoverRatio)
-                                .clip(RoundedCornerShape(12.dp)),
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(
+                                    1.2.dp,
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.28f),
+                                            ambientPalette.primaryGlow.copy(alpha = 0.48f),
+                                        ),
+                                    ),
+                                    RoundedCornerShape(12.dp),
+                                ),
                         ) {
                             OzCoverImage(
                                 candidates = artworkCandidates,
@@ -776,14 +837,34 @@ fun GameDetailScreen(
                             onRetry = { triggerDownloadOrPlay(false) },
                             onCancel = { viewModel.cancelInlineDownload(currentGame.id) },
                         )
-                    } else {
+                    } else if (hasLocal) {
                         OzHudButton(
-                            text = if (hasLocal) "Jugar ahora en RetroArch" else "Descargar y jugar",
-                            leadingVector = if (hasLocal) Icons.Rounded.PlayArrow else Icons.Rounded.Download,
+                            text = "Jugar ahora en RetroArch",
+                            leadingVector = Icons.Rounded.PlayArrow,
                             primary = patchedRom == null,
                             onClick = { triggerDownloadOrPlay(false) },
                             modifier = Modifier.fillMaxWidth(),
                         )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OzHudButton(
+                                text = "Descargar y jugar",
+                                leadingVector = Icons.Rounded.PlayArrow,
+                                primary = true,
+                                onClick = { triggerDownloadOrPlay(false) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            OzHudButton(
+                                text = "Solo descargar",
+                                leadingVector = Icons.Rounded.Download,
+                                primary = false,
+                                onClick = { triggerDownloadOrPlay(true) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
                 item {
@@ -962,7 +1043,7 @@ private fun GameHookSynopsisSection(
     }
     var expanded by remember(game.id, hookText) { mutableStateOf(false) }
     var isOverflowing by remember(game.id, hookText) { mutableStateOf(false) }
-    val showToggle = expanded || isOverflowing || hookText.length > 160
+    val showToggle = expanded || isOverflowing
 
     Column(
         modifier = Modifier
@@ -982,6 +1063,13 @@ private fun GameHookSynopsisSection(
                 }
             },
         )
+        if (expanded && synopsis != null && synopsis.source != "local") {
+            Text(
+                text = "Fuente: ${synopsis.source}",
+                style = OzTypography.meta.copy(fontSize = 11.sp),
+                color = OzColors.TextSecondary,
+            )
+        }
         if (showToggle) {
             var toggleFocused by remember { mutableStateOf(false) }
             val toggleShape = remember { RoundedCornerShape(999.dp) }
@@ -1734,14 +1822,16 @@ private fun resolveRomSizeLabel(context: Context, game: GameEntity): String {
     if (!uriStr.isNullOrBlank()) {
         val bytes = runCatching {
             val uri = Uri.parse(uriStr)
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+            val queried = context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
                 val idx = c.getColumnIndex(OpenableColumns.SIZE)
                 if (idx >= 0 && c.moveToFirst()) c.getLong(idx) else -1L
             } ?: -1L
+            if (queried > 0L) queried
+            else androidx.documentfile.provider.DocumentFile.fromSingleUri(context, uri)?.length() ?: -1L
         }.getOrDefault(-1L)
         if (bytes > 0L) {
             val mb = bytes / (1024.0 * 1024.0)
-            val size = if (mb >= 1.0) String.format(Locale.US, "%.1f MB", mb) else "${bytes / 1024L} KB"
+            val size = if (mb >= 1.0) String.format(Locale.US, "%.1f MB", mb) else "${(bytes / 1024L).coerceAtLeast(1L)} KB"
             val ext = game.virtualExtension.uppercase(Locale.ROOT)
             return if (ext.isBlank()) size else "$size · $ext"
         }

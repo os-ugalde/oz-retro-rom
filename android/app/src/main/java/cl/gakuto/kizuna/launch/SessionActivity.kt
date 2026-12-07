@@ -13,27 +13,26 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentDialog
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.content.ContextCompat
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import cl.gakuto.kizuna.OzApplication
-import cl.gakuto.kizuna.R
 import cl.gakuto.kizuna.auth.InternetArchiveAuthManager
 import cl.gakuto.kizuna.catalog.CatalogProgress
 import cl.gakuto.kizuna.catalog.ResolvedSource
@@ -47,14 +46,17 @@ import cl.gakuto.kizuna.data.AuthorizedSource
 import cl.gakuto.kizuna.data.GameDescriptor
 import cl.gakuto.kizuna.data.GameEntity
 import cl.gakuto.kizuna.data.EngineMode
-import cl.gakuto.kizuna.databinding.ActivitySessionBinding
 import cl.gakuto.kizuna.ui.EmulatorSettingsActivity
 import cl.gakuto.kizuna.ui.compose.RetroPreparationPanel
 import cl.gakuto.kizuna.ui.compose.RetroPreparationViewModel
 import cl.gakuto.kizuna.ui.compose.RomgiEditionPicker
 import cl.gakuto.kizuna.ui.compose.overlay.OzInGameOverlayService
+import cl.gakuto.kizuna.ui.compose.screens.OzSessionScreen
+import cl.gakuto.kizuna.ui.compose.screens.SessionDialogBuilder
+import cl.gakuto.kizuna.ui.compose.screens.SessionScreenActions
+import cl.gakuto.kizuna.ui.compose.screens.SessionScreenState
 import cl.gakuto.kizuna.ui.compose.theme.OzTheme
-import cl.gakuto.kizuna.util.ArtworkLoader
+import androidx.activity.compose.setContent
 import cl.gakuto.kizuna.util.ArtworkResolver
 import cl.gakuto.kizuna.util.CatalogFilters
 import cl.gakuto.kizuna.util.DiagnosticLogger
@@ -76,7 +78,7 @@ import java.util.zip.ZipInputStream
 import kotlin.coroutines.resume
 
 class SessionActivity : AppCompatActivity() {
-    private lateinit var binding: ActivitySessionBinding
+    private val ui = SessionScreenState()
     private lateinit var preferences: AppPreferences
     private lateinit var diagnostics: DiagnosticLogger.Session
     private lateinit var store: SessionFileStore
@@ -136,9 +138,9 @@ class SessionActivity : AppCompatActivity() {
         val pending = pendingPersistentDownload
         pendingPersistentDownload = null
         if (uri == null) {
-            binding.statusText.text = "Descarga cancelada"
-            binding.helperText.text = "Oz necesita una carpeta ROMs persistente para guardar las descargas. Puedes configurarla después en Configuración."
-            binding.pickRomButton.visibility = View.VISIBLE
+            ui.statusText.text = "Descarga cancelada"
+            ui.helperText.text = "Oz necesita una carpeta ROMs persistente para guardar las descargas. Puedes configurarla después en Configuración."
+            ui.pickRomButton.visibility = View.VISIBLE
             return@registerForActivityResult
         }
         persistTree(uri)
@@ -173,12 +175,23 @@ class SessionActivity : AppCompatActivity() {
         returnToExternalLauncher = isExternalBridgeLaunch(intent)
         applySessionOrientation()
         applyImmersiveSessionBars()
-        binding = ActivitySessionBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
-            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            view.setPadding(cutout.left, 0, cutout.right, 0)
-            insets
+        setContent {
+            OzTheme {
+                OzSessionScreen(
+                    state = ui,
+                    actions = SessionScreenActions(
+                        onCancel = { cancelAndFinish() },
+                        onPause = { pauseBackgroundDownload() },
+                        onRetry = { retryCurrentAttempt() },
+                        onPickRom = { sourcePicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                        onDeletePartial = { deleteCurrentPartialDownload() },
+                    ),
+                    preparation = {
+                        val preparation by retroPreparationViewModel.uiState.collectAsStateWithLifecycle()
+                        RetroPreparationPanel(preparation)
+                    },
+                )
+            }
         }
         retroArchManager = RetroArchManager(this)
         externalEmulatorManager = ExternalEmulatorManager(this)
@@ -192,19 +205,12 @@ class SessionActivity : AppCompatActivity() {
             "SESSION_ORIGIN",
             if (returnToExternalLauncher) "iiSU bridge" else "Oz",
         )
-        binding.preparationCompose.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-        binding.preparationCompose.setContent {
-            OzTheme {
-                val preparation by retroPreparationViewModel.uiState.collectAsStateWithLifecycle()
-                RetroPreparationPanel(preparation)
+        // B / Back cancels a launch in progress (replaces the bottom button while preparing).
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (!emulatorLaunched) cancelAndFinish() else finishSessionToOrigin()
             }
-        }
-
-        binding.cancelButton.setOnClickListener { cancelAndFinish() }
-        binding.pauseDownloadButton.setOnClickListener { pauseBackgroundDownload() }
-        binding.retryButton.setOnClickListener { retryCurrentAttempt() }
-        binding.pickRomButton.setOnClickListener { sourcePicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
-        binding.deletePartialButton.setOnClickListener { deleteCurrentPartialDownload() }
+        })
         resetProgressUi("Preparando")
 
         if (state?.getBoolean(STATE_EMULATOR_LAUNCHED, false) == true) {
@@ -402,8 +408,8 @@ class SessionActivity : AppCompatActivity() {
         val entry = pendingRetroArchEntry ?: return
         val packageName = retroArchManager.preferredInstalledPackage(preferences.retroArchPackage)
         if (packageName == null) {
-            binding.statusText.text = "Esperando instalación de RetroArch…"
-            binding.fileInfoText.text = "Instálalo desde la página oficial y vuelve a Oz RetroRom."
+            ui.statusText.text = "Esperando instalación de RetroArch…"
+            ui.fileInfoText.text = "Instálalo desde la página oficial y vuelve a Oz RetroRom."
             return
         }
         waitingForRetroArchInstall = false
@@ -419,6 +425,15 @@ class SessionActivity : AppCompatActivity() {
         }
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // B always means back here: close the open dialog first, otherwise cancel or close the session.
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_B) {
+            if (event.action == KeyEvent.ACTION_UP) onBackPressedDispatcher.onBackPressed()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onDestroy() {
         job?.cancel()
         if (isFinishing && !emulatorLaunched) { store.deleteAll(); publicStore.deleteAll() }
@@ -426,20 +441,17 @@ class SessionActivity : AppCompatActivity() {
     }
 
     private fun render(current: GameEntity) {
-        binding.sessionTitle.text = CatalogFilters.displayTitle(current.title)
-        binding.platformBadge.text = current.platform
-        ArtworkLoader.load(
-            this,
-            binding.sessionArtwork,
-            ArtworkResolver.candidates(this, preferences, current),
-            R.drawable.ic_download_disc_placeholder,
-        )
+        ui.sessionTitle.text = CatalogFilters.displayTitle(current.title)
+        ui.platformBadge.text = current.platform
+        ui.systemId = current.systemId
+        ui.artworkCandidates = ArtworkResolver.candidates(this, preferences, current)
     }
 
     private fun showSourceRequired(miss: GameSourceMiss = GameSourceMiss.NOT_FOUND) {
-        binding.preparationCompose.visibility = View.GONE
+        ui.preparationCompose.visibility = View.GONE
+        ui.sessionIdentityColumn.visibility = View.VISIBLE
         showSimpleStage("No encontré una fuente automática", "Biblioteca local")
-        binding.helperText.text = when {
+        ui.helperText.text = when {
             !preferences.romgiAutoEnabled ->
                 "La descarga automática está desactivada en Configuración."
             miss == GameSourceMiss.TORRENTS_DISABLED ->
@@ -447,10 +459,10 @@ class SessionActivity : AppCompatActivity() {
             else ->
                 "Internet Archive y MiNERVA no encontraron este juego. Puedes usar una ROM propia."
         }
-        binding.progressBar.isIndeterminate = false
-        binding.progressBar.progress = 0
-        binding.progressPercentText.text = "0%"
-        binding.pickRomButton.visibility = View.VISIBLE
+        ui.progressBar.isIndeterminate = false
+        ui.progressBar.progress = 0
+        ui.progressPercentText.text = "0%"
+        ui.pickRomButton.visibility = View.VISIBLE
     }
 
     private fun beginRomgi(current: GameEntity) {
@@ -458,8 +470,9 @@ class SessionActivity : AppCompatActivity() {
         retryAction = { beginRomgi(current) }
         currentSourceLabel = "MiNERVA"
         resetProgressUi(currentSourceLabel)
-        binding.pickRomButton.visibility = View.GONE
-        binding.cancelButton.text = "Cancelar"
+        ui.pickRomButton.visibility = View.GONE
+        ui.cancelButton.text = "Cancelar"
+        ui.cancelButton.visibility = View.VISIBLE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         job = lifecycleScope.launch {
             try {
@@ -500,7 +513,7 @@ class SessionActivity : AppCompatActivity() {
                 if (!GameSourceChain.romgiApplies(current.systemId)) {
                     diagnostics.info("AUTO_SOURCE_NOT_FOUND", "game=${current.id} system=${current.systemId} miss=${chain.miss}")
                     job = null
-                    binding.cancelButton.visibility = View.GONE
+                    ui.cancelButton.visibility = View.GONE
                     showSourceRequired(chain.miss)
                     return@launch
                 }
@@ -523,8 +536,8 @@ class SessionActivity : AppCompatActivity() {
                     chooseRomgiEdition(resolved) ?: run {
                         diagnostics.info("CATALOG_SELECTION_CANCELLED", "game_id=${current.id}")
                         showSimpleStage("Descarga cancelada", "MiNERVA", current.title)
-                        binding.helperText.text = "No se descargó ninguna versión. Puedes volver a intentarlo o elegir un archivo propio."
-                        binding.pickRomButton.visibility = View.VISIBLE
+                        ui.helperText.text = "No se descargó ninguna versión. Puedes volver a intentarlo o elegir un archivo propio."
+                        ui.pickRomButton.visibility = View.VISIBLE
                         job = null
                         return@launch
                     }
@@ -673,23 +686,23 @@ class SessionActivity : AppCompatActivity() {
 
     private suspend fun updateCatalogProgress(progress: CatalogProgress) = withContext(Dispatchers.Main) {
         currentSourceLabel = "MiNERVA · Catálogo"
-        binding.sourceText.text = "Fuente: $currentSourceLabel"
-        binding.statusText.text = progress.stage
-        binding.helperText.text = "El catálogo se guarda localmente para acelerar las próximas búsquedas."
+        ui.sourceText.text = "Fuente: $currentSourceLabel"
+        ui.statusText.text = progress.stage
+        ui.helperText.text = "El catálogo se guarda localmente para acelerar las próximas búsquedas."
         val hasTotal = progress.total > 0L
-        binding.progressBar.isIndeterminate = !hasTotal
+        ui.progressBar.isIndeterminate = !hasTotal
         val percent = if (hasTotal) ((progress.downloaded * 100L) / progress.total).toInt().coerceIn(0, 100) else null
-        if (percent != null) binding.progressBar.progress = percent
-        binding.progressPercentText.text = percent?.let { "$it%" } ?: "Preparando…"
-        binding.downloadedText.text = when {
+        if (percent != null) ui.progressBar.progress = percent
+        ui.progressPercentText.text = percent?.let { "$it%" } ?: "Preparando…"
+        ui.downloadedText.text = when {
             progress.downloaded > 0L && progress.total > 0L -> "${formatBytes(progress.downloaded)} de ${formatBytes(progress.total)}"
             progress.downloaded > 0L -> formatBytes(progress.downloaded)
             else -> "Tamaño pendiente"
         }
-        binding.fileInfoText.text = "Base local de MiNERVA"
-        binding.speedText.text = "Preparando índice"
-        binding.peersText.text = "No aplica"
-        binding.etaText.text = "Calculando…"
+        ui.fileInfoText.text = "Base local de MiNERVA"
+        ui.speedText.text = "Preparando índice"
+        ui.peersText.text = "No aplica"
+        ui.etaText.text = "Calculando…"
     }
 
     private fun ResolvedSource.toAuthorizedSource(): AuthorizedSource {
@@ -740,8 +753,9 @@ class SessionActivity : AppCompatActivity() {
         currentSourceLabel = sourceLabelFor(source)
         lastLoggedPhase = null
         resetProgressUi(currentSourceLabel)
-        binding.pickRomButton.visibility = View.GONE
-        binding.cancelButton.text = "Cancelar"
+        ui.pickRomButton.visibility = View.GONE
+        ui.cancelButton.text = "Cancelar"
+        ui.cancelButton.visibility = View.VISIBLE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         job = lifecycleScope.launch {
             try {
@@ -881,23 +895,23 @@ class SessionActivity : AppCompatActivity() {
 
     private fun updateProgress(progress: AuthorizedSourceDownloader.Progress) {
         val state = SessionProgressFormatter.build(progress)
-        binding.sourceText.text = "Fuente: $currentSourceLabel"
-        binding.statusText.text = progress.stage
-        binding.helperText.text = state.helperText
-        binding.elapsedText.text = "Tiempo: ${state.elapsedText}"
-        binding.progressPercentText.text = state.percentageText
-        binding.progressBar.isIndeterminate = state.percentage == null
-        state.percentage?.let { binding.progressBar.progress = it }
-        binding.fileInfoText.text = progress.fileName.ifBlank { "Esperando nombre del archivo" }
-        binding.downloadedText.text = state.transferredText
-        binding.speedText.text = state.speedText
-        binding.peersText.text = state.peersText
-        binding.etaText.text = state.etaText
+        ui.sourceText.text = "Fuente: $currentSourceLabel"
+        ui.statusText.text = progress.stage
+        ui.helperText.text = state.helperText
+        ui.elapsedText.text = "Tiempo: ${state.elapsedText}"
+        ui.progressPercentText.text = state.percentageText
+        ui.progressBar.isIndeterminate = state.percentage == null
+        state.percentage?.let { ui.progressBar.progress = it }
+        ui.fileInfoText.text = progress.fileName.ifBlank { "Esperando nombre del archivo" }
+        ui.downloadedText.text = state.transferredText
+        ui.speedText.text = state.speedText
+        ui.peersText.text = state.peersText
+        ui.etaText.text = state.etaText
 
-        binding.stallWarningText.visibility = if (progress.stalled) View.VISIBLE else View.GONE
-        binding.stallWarningText.text = progress.stallMessage.orEmpty()
-        binding.retryButton.visibility = if (progress.stalled && retryAction != null) View.VISIBLE else View.GONE
-        binding.pickRomButton.visibility = if (progress.stalled) View.VISIBLE else View.GONE
+        ui.stallWarningText.visibility = if (progress.stalled) View.VISIBLE else View.GONE
+        ui.stallWarningText.text = progress.stallMessage.orEmpty()
+        ui.retryButton.visibility = if (progress.stalled && retryAction != null) View.VISIBLE else View.GONE
+        ui.pickRomButton.visibility = if (progress.stalled) View.VISIBLE else View.GONE
 
         if (lastLoggedPhase != progress.phase) {
             lastLoggedPhase = progress.phase
@@ -917,25 +931,26 @@ class SessionActivity : AppCompatActivity() {
     }
 
     private fun resetProgressUi(sourceLabel: String) {
-        binding.preparationCompose.visibility = View.GONE
-        binding.downloadProgressContainer.visibility = View.VISIBLE
+        ui.preparationCompose.visibility = View.GONE
+        ui.sessionIdentityColumn.visibility = View.VISIBLE
+        ui.downloadProgressContainer.visibility = View.VISIBLE
         currentSourceLabel = sourceLabel
-        binding.sourceText.text = "Fuente: $sourceLabel"
-        binding.statusText.text = "Preparando sesión…"
-        binding.helperText.text = "Oz está preparando la sesión de juego."
-        binding.progressBar.isIndeterminate = true
-        binding.progressPercentText.text = "Calculando…"
-        binding.elapsedText.text = "Tiempo: 00:00"
-        binding.fileInfoText.text = "Esperando nombre del archivo"
-        binding.downloadedText.text = "Tamaño pendiente"
-        binding.speedText.text = "Esperando datos"
-        binding.peersText.text = "Sin pares conectados"
-        binding.etaText.text = "Calculando…"
-        binding.stallWarningText.visibility = View.GONE
-        binding.retryButton.visibility = View.GONE
-        binding.pickRomButton.visibility = View.GONE
-        binding.pauseDownloadButton.visibility = View.GONE
-        binding.deletePartialButton.visibility = View.GONE
+        ui.sourceText.text = "Fuente: $sourceLabel"
+        ui.statusText.text = "Preparando sesión…"
+        ui.helperText.text = "Oz está preparando la sesión de juego."
+        ui.progressBar.isIndeterminate = true
+        ui.progressPercentText.text = "Calculando…"
+        ui.elapsedText.text = "Tiempo: 00:00"
+        ui.fileInfoText.text = "Esperando nombre del archivo"
+        ui.downloadedText.text = "Tamaño pendiente"
+        ui.speedText.text = "Esperando datos"
+        ui.peersText.text = "Sin pares conectados"
+        ui.etaText.text = "Calculando…"
+        ui.stallWarningText.visibility = View.GONE
+        ui.retryButton.visibility = View.GONE
+        ui.pickRomButton.visibility = View.GONE
+        ui.pauseDownloadButton.visibility = View.GONE
+        ui.deletePartialButton.visibility = View.GONE
     }
 
     private fun showSimpleStage(
@@ -945,25 +960,25 @@ class SessionActivity : AppCompatActivity() {
         completed: Boolean = false,
     ) {
         currentSourceLabel = sourceLabel
-        binding.sourceText.text = "Fuente: $sourceLabel"
-        binding.statusText.text = stage
-        binding.helperText.text = if (completed) {
+        ui.sourceText.text = "Fuente: $sourceLabel"
+        ui.statusText.text = stage
+        ui.helperText.text = if (completed) {
             "La preparación terminó; Oz está transfiriendo el control al emulador."
         } else {
             "Oz continúa trabajando. Esta etapa no tiene un porcentaje de descarga propio."
         }
-        binding.fileInfoText.text = fileName.ifBlank { "Preparando archivo" }
-        binding.progressBar.isIndeterminate = !completed
-        if (completed) binding.progressBar.progress = 100
-        binding.progressPercentText.text = if (completed) "100%" else "Preparando…"
-        binding.downloadedText.text = if (completed) "Completado" else "Tamaño pendiente"
-        binding.speedText.text = "No aplica"
-        binding.peersText.text = "No aplica"
-        binding.etaText.text = if (completed) "Completado" else "Calculando…"
-        binding.stallWarningText.visibility = View.GONE
-        binding.retryButton.visibility = View.GONE
-        binding.pauseDownloadButton.visibility = View.GONE
-        binding.deletePartialButton.visibility = View.GONE
+        ui.fileInfoText.text = fileName.ifBlank { "Preparando archivo" }
+        ui.progressBar.isIndeterminate = !completed
+        if (completed) ui.progressBar.progress = 100
+        ui.progressPercentText.text = if (completed) "100%" else "Preparando…"
+        ui.downloadedText.text = if (completed) "Completado" else "Tamaño pendiente"
+        ui.speedText.text = "No aplica"
+        ui.peersText.text = "No aplica"
+        ui.etaText.text = if (completed) "Completado" else "Calculando…"
+        ui.stallWarningText.visibility = View.GONE
+        ui.retryButton.visibility = View.GONE
+        ui.pauseDownloadButton.visibility = View.GONE
+        ui.deletePartialButton.visibility = View.GONE
     }
 
     private fun startOrAttachBackgroundDownload(
@@ -1094,7 +1109,7 @@ class SessionActivity : AppCompatActivity() {
         val snapshot = taskStore.get(current.id) ?: return
         if (!snapshot.isActive) return
 
-        binding.pauseDownloadButton.isEnabled = false
+        ui.pauseDownloadButton.isEnabled = false
         RomDownloadScheduler.cancel(
             context = this,
             gameId = current.id,
@@ -1112,18 +1127,18 @@ class SessionActivity : AppCompatActivity() {
         // Preserve the last real download snapshot while paused.
         // A paused download must never fall back to the generic preparation UI.
         renderBackgroundSnapshot(snapshot)
-        binding.statusText.text = "Descarga pausada"
-        binding.stallWarningText.visibility = View.GONE
-        binding.speedText.text = "Pausada"
-        binding.etaText.text = "Se recalculará al reanudar"
+        ui.statusText.text = "Descarga pausada"
+        ui.stallWarningText.visibility = View.GONE
+        ui.speedText.text = "Pausada"
+        ui.etaText.text = "Se recalculará al reanudar"
 
         if (snapshot.total <= 0L) {
             // There is no truthful percentage when the complete size is unknown.
             // Stop the indeterminate animation: the transfer is paused.
-            binding.progressBar.isIndeterminate = false
-            binding.progressPercentText.text = "Progreso conservado"
+            ui.progressBar.isIndeterminate = false
+            ui.progressPercentText.text = "Progreso conservado"
         }
-        binding.helperText.text = if (hasPartial) {
+        ui.helperText.text = if (hasPartial) {
             "La parte descargada se conserva. Puedes reanudar desde los datos guardados o borrar el parcial."
         } else {
             "La descarga se pausó antes de guardar datos. Puedes iniciarla nuevamente cuando quieras."
@@ -1154,52 +1169,56 @@ class SessionActivity : AppCompatActivity() {
             } else null,
         )
         updateProgress(progress)
-        binding.helperText.text = "La descarga es independiente de esta pantalla. Puedes minimizar o cerrar esta vista y seguirá en segundo plano."
+        ui.helperText.text = "La descarga es independiente de esta pantalla. Puedes minimizar o cerrar esta vista y seguirá en segundo plano."
         renderBackgroundActions(snapshot)
     }
 
     private fun renderBackgroundActions(snapshot: RomDownloadTaskSnapshot) {
-        binding.pauseDownloadButton.isEnabled = true
+        ui.pauseDownloadButton.isEnabled = true
 
         when (snapshot.status) {
             RomDownloadStatus.QUEUED,
             RomDownloadStatus.RUNNING -> {
-                binding.pauseDownloadButton.text = "Pausar descarga"
-                binding.pauseDownloadButton.visibility = View.VISIBLE
-                binding.retryButton.visibility = View.GONE
-                binding.pickRomButton.visibility = View.GONE
-                binding.deletePartialButton.visibility = View.GONE
-                binding.cancelButton.text = "Cerrar pantalla"
+                ui.pauseDownloadButton.text = "Pausar descarga"
+                ui.pauseDownloadButton.visibility = View.VISIBLE
+                ui.retryButton.visibility = View.GONE
+                ui.pickRomButton.visibility = View.GONE
+                ui.deletePartialButton.visibility = View.GONE
+                ui.cancelButton.text = "Cerrar pantalla"
+                ui.cancelButton.visibility = View.VISIBLE
             }
 
             RomDownloadStatus.CANCELLED -> {
                 val hasPartial = RomDownloadTaskStore(this).hasPartial(snapshot.gameId)
-                binding.pauseDownloadButton.visibility = View.GONE
-                binding.retryButton.text = "Reanudar descarga"
-                binding.retryButton.visibility = View.VISIBLE
-                binding.pickRomButton.visibility = View.GONE
-                binding.deletePartialButton.visibility =
+                ui.pauseDownloadButton.visibility = View.GONE
+                ui.retryButton.text = "Reanudar descarga"
+                ui.retryButton.visibility = View.VISIBLE
+                ui.pickRomButton.visibility = View.GONE
+                ui.deletePartialButton.visibility =
                     if (hasPartial) View.VISIBLE else View.GONE
-                binding.cancelButton.text = "Cerrar"
+                ui.cancelButton.text = "Cerrar"
+                ui.cancelButton.visibility = View.VISIBLE
             }
 
             RomDownloadStatus.FAILED -> {
                 val hasPartial = RomDownloadTaskStore(this).hasPartial(snapshot.gameId)
-                binding.pauseDownloadButton.visibility = View.GONE
-                binding.retryButton.text = "Reanudar descarga"
-                binding.retryButton.visibility = View.VISIBLE
-                binding.pickRomButton.visibility = View.VISIBLE
-                binding.deletePartialButton.visibility =
+                ui.pauseDownloadButton.visibility = View.GONE
+                ui.retryButton.text = "Reanudar descarga"
+                ui.retryButton.visibility = View.VISIBLE
+                ui.pickRomButton.visibility = View.VISIBLE
+                ui.deletePartialButton.visibility =
                     if (hasPartial) View.VISIBLE else View.GONE
-                binding.cancelButton.text = "Cerrar"
+                ui.cancelButton.text = "Cerrar"
+                ui.cancelButton.visibility = View.VISIBLE
             }
 
             RomDownloadStatus.SUCCESS -> {
-                binding.pauseDownloadButton.visibility = View.GONE
-                binding.retryButton.visibility = View.GONE
-                binding.pickRomButton.visibility = View.GONE
-                binding.deletePartialButton.visibility = View.GONE
-                binding.cancelButton.text = "Cerrar"
+                ui.pauseDownloadButton.visibility = View.GONE
+                ui.retryButton.visibility = View.GONE
+                ui.pickRomButton.visibility = View.GONE
+                ui.deletePartialButton.visibility = View.GONE
+                ui.cancelButton.text = "Cerrar"
+                ui.cancelButton.visibility = View.VISIBLE
             }
         }
     }
@@ -1208,9 +1227,9 @@ class SessionActivity : AppCompatActivity() {
         currentSourceLabel = sourceLabelFor(snapshot.source)
         retryAction = { begin(current, snapshot.source, snapshot.biosSources, snapshot.resolvedRegion, snapshot.downloadSet) }
         renderBackgroundSnapshot(snapshot)
-        binding.statusText.text = "Descarga interrumpida"
-        binding.fileInfoText.text = snapshot.error ?: "La conexión se interrumpió."
-        binding.helperText.text = "Puedes reanudar desde los bytes conservados o borrar la descarga parcial."
+        ui.statusText.text = "Descarga interrumpida"
+        ui.fileInfoText.text = snapshot.error ?: "La conexión se interrumpió."
+        ui.helperText.text = "Puedes reanudar desde los bytes conservados o borrar la descarga parcial."
     }
 
     private fun resumeCompletedBackgroundDownload(current: GameEntity, autoLaunch: Boolean) {
@@ -1250,7 +1269,7 @@ class SessionActivity : AppCompatActivity() {
                 }
             } else {
                 showSimpleStage("Descarga completa", "Biblioteca ROMs", stored.displayName, completed = true)
-                binding.helperText.text = if (stored.isMultiDisc) {
+                ui.helperText.text = if (stored.isMultiDisc) {
                     "Los ${stored.members.size} discos y su lista M3U quedaron guardados. Pulsa Jugar ahora."
                 } else {
                     "La ROM quedó guardada. Pulsa Jugar ahora o continúa desde la notificación."
@@ -1265,10 +1284,11 @@ class SessionActivity : AppCompatActivity() {
                         begin(current, stored.asSource())
                     }
                 }
-                binding.retryButton.text = "Jugar ahora"
-                binding.retryButton.visibility = View.VISIBLE
-                binding.deletePartialButton.visibility = View.GONE
-                binding.cancelButton.text = "Cerrar"
+                ui.retryButton.text = "Jugar ahora"
+                ui.retryButton.visibility = View.VISIBLE
+                ui.deletePartialButton.visibility = View.GONE
+                ui.cancelButton.text = "Cerrar"
+                ui.cancelButton.visibility = View.VISIBLE
             }
         }
     }
@@ -1423,15 +1443,15 @@ class SessionActivity : AppCompatActivity() {
         val current = game ?: return
         val store = RomDownloadTaskStore(this)
         val snapshot = store.get(current.id) ?: return
-        AlertDialog.Builder(this)
+        SessionDialogBuilder(ui)
             .setTitle("Borrar descarga parcial")
             .setMessage("Se eliminarán los bytes incompletos de ${snapshot.fileName.ifBlank { current.title }}. La ROM guardada en tu biblioteca, si existe, no se tocará.")
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Borrar") { _, _ ->
                 RomDownloadScheduler.cancel(this, current.id, keepPartial = false)
-                binding.deletePartialButton.visibility = View.GONE
+                ui.deletePartialButton.visibility = View.GONE
                 showSimpleStage("Descarga parcial eliminada", "Biblioteca ROMs", current.title)
-                binding.helperText.text = "Puedes volver a iniciar la descarga cuando quieras."
+                ui.helperText.text = "Puedes volver a iniciar la descarga cuando quieras."
             }
             .show()
     }
@@ -1446,7 +1466,7 @@ class SessionActivity : AppCompatActivity() {
     ) {
         pendingPersistentDownload = PendingPersistentDownload(current, source, biosSources, resolvedRegion, downloadSet, sourcePlan)
         showSimpleStage("Elige dónde conservar tus ROMs", "Biblioteca ROMs", current.title)
-        AlertDialog.Builder(this)
+        SessionDialogBuilder(ui)
             .setTitle("Biblioteca ROMs persistente")
             .setMessage(
                 "Oz descargará este juego una sola vez y lo conservará. Selecciona la carpeta compartida de ROMs que también usas con RetroArch. " +
@@ -1519,8 +1539,8 @@ class SessionActivity : AppCompatActivity() {
                 if (prefersExternal && externalReady) {
                     launchExternal(current, entry, selectedApp!!, mediaUri!!)
                 } else {
-                    binding.statusText.text = "Motor automático: RetroArch"
-                    binding.fileInfoText.text = "${entry.displayName} · ${profile?.retroArchCore ?: current.coreId.orEmpty()}"
+                    ui.statusText.text = "Motor automático: RetroArch"
+                    ui.fileInfoText.text = "${entry.displayName} · ${profile?.retroArchCore ?: current.coreId.orEmpty()}"
                     diagnostics.info(
                         "ENGINE_AUTO_SELECTED",
                         "system=${current.systemId} engine=retroarch external_ready=$externalReady",
@@ -1537,8 +1557,8 @@ class SessionActivity : AppCompatActivity() {
         app: ExternalEmulatorApp,
         uri: Uri,
     ) {
-        binding.statusText.text = "Abriendo ${app.name}…"
-        binding.fileInfoText.text = "${entry.displayName} · ${app.packageName}"
+        ui.statusText.text = "Abriendo ${app.name}…"
+        ui.fileInfoText.text = "${entry.displayName} · ${app.packageName}"
         diagnostics.info(
             "EXTERNAL_EMULATOR_SELECTED",
             "system=${current.systemId} package=${app.packageName} uri_scheme=${uri.scheme}",
@@ -1573,7 +1593,7 @@ class SessionActivity : AppCompatActivity() {
                     .onFailure { showFatal("No pude abrir RetroArch", it.message ?: it.javaClass.simpleName) }
             }
         }
-        AlertDialog.Builder(this)
+        SessionDialogBuilder(ui)
             .setTitle("Elegir motor para ${current.platform}")
             .setMessage("Archivo: ${entry.displayName}\nOz solo muestra motores que puede validar en este dispositivo.")
             .setItems(options.map { it.first }.toTypedArray()) { _, which -> options.getOrNull(which)?.second?.invoke() }
@@ -1601,7 +1621,7 @@ class SessionActivity : AppCompatActivity() {
             "EXTERNAL_EMULATOR_UNAVAILABLE",
             "system=${current.systemId} package=${app?.packageName.orEmpty()} extension=$extension",
         )
-        val dialog = AlertDialog.Builder(this)
+        val dialog = SessionDialogBuilder(ui)
             .setTitle("Emulador externo no disponible")
             .setMessage("$reason\n\nOz permanecerá abierto. Puedes usar RetroArch o revisar la configuración por sistema.")
             .setPositiveButton("Usar RetroArch") { _, _ ->
@@ -1665,7 +1685,7 @@ class SessionActivity : AppCompatActivity() {
         }
         if (preferences.retroArchPackage != packageName) preferences.retroArchPackage = packageName
 
-        binding.statusText.text = "Preparando juego"
+        ui.statusText.text = "Preparando juego"
         val query = runCatching { retroArchManager.queryInstalledCores(packageName) }
             .onFailure { diagnostics.error("RETROARCH_CORE_QUERY_FAILED", it) }
             .getOrNull()
@@ -1769,8 +1789,12 @@ class SessionActivity : AppCompatActivity() {
                 coreName = coreName,
                 shaderLabel = videoProfile.shaderLabel,
                 aspectLabel = videoProfile.aspect.label,
+                // No OZ choice: don't push SET_SHADER over RetroArch's per-core preset.
+                shaderPath = if (videoProfile.shaderFromOz) RetroArchConfigBuilder.resolveShaderPath(
+                    retroArchManager.retroArchDataDir(packageName),
+                    videoProfile.shader,
+                ) else null,
                 retroArchDataDir = retroArchManager.retroArchDataDir(packageName),
-                romBaseName = File(entry.absolutePath).nameWithoutExtension,
             )
             retroPreparationViewModel.processing("open", "Esperando a que RetroArch muestre el juego…")
             watchRetroArchOpened(packageName, coreName, launch)
@@ -1797,28 +1821,28 @@ class SessionActivity : AppCompatActivity() {
         requestedCore: String,
     ) {
         retroPreparationViewModel.processing("core", "Preparando ${retroArchManager.normalizeCoreId(requestedCore)}")
-        binding.statusText.text = "Preparando core de ${current.platform}…"
-        binding.progressBar.isIndeterminate = true
-        binding.fileInfoText.text = retroArchManager.normalizeCoreId(requestedCore)
+        ui.statusText.text = "Preparando core de ${current.platform}…"
+        ui.progressBar.isIndeterminate = true
+        ui.fileInfoText.text = retroArchManager.normalizeCoreId(requestedCore)
         val artifact = retroArchManager.downloadAndStageCore(
             requestedCore,
             preferences.retroArchCoreTreeUri,
         ) { progress ->
             lifecycleScope.launch(Dispatchers.Main) {
-                binding.statusText.text = progress.stage
+                ui.statusText.text = progress.stage
                 val hasTotal = progress.total > 0L
-                binding.progressBar.isIndeterminate = !hasTotal
+                ui.progressBar.isIndeterminate = !hasTotal
                 if (hasTotal) {
-                    binding.progressBar.progress = ((progress.downloaded * 100L) / progress.total).toInt().coerceIn(0, 100)
+                    ui.progressBar.progress = ((progress.downloaded * 100L) / progress.total).toInt().coerceIn(0, 100)
                 }
-                binding.fileInfoText.text = if (hasTotal) {
+                ui.fileInfoText.text = if (hasTotal) {
                     "${artifactSafeName(requestedCore)} · ${formatBytes(progress.downloaded)} / ${formatBytes(progress.total)}"
                 } else artifactSafeName(requestedCore)
             }
         }
         preferences.setRetroArchCoreConfirmed(packageName, artifact.coreName, false)
-        binding.progressBar.isIndeterminate = false
-        binding.progressBar.progress = 100
+        ui.progressBar.isIndeterminate = false
+        ui.progressBar.progress = 100
 
         if (artifact.directExternalCore) {
             markRetroPreparation("core", true, "${artifact.coreName} · carpeta externa verificada")
@@ -1838,9 +1862,9 @@ class SessionActivity : AppCompatActivity() {
         try {
             emulatorLaunched = false
             retroPreparationViewModel.processing("core", "Instalando ${artifact.coreName} en RetroArch")
-            binding.statusText.text = "Instalando core en RetroArch…"
-            binding.helperText.text = "Cuando vuelvas a Oz, se verificará que RetroArch reconozca el core antes de abrir el juego."
-            binding.fileInfoText.text = artifact.coreName
+            ui.statusText.text = "Instalando core en RetroArch…"
+            ui.helperText.text = "Cuando vuelvas a Oz, se verificará que RetroArch reconozca el core antes de abrir el juego."
+            ui.fileInfoText.text = artifact.coreName
             startActivity(sideload)
             diagnostics.info(
                 "RETROARCH_CORE_SIDELOAD_STARTED",
@@ -1862,8 +1886,8 @@ class SessionActivity : AppCompatActivity() {
 
     private fun verifyPendingCoreSideload() {
         val pending = pendingCoreSideload ?: return
-        binding.statusText.text = "Verificando core instalado…"
-        binding.helperText.text = "Oz confirmará que RetroArch reconoce el core antes de transferirle la ROM."
+        ui.statusText.text = "Verificando core instalado…"
+        ui.helperText.text = "Oz confirmará que RetroArch reconoce el core antes de transferirle la ROM."
         retroPreparationViewModel.processing("core", "Verificando instalación")
         lifecycleScope.launch {
             val query = runCatching { retroArchManager.queryInstalledCores(pending.packageName) }
@@ -1900,9 +1924,12 @@ class SessionActivity : AppCompatActivity() {
     }
 
     private fun startRetroPreparation() {
-        binding.downloadProgressContainer.visibility = View.GONE
-        binding.preparationCompose.visibility = View.VISIBLE
-        binding.statusText.text = "Cargando juego…"
+        ui.downloadProgressContainer.visibility = View.GONE
+        ui.preparationCompose.visibility = View.VISIBLE
+        // Landscape: one window only. The launch panel already shows cover, console and title.
+        ui.sessionIdentityColumn.visibility = View.GONE
+        ui.statusText.text = "Cargando juego…"
+        ui.cancelButton.visibility = View.GONE
         val current = game
         val coverUrl = intent.getStringExtra(EXTRA_COVER_URL)?.takeIf { it.isNotBlank() }
             ?: current?.let { ArtworkResolver.cachedLoadedUrl(it.id) }
@@ -1914,13 +1941,37 @@ class SessionActivity : AppCompatActivity() {
             releaseYear = current?.year,
             platformName = current?.platform.orEmpty(),
             cachedSynopsis = current?.let { preferences.cachedDescription(it.id) },
+            genre = current?.genre,
+            region = current?.region,
+            lastPlayedAt = current?.lastPlayedAt,
+            sessionCount = current?.sessionCount ?: 0,
+            playtimeSeconds = current?.playtimeSeconds ?: 0L,
+            activeShaderLabel = current?.let {
+                preferences.resolveVideoProfile(it.id, it.systemId).shader.label.takeIf { l -> l != "Sin shader" }
+            },
         )
+        if (current != null) {
+            lifecycleScope.launch {
+                val logo = ArtworkResolver.resolveFirstImage(ArtworkResolver.logoCandidates(preferences, current))
+                if (logo != null) retroPreparationViewModel.updateLogoUrls(listOf(logo))
+            }
+        }
+        if (current != null && preferences.cachedDescription(current.id).isNullOrBlank()) {
+            // Same real sources as the game page (OZ list, Wikipedia). Runs beside the launch and
+            // never delays it; "local" is a generated sentence, not a synopsis, so it is skipped.
+            lifecycleScope.launch {
+                val found = runCatching { cl.gakuto.kizuna.catalog.GameDescriptions.resolve(current, preferences) }.getOrNull()
+                if (found != null && found.source != "local") {
+                    retroPreparationViewModel.updateSynopsis(found.description)
+                }
+            }
+        }
     }
 
     /**
      * startActivity() returning is not proof RetroArch is showing the game: an already-running
-     * RetroArch can receive the intent and exit at once. If this screen is never covered, relaunch
-     * once and otherwise let the user retry.
+     * RetroArch can receive the intent and exit at once (seen on device, 2026-12-04). If this
+     * screen is never covered, stop claiming success and let the user retry.
      */
     private fun watchRetroArchOpened(packageName: String, coreName: String, launch: Intent, attempt: Int = 1) {
         emulatorOpenWatchdog?.cancel()
@@ -1928,6 +1979,8 @@ class SessionActivity : AppCompatActivity() {
             delay(RETROARCH_OPEN_TIMEOUT_MS)
             if (!emulatorLaunched || emulatorCoveredActivity || finishingSession || !activityVisible) return@launch
             if (attempt == 1) {
+                // On device, a RetroArch already running in the background exits when it receives a
+                // new game; a second start then finds it closed and cold-starts normally.
                 diagnostics.info("RETROARCH_NOT_SHOWN_RELAUNCH", "package=$packageName core=$coreName")
                 retroPreparationViewModel.processing("open", "RetroArch se cerró; abriéndolo de nuevo…")
                 val relaunched = runCatching { startActivity(launch) }.isSuccess
@@ -1940,8 +1993,9 @@ class SessionActivity : AppCompatActivity() {
             OzInGameOverlayService.stop(this@SessionActivity)
             markRetroPreparation("open", false, "RetroArch no mostró el juego")
             diagnostics.info("RETROARCH_NOT_SHOWN", "package=$packageName core=$coreName timeoutMs=$RETROARCH_OPEN_TIMEOUT_MS")
+            // Re-run the whole session from the same intent; RetroArch has exited by now.
             retryAction = { recreate() }
-            binding.retryButton.text = "Reintentar"
+            ui.retryButton.text = "Reintentar"
             showFatal(
                 "RetroArch no abrió el juego",
                 "RetroArch recibió el juego pero no llegó a mostrarlo. Vuelve a intentarlo.",
@@ -2144,10 +2198,10 @@ class SessionActivity : AppCompatActivity() {
     )
 
     private fun showRetroArchInstallRequired() {
-        binding.statusText.text = "RetroArch no está instalado"
-        binding.fileInfoText.text = "Instala RetroArch y vuelve a Oz. La sesión continuará y iiSU seguirá disponible como integración avanzada."
-        binding.progressBar.isIndeterminate = false
-        AlertDialog.Builder(this)
+        ui.statusText.text = "RetroArch no está instalado"
+        ui.fileInfoText.text = "Instala RetroArch y vuelve a Oz. La sesión continuará y iiSU seguirá disponible como integración avanzada."
+        ui.progressBar.isIndeterminate = false
+        SessionDialogBuilder(ui)
             .setTitle("Instalar RetroArch")
             .setMessage(
                 "Oz RetroRom necesita RetroArch para emular este sistema. Android solicitará tu confirmación durante la instalación. " +
@@ -2176,9 +2230,9 @@ class SessionActivity : AppCompatActivity() {
     ) {
         val coreName = retroArchManager.normalizeCoreId(requestedCore)
         val canInstall = retroArchManager.canAutomaticallyInstall(requestedCore)
-        binding.statusText.text = "Falta el core de ${current.platform}"
-        binding.fileInfoText.text = coreName
-        val builder = AlertDialog.Builder(this)
+        ui.statusText.text = "Falta el core de ${current.platform}"
+        ui.fileInfoText.text = coreName
+        val builder = SessionDialogBuilder(ui)
             .setTitle("Core requerido")
             .setMessage(
                 if (canInstall) {
@@ -2267,17 +2321,19 @@ class SessionActivity : AppCompatActivity() {
     }
 
     private fun showFatal(title: String, message: String) {
-        binding.preparationCompose.visibility = View.GONE
-        binding.downloadProgressContainer.visibility = View.VISIBLE
-        binding.statusText.text = title
-        binding.fileInfoText.text = message
-        binding.progressBar.isIndeterminate = false
-        binding.cancelButton.text = "Cerrar"
-        binding.helperText.text = "La sesión se detuvo. Puedes reintentar o usar un archivo propio."
-        binding.retryButton.visibility = if (retryAction != null) View.VISIBLE else View.GONE
-        binding.pickRomButton.visibility = if (game != null) View.VISIBLE else View.GONE
-        binding.deletePartialButton.visibility = game?.let { if (RomDownloadTaskStore(this).hasPartial(it.id)) View.VISIBLE else View.GONE } ?: View.GONE
-        AlertDialog.Builder(this)
+        ui.preparationCompose.visibility = View.GONE
+        ui.sessionIdentityColumn.visibility = View.VISIBLE
+        ui.downloadProgressContainer.visibility = View.VISIBLE
+        ui.statusText.text = title
+        ui.fileInfoText.text = message
+        ui.progressBar.isIndeterminate = false
+        ui.cancelButton.text = "Cerrar"
+        ui.cancelButton.visibility = View.VISIBLE
+        ui.helperText.text = "La sesión se detuvo. Puedes reintentar o usar un archivo propio."
+        ui.retryButton.visibility = if (retryAction != null) View.VISIBLE else View.GONE
+        ui.pickRomButton.visibility = if (game != null) View.VISIBLE else View.GONE
+        ui.deletePartialButton.visibility = game?.let { if (RomDownloadTaskStore(this).hasPartial(it.id)) View.VISIBLE else View.GONE } ?: View.GONE
+        SessionDialogBuilder(ui)
             .setTitle(title)
             .setMessage("$message\n\nPuedes reintentar la fuente o elegir un archivo propio.")
             .setPositiveButton("Cerrar", null)

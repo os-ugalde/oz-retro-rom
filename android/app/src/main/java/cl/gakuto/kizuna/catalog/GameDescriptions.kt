@@ -138,25 +138,29 @@ object GameDescriptions {
         game: GameEntity,
         preferences: AppPreferences,
     ): GameSynopsis = withContext(Dispatchers.IO) {
-        preferences.cachedDescription(game.id)
+        val cached = preferences.cachedDescription(game.id)
             ?.takeIf { isDescriptionCompatibleWithSystem(it, game.systemId) }
-            ?.let { cached ->
-                return@withContext GameSynopsis(cached, "cache")
-            }
+        if (cached != null && !(cached.length <= 345 && cached.endsWith("…"))) {
+            return@withContext GameSynopsis(cached, "cache")
+        }
         val cleanTitle = SagasRepository.cleanTitle(game.title)
         lookupCurated(cleanTitle)
             ?.takeIf { isDescriptionCompatibleWithSystem(it, game.systemId) }
             ?.let { desc ->
                 preferences.setCachedDescription(game.id, desc)
-                return@withContext GameSynopsis(desc, "curated-es")
+                return@withContext GameSynopsis(desc, "Archivo OZ")
             }
 
-        // Optional remote Wikipedia summary (HTTPS only, platform-aware)
-        val wiki = fetchWikipediaSummary("es", cleanTitle, game.systemId, game.platform)
-            ?: fetchWikipediaSummary("en", cleanTitle, game.systemId, game.platform)
-        if (!wiki.isNullOrBlank() && isDescriptionCompatibleWithSystem(wiki, game.systemId)) {
-            preferences.setCachedDescription(game.id, wiki)
-            return@withContext GameSynopsis(wiki, "wikipedia")
+        // Optional remote Wikipedia summary (HTTPS only, ES -> EN, up to ~1600 chars)
+        val wikiEs = fetchWikipediaSummary("es", cleanTitle, game.systemId, game.platform)
+        if (!wikiEs.isNullOrBlank() && isDescriptionCompatibleWithSystem(wikiEs, game.systemId)) {
+            preferences.setCachedDescription(game.id, wikiEs)
+            return@withContext GameSynopsis(wikiEs, "Wikipedia ES")
+        }
+        val wikiEn = fetchWikipediaSummary("en", cleanTitle, game.systemId, game.platform)
+        if (!wikiEn.isNullOrBlank() && isDescriptionCompatibleWithSystem(wikiEn, game.systemId)) {
+            preferences.setCachedDescription(game.id, wikiEn)
+            return@withContext GameSynopsis(wikiEn, "Wikipedia EN")
         }
 
         val fallback = synthesizeFallback(game)
@@ -205,6 +209,11 @@ object GameDescriptions {
         }
         if (chosen.isBlank()) return@runCatching null
 
+        val longExtract = fetchWikipediaLongExtract(lang, chosen)
+        if (!longExtract.isNullOrBlank() && longExtract.length >= 40 && isDescriptionCompatibleWithSystem(longExtract, systemId)) {
+            return@runCatching if (longExtract.length <= 1600) longExtract else longExtract.take(1596).substringBeforeLast(' ') + "…"
+        }
+
         val slug = URLEncoder.encode(chosen.replace(' ', '_'), "UTF-8").replace("+", "%20")
         val sumConn = (URL("https://$lang.wikipedia.org/api/rest_v1/page/summary/$slug").openConnection() as HttpURLConnection).apply {
             connectTimeout = 4_000
@@ -220,7 +229,33 @@ object GameDescriptions {
         val extract = JSONObject(sumBody).optString("extract").trim()
         if (extract.length < 40) return@runCatching null
         if (!isDescriptionCompatibleWithSystem(extract, systemId)) return@runCatching null
-        if (extract.length <= 340) extract else extract.take(336).substringBeforeLast(' ') + "…"
+        if (extract.length <= 1600) extract else extract.take(1596).substringBeforeLast(' ') + "…"
+    }.getOrNull()
+
+    private fun fetchWikipediaLongExtract(lang: String, pageTitle: String): String? = runCatching {
+        val encoded = URLEncoder.encode(pageTitle, "UTF-8")
+        val url = URL(
+            "https://$lang.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=true&explaintext=true&exchars=1600&titles=$encoded&format=json",
+        )
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 4_500
+            readTimeout = 4_500
+            setRequestProperty("User-Agent", "GameVaultAndroid/0.6.0")
+        }
+        val body = try {
+            if (conn.responseCode !in 200..299) return@runCatching null
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+        val pages = JSONObject(body).optJSONObject("query")?.optJSONObject("pages") ?: return@runCatching null
+        val keys = pages.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val text = pages.optJSONObject(k)?.optString("extract")?.trim().orEmpty()
+            if (text.isNotBlank()) return@runCatching text
+        }
+        null
     }.getOrNull()
 }
 

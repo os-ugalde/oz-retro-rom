@@ -82,6 +82,7 @@ fun ozGameMenuActions(
     onCollection: () -> Unit,
     onArtwork: () -> Unit,
     onSendFtp: () -> Unit,
+    onDownloadOnly: (() -> Unit)? = null,
 ): List<OzGameMenuAction> {
     val local = !game.contentUri.isNullOrBlank()
     return buildList {
@@ -89,7 +90,10 @@ fun ozGameMenuActions(
             val resume = game.lastPlayedAt != null
             add(OzGameMenuAction("play", if (resume) "Continuar" else "Jugar", "Abrir en RetroArch", onPlay))
         } else {
-            add(OzGameMenuAction("download", "Descargar y jugar", "Ir a la ficha para bajarlo", onOpenDetails))
+            add(OzGameMenuAction("download_play", "Descargar y jugar", "Bajar en segundo plano y abrir al terminar", onPlay))
+            if (onDownloadOnly != null) {
+                add(OzGameMenuAction("download_only", "Solo descargar", "Guardar en tu bóveda sin abrir RetroArch", onDownloadOnly))
+            }
         }
         add(OzGameMenuAction("details", "Ver ficha", "Info, emulador, shader e idioma", onOpenDetails))
         add(

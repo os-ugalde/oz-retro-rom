@@ -44,7 +44,7 @@ class SagasDomainHolder(
 
     val sagas: StateFlow<List<SagaSnapshot>> = combine(
         repository.catalogRevisionPulse(),
-        repository.localCountPulse().distinctUntilChanged(),
+        repository.localSignaturePulse().distinctUntilChanged(),
         repository.lastPlayedPulse().distinctUntilChanged(),
         catalogSyncPulse,
     ) { _, _, _, _ -> Unit }
@@ -52,6 +52,10 @@ class SagasDomainHolder(
         .map { SagasRepository.buildSagas(repository.sagaCandidatesOnce()) }
         .flowOn(Dispatchers.IO)
         .stateIn(scope, SharingStarted.Eagerly, SagasRepository.cachedSagasOrPreload())
+
+    fun refreshSagas() {
+        catalogSyncPulse.value = catalogSyncPulse.value + 1L
+    }
 
     private val _sagaAuditReport = MutableStateFlow<SagaAiAuditReport?>(null)
     val sagaAuditReport: StateFlow<SagaAiAuditReport?> = _sagaAuditReport

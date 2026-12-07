@@ -40,7 +40,14 @@ class CatalogPreparationJobService : JobService() {
             val notificationManager = getSystemService(NotificationManager::class.java)
             try {
                 val app = application as OzApplication
-                val summary = CatalogPreparationManager(applicationContext, app.database).prepare(systemIds) { progress ->
+                val summary = CatalogPreparationManager(applicationContext, app.database).prepare(
+                    requestedSystemIds = systemIds,
+                    completedSystemIds = running.completedSystemIds,
+                    previousFailures = running.failedCount,
+                    onSystemFinished = { systemId, ready ->
+                        store.markSystemFinished(systemId, ready, running.attempt)
+                    },
+                ) { progress ->
                     store.updateProgress(progress, running.attempt)
                         ?.takeIf { it.isActive && it.attempt == running.attempt }
                         ?.let { updated ->

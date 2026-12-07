@@ -520,7 +520,14 @@ private fun OzHomeHeroBanner(
         OzShellLayout.PORTRAIT_PHONE -> 196.dp
     }
 
-    // Frameless full-bleed cinematic hero melting seamlessly into OzColors.Bg (zero outer box/border)
+    val ambientPalette = cl.gakuto.kizuna.ui.compose.theme.rememberOzAmbientPalette(
+        cacheKey = "home-${game.id}",
+        imageUrl = candidates.firstOrNull(),
+        fallbackPrimary = consoleVisual.accent,
+        fallbackSecondary = OzColors.AccentPrimary,
+    )
+
+    // Frameless full-bleed cinematic hero melting seamlessly into OzColors.Bg + Antigravity Paleta Viva aura
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -539,6 +546,19 @@ private fun OzHomeHeroBanner(
             modifier = Modifier.matchParentSize(),
             rotateMillis = 6_500L,
             fullBleedBottomMelt = true,
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            ambientPalette.primaryGlow.copy(alpha = if (OzColors.isLightTheme) 0.16f else 0.30f),
+                            ambientPalette.secondaryGlow.copy(alpha = if (OzColors.isLightTheme) 0.06f else 0.12f),
+                            androidx.compose.ui.graphics.Color.Transparent,
+                        ),
+                    ),
+                ),
         )
 
         Row(

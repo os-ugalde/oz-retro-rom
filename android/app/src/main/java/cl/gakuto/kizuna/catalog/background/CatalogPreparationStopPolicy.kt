@@ -29,7 +29,10 @@ internal fun catalogPreparationStopReasonLabel(stopReason: Int): String = when (
     else -> "interrupción del sistema"
 }
 
+internal const val CATALOG_PREPARATION_USER_STOP_MESSAGE = "Se detuvo porque cerraste OZ. Pulsa Continuar."
+
 internal fun catalogPreparationSuspendedMessage(stopReason: Int, willRetry: Boolean): String {
+    if (stopReason == JobParameters.STOP_REASON_USER) return CATALOG_PREPARATION_USER_STOP_MESSAGE
     val action = if (willRetry) {
         "Android reintentará; también puedes abrir Oz y pulsar Continuar"
     } else {

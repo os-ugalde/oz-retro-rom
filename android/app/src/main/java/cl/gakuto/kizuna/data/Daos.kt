@@ -124,6 +124,9 @@ interface GameDao {
     @Query("SELECT COUNT(*) FROM games WHERE COALESCE(contentUri,'')!=''")
     fun observeLocalCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) || ':' || COALESCE(SUM(LENGTH(contentUri)), 0) FROM games WHERE COALESCE(contentUri,'')!=''")
+    fun observeLocalSignature(): Flow<String>
+
     @Query("SELECT COALESCE(MAX(lastPlayedAt),0) FROM games")
     fun observeLastPlayedPulse(): Flow<Long>
 

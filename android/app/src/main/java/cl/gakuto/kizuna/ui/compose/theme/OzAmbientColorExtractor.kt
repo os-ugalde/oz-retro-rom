@@ -2,9 +2,23 @@ package cl.gakuto.kizuna.ui.compose.theme
 
 import android.graphics.Bitmap
 import android.util.LruCache
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.ColorUtils
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -109,4 +123,53 @@ object OzAmbientColorExtractor {
         val mixed = ColorUtils.blendARGB(base.toArgb(), glow.toArgb(), ratio.coerceIn(0f, 0.35f))
         return Color(mixed)
     }
+}
+
+/**
+ * Reactively extracts and smoothly animates (450ms) the live ambient palette of [imageUrl],
+ * falling back cleanly to [fallbackPrimary] / [fallbackSecondary] when offline or loading.
+ */
+@Composable
+fun rememberOzAmbientPalette(
+    cacheKey: String,
+    imageUrl: String?,
+    fallbackPrimary: Color,
+    fallbackSecondary: Color = fallbackPrimary,
+): OzAmbientPalette {
+    val context = LocalContext.current
+    var target by remember(cacheKey, fallbackPrimary, fallbackSecondary) {
+        mutableStateOf(
+            OzAmbientColorExtractor.cached(cacheKey)
+                ?: OzAmbientPalette(fallbackPrimary, fallbackSecondary),
+        )
+    }
+    LaunchedEffect(cacheKey, imageUrl) {
+        val url = imageUrl?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        OzAmbientColorExtractor.cached(cacheKey)?.let {
+            target = it
+            return@LaunchedEffect
+        }
+        val extracted = withContext(Dispatchers.IO) {
+            runCatching {
+                val req = ImageRequest.Builder(context)
+                    .data(url)
+                    .size(48)
+                    .allowHardware(false)
+                    .build()
+                val res = SingletonImageLoader.get(context).execute(req)
+                if (res is SuccessResult) {
+                    val bmp = res.image.toBitmap()
+                    OzAmbientColorExtractor.extract(cacheKey, bmp, fallbackPrimary, fallbackSecondary)
+                } else {
+                    null
+                }
+            }.getOrNull()
+        }
+        if (extracted != null) {
+            target = extracted
+        }
+    }
+    val primary by animateColorAsState(target.primaryGlow, tween(450), label = "oz-ambient-primary")
+    val secondary by animateColorAsState(target.secondaryGlow, tween(450), label = "oz-ambient-secondary")
+    return OzAmbientPalette(primary, secondary)
 }

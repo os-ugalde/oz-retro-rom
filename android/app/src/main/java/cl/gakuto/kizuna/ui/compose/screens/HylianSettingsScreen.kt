@@ -471,14 +471,14 @@ fun HylianSettingsScreen(
                         val lifecycleOwner = LocalLifecycleOwner.current
                         var hasAllFilesAccess by remember {
                             mutableStateOf(
-                                Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager(),
+                                Build.VERSION.SDK_INT < Build.VERSION_CODES.R || runCatching { Environment.isExternalStorageManager() }.getOrDefault(false),
                             )
                         }
                         DisposableEffect(lifecycleOwner) {
                             val observer = LifecycleEventObserver { _, event ->
                                 if (event == Lifecycle.Event.ON_RESUME) {
                                     hasAllFilesAccess =
-                                        Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+                                        Build.VERSION.SDK_INT < Build.VERSION_CODES.R || runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)
                                 }
                             }
                             lifecycleOwner.lifecycle.addObserver(observer)
@@ -850,8 +850,11 @@ fun HylianSettingsScreen(
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                val catalogTask by remember(context) {
+                                    cl.gakuto.kizuna.catalog.background.CatalogPreparationTaskStore.observe(context)
+                                }.collectAsStateWithLifecycle()
                                 OzHudButton(
-                                    text = "Preparar catálogo",
+                                    text = cl.gakuto.kizuna.catalog.background.catalogPreparationButtonLabel(catalogTask),
                                     primary = true,
                                     compact = isWide,
                                     onClick = { viewModel.prepareCompleteCatalog() },

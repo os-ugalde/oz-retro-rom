@@ -43,6 +43,7 @@ class LibraryRepository(private val db: OzDatabase) {
 
     fun collections(): Flow<List<CollectionEntity>> = db.collectionDao().observeAll()
     fun localCountPulse(): Flow<Int> = db.gameDao().observeLocalCount()
+    fun localSignaturePulse(): Flow<String> = db.gameDao().observeLocalSignature()
     fun gameCountPulse(): Flow<Int> = db.gameDao().observeCount()
     fun lastPlayedPulse(): Flow<Long> = db.gameDao().observeLastPlayedPulse()
     fun membershipCountPulse(): Flow<Int> = db.collectionDao().observeMembershipCount()

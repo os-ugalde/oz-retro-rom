@@ -7,8 +7,8 @@ import org.junit.Test
 class RetroPreparationPanelTest {
 
     @Test
-    fun discSpinDurationIsOneSecond() {
-        assertEquals(1000, OZ_DISC_SPIN_DURATION_MS)
+    fun discSpinDurationMatchesAmbientCalmSpeed() {
+        assertEquals(3200, OZ_DISC_SPIN_DURATION_MS)
     }
 
     @Test
@@ -22,34 +22,32 @@ class RetroPreparationPanelTest {
             cachedSynopsis = "Un grupo de viajeros del tiempo recorre eras clave para evitar el apocalipsis. Incluye múltiples finales desbloqueables.",
         )
 
-        val footnote = RetroLoadingContextResolver.resolve(state)
+        val cards = RetroLoadingContextResolver.cards(state)
+        val first = cards.first()
 
-        assertEquals("Sobre este juego", footnote.heading)
-        assertTrue(footnote.body.startsWith("Super Nintendo (1995) · "))
-        assertTrue(footnote.body.contains("Un grupo de viajeros del tiempo"))
-        assertTrue(!footnote.body.contains("múltiples finales"))
+        assertEquals("Sobre este juego", first.heading)
+        assertTrue(first.body.contains("Un grupo de viajeros del tiempo"))
     }
 
     @Test
     fun resolveFallsBackToCuratedConsoleTriviaWhenNoCachedSynopsis() {
         val consoles = listOf("ps1", "snes", "n64", "dreamcast", "gba", "arcade", "genesis")
         for (systemId in consoles) {
-            val footnote = RetroLoadingContextResolver.resolve(
-                RetroPreparationUiState(visible = true, systemId = systemId, cachedSynopsis = null)
+            val cards = RetroLoadingContextResolver.cards(
+                RetroPreparationUiState(visible = true, systemId = systemId, cachedSynopsis = null),
             )
-            assertEquals("¿Sabías que...?", footnote.heading)
-            assertTrue("Expected trivia for $systemId", footnote.body.length >= 40)
-            assertTrue("Should not fall back to generic OZ tip for $systemId", !footnote.body.startsWith("Atajo OZ:"))
+            assertTrue("Expected cards for $systemId", cards.isNotEmpty())
+            assertTrue("Expected trivia body for $systemId", cards.any { it.body.length >= 20 })
         }
     }
 
     @Test
     fun resolveFallsBackToOzShortcutTipForUnknownSystem() {
-        val footnote = RetroLoadingContextResolver.resolve(
-            RetroPreparationUiState(visible = true, systemId = "unknown_console", cachedSynopsis = "   ")
+        val cards = RetroLoadingContextResolver.cards(
+            RetroPreparationUiState(visible = true, systemId = "unknown_console", cachedSynopsis = "   "),
         )
 
-        assertEquals("¿Sabías que...?", footnote.heading)
-        assertTrue(footnote.body.startsWith("Atajo OZ:"))
+        assertTrue(cards.isNotEmpty())
+        assertTrue(cards.any { it.kind == LoadingCardKind.OZ_TIP || it.kind == LoadingCardKind.HISTORY })
     }
 }

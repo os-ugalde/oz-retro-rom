@@ -34,12 +34,28 @@ data class CatalogPreparationSnapshot(
     val lastProgressAt: Long = 0L,
     val stopReason: Int = 0,
     val attempt: Int = 0,
+    /** Systems already finished (ready or failed) by this task; skipped when it resumes. */
+    val completedSystemIds: List<String> = emptyList(),
 ) {
     val isActive: Boolean
         get() = status == CatalogPreparationStatus.QUEUED || status == CatalogPreparationStatus.RUNNING
 
     val canResume: Boolean
         get() = isActive || status == CatalogPreparationStatus.SUSPENDED
+}
+
+/**
+ * Label of the MiNERVA "Preparar catálogo" button. A stopped complete-catalog task resumes from
+ * that same button, so it says "Continuar" — the word the stop messages tell the user to press.
+ */
+fun catalogPreparationButtonLabel(snapshot: CatalogPreparationSnapshot?): String {
+    if (snapshot == null || !snapshot.completeCatalog) return "Preparar catálogo"
+    val progress = if (snapshot.totalTargets > 0) " · ${snapshot.processedSystems}/${snapshot.totalTargets}" else ""
+    return when {
+        snapshot.isActive -> "Preparando$progress"
+        snapshot.status == CatalogPreparationStatus.SUSPENDED -> "Continuar$progress"
+        else -> "Preparar catálogo"
+    }
 }
 
 internal const val CATALOG_PREPARATION_STALE_AFTER_MILLIS = 5 * 60 * 1_000L
@@ -173,6 +189,32 @@ class CatalogPreparationTaskStore(context: Context) {
         }
     }
 
+    /**
+     * Per-system checkpoint. Committed synchronously so a resumed task (after the user closes Oz,
+     * Android stops the job or the process dies) continues from the next pending system.
+     */
+    fun markSystemFinished(
+        systemId: String,
+        ready: Boolean,
+        expectedAttempt: Int? = null,
+    ): CatalogPreparationSnapshot? = update {
+        if (
+            !it.isActive ||
+            expectedAttempt != null && it.attempt != expectedAttempt ||
+            systemId in it.completedSystemIds
+        ) {
+            it
+        } else {
+            val completed = it.completedSystemIds + systemId
+            it.copy(
+                completedSystemIds = completed,
+                processedSystems = completed.size,
+                readyTargets = it.readyTargets + if (ready) 1 else 0,
+                lastProgressAt = System.currentTimeMillis(),
+            )
+        }
+    }
+
     fun markResult(
         summary: CatalogPreparationManager.Summary,
         expectedAttempt: Int? = null,
@@ -263,7 +305,7 @@ class CatalogPreparationTaskStore(context: Context) {
     }
 
     private fun encode(snapshot: CatalogPreparationSnapshot): JSONObject = JSONObject().apply {
-        put("schema", 2)
+        put("schema", 3)
         put("status", snapshot.status.name)
         put("systemIds", JSONArray(snapshot.systemIds))
         put("completeCatalog", snapshot.completeCatalog)
@@ -280,11 +322,13 @@ class CatalogPreparationTaskStore(context: Context) {
         put("lastProgressAt", snapshot.lastProgressAt)
         put("stopReason", snapshot.stopReason)
         put("attempt", snapshot.attempt)
+        put("completedSystemIds", JSONArray(snapshot.completedSystemIds))
     }
 
     private fun decode(raw: String): CatalogPreparationSnapshot? = runCatching {
         val json = JSONObject(raw)
         val ids = json.optJSONArray("systemIds") ?: JSONArray()
+        val completed = json.optJSONArray("completedSystemIds") ?: JSONArray()
         CatalogPreparationSnapshot(
             status = runCatching { CatalogPreparationStatus.valueOf(json.optString("status")) }
                 .getOrDefault(CatalogPreparationStatus.FAILED),
@@ -305,6 +349,9 @@ class CatalogPreparationTaskStore(context: Context) {
             lastProgressAt = json.optLong("lastProgressAt", json.optLong("updatedAt")),
             stopReason = json.optInt("stopReason"),
             attempt = json.optInt("attempt"),
+            completedSystemIds = (0 until completed.length()).mapNotNull { index ->
+                completed.optString(index).takeIf(String::isNotBlank)
+            },
         )
     }.getOrNull()
 

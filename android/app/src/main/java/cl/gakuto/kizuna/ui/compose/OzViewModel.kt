@@ -40,6 +40,7 @@ import cl.gakuto.kizuna.util.CatalogFilterState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 enum class LibrarySection(val label: String) {
@@ -618,11 +619,77 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
     val sagas: StateFlow<List<SagaSnapshot>> = sagasDomain.sagas
     val sagaAuditReport: StateFlow<SagaAiAuditReport?> = sagasDomain.sagaAuditReport
     val isAuditingSaga: StateFlow<Boolean> = sagasDomain.isAuditingSaga
+    private val _activeEraQueueKey = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val activeEraQueueKey: StateFlow<String?> = _activeEraQueueKey
 
     fun clearSagaAudit() = sagasDomain.clearSagaAudit()
+    fun refreshSagas() = sagasDomain.refreshSagas()
     fun auditSagaWithAi(saga: SagaSnapshot) = sagasDomain.auditSagaWithAi(saga)
     fun sagaForGame(game: GameEntity?): SagaSummaryRef? = sagasDomain.sagaForGame(game)
     fun publishSagaToIisu(saga: SagaSnapshot) = sagasDomain.publishSagaToIisu(saga)
+
+    /** Resolves expected gameId for an entry before materialization so UI can match inline downloads. */
+    fun expectedSagaEntryGameId(entry: cl.gakuto.kizuna.sagas.SagaEntryItem): String {
+        entry.gameId?.takeIf { it.isNotBlank() }?.let { return it }
+        val sysId = entry.consoleKey.trim().lowercase(java.util.Locale.ROOT).ifBlank { "snes" }
+        val slug = cl.gakuto.kizuna.util.TextNormalizer.slug(entry.title).ifBlank { "game" }
+        return "saga-$sysId-$slug"
+    }
+
+    fun downloadSagaEntryToVault(
+        entry: cl.gakuto.kizuna.sagas.SagaEntryItem,
+        autoLaunchWhenReady: Boolean,
+        onNeedsFolderFallback: (GameEntity) -> Unit,
+        onAutoLaunch: (GameEntity) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val game = openOrMaterializeSagaEntry(entry)
+            startInlineDownload(
+                game = game,
+                autoLaunchWhenReady = autoLaunchWhenReady,
+                onNeedsFolderFallback = { onNeedsFolderFallback(game) },
+                onAutoLaunch = {
+                    refreshSagas()
+                    onAutoLaunch(game)
+                },
+            )
+        }
+    }
+
+    /** Enqueues missing entries of a Saga Era sequentially so each B&W card colors up one by one. */
+    fun queueSagaEraToVault(
+        eraQueueKey: String,
+        entries: List<cl.gakuto.kizuna.sagas.SagaEntryItem>,
+        onNeedsFolderFallback: (GameEntity) -> Unit,
+    ) {
+        if (_activeEraQueueKey.value != null) return
+        val missing = entries.filter { !it.localOwned }
+        if (missing.isEmpty()) return
+        viewModelScope.launch {
+            _activeEraQueueKey.value = eraQueueKey
+            try {
+                for (entry in missing) {
+                    val game = openOrMaterializeSagaEntry(entry)
+                    if (preferences.romTreeUriFor(game.systemId) == null) {
+                        onNeedsFolderFallback(game)
+                        break
+                    }
+                    startInlineDownload(
+                        game = game,
+                        autoLaunchWhenReady = false,
+                        onNeedsFolderFallback = { onNeedsFolderFallback(game) },
+                        onAutoLaunch = {},
+                    )
+                    kotlinx.coroutines.delay(250L)
+                    _inlineDownloads.first { map -> map[game.id]?.active != true }
+                    refreshSagas()
+                }
+            } finally {
+                _activeEraQueueKey.value = null
+                refreshSagas()
+            }
+        }
+    }
 
     // Hub / FTP / LAN mDNS / SSE streams & actions
     val ftpJobs: StateFlow<List<FtpTransferJob>> = hubSyncDomain.ftpJobs
