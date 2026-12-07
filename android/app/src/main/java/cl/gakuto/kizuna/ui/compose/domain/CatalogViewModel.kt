@@ -330,7 +330,7 @@ class CatalogDomainHolder(
             val localHits = withContext(Dispatchers.Default) {
                 VaultCatalogSearchEngine.searchLocal(q, platform, limit = 80)
             }
-            val mergedLocal = (curatedHits + localHits).distinctBy { "${it.platform}|${it.title.lowercase()}" }
+            val mergedLocal = VaultCatalogSearchEngine.deduplicateAndPrioritizeDirect(curatedHits + localHits)
             _catalogSearchResults.value = mergedLocal
 
             val needsRemote = mergedLocal.size < 12 || platform in setOf("nds", "psp", "dc", "gc", "wii", "ps2", "gb", "gbc", "saturn", "ps1")
@@ -340,7 +340,7 @@ class CatalogDomainHolder(
                     VaultCatalogSearchEngine.searchOnline(q, platform, pcHubUrlProvider())
                 }.getOrDefault(emptyList())
                 if (isActive) {
-                    _catalogSearchResults.value = (mergedLocal + remoteHits).distinctBy { it.id }
+                    _catalogSearchResults.value = VaultCatalogSearchEngine.deduplicateAndPrioritizeDirect(mergedLocal + remoteHits)
                     _catalogSearching.value = false
                 }
             } else {
@@ -357,7 +357,13 @@ class CatalogDomainHolder(
         val prototype = VaultCatalogSearchEngine.toGameEntity(resolved)
         val entity = repository.ensureGameForCatalogLaunch(prototype)
         if (entity.contentUri.isNullOrBlank()) {
-            VaultCatalogSearchEngine.toAuthorizedSource(resolved)?.let { src ->
+            val directMirror = if (resolved.archiveUrl.isBlank()) {
+                VaultCatalogSearchEngine.findDirectHttpMirror(prototype.canonicalTitle ?: prototype.title, item.platform)
+            } else {
+                null
+            }
+            val chosenSource = directMirror ?: VaultCatalogSearchEngine.toAuthorizedSource(resolved)
+            chosenSource?.let { src ->
                 preferences.setAuthorizedSource(entity.id, src)
             }
         }

@@ -337,7 +337,14 @@ object VaultCatalogSearchEngine {
                 }
             }
 
-            // 2. Remote MiNERVA API with 5-min circuit breaker so timeouts never stall IA discovery
+            // 2. Myrient (Redump / No-Intro) direct HTTPS catalog search (fast, zero torrent stall)
+            if (plat.isNotBlank() && MYRIENT_CONSOLE_DIRS.containsKey(plat)) {
+                runCatching {
+                    results.addAll(searchMyrient(q, plat))
+                }
+            }
+
+            // 3. Remote MiNERVA API with 5-min circuit breaker (torrent fallback/supplement)
             val remoteConsole = REMOTE_CONSOLE_NAMES[plat]
             val nowMs = System.currentTimeMillis()
             if (remoteConsole != null && nowMs >= minervaRemoteDownUntilMs) {
@@ -351,14 +358,7 @@ object VaultCatalogSearchEngine {
                 }
             }
 
-            // 3. Myrient (Redump / No-Intro) direct catalog search
-            if (plat.isNotBlank() && MYRIENT_CONSOLE_DIRS.containsKey(plat) && results.size < 16) {
-                runCatching {
-                    results.addAll(searchMyrient(q, plat))
-                }
-            }
-
-            // 4. Filtered Internet Archive ROM discovery (only when local + MiNERVA + Myrient have few hits)
+            // 4. Filtered Internet Archive ROM discovery (only when direct + MiNERVA have few hits)
             if (results.size < 8) {
                 runCatching {
                     val safeQ = q.replace(Regex("[\"()]+"), " ").trim()
@@ -378,7 +378,43 @@ object VaultCatalogSearchEngine {
                 }
             }
 
-            results.distinctBy { it.id }.take(30)
+            deduplicateAndPrioritizeDirect(results).take(30)
+        }
+
+    fun deduplicateAndPrioritizeDirect(items: List<CatalogSearchItem>): List<CatalogSearchItem> {
+        val grouped = LinkedHashMap<String, CatalogSearchItem>()
+        for (item in items) {
+            val key = "${item.platform.lowercase(Locale.ROOT)}|${normalizeSearchQuery(item.title)}|${item.provider.lowercase(Locale.ROOT)}"
+            val existing = grouped[key]
+            if (existing == null || regionScore(item) < regionScore(existing)) {
+                grouped[key] = item
+            }
+        }
+        return grouped.values.sortedWith(
+            compareBy<CatalogSearchItem>(
+                {
+                    when {
+                        it.provider == "Catálogo Oz" -> 0
+                        it.archiveUrl.startsWith("http", ignoreCase = true) && it.provider == "Myrient" -> 1
+                        it.archiveUrl.startsWith("http", ignoreCase = true) -> 2
+                        it.provider == "MiNERVA" || it.provider == "MiNERVA · FBNeo" -> 3
+                        else -> 4
+                    }
+                },
+                { regionScore(it) },
+                { it.title.length },
+            ),
+        )
+    }
+
+    suspend fun findDirectHttpMirror(title: String, platform: String): AuthorizedSource? =
+        withContext(Dispatchers.IO) {
+            val plat = platform.trim().lowercase(Locale.ROOT)
+            if (!MYRIENT_CONSOLE_DIRS.containsKey(plat)) return@withContext null
+            val clean = TAG_REGEX.replace(title, "").replace(Regex("\\s+"), " ").trim()
+            if (clean.length < 2) return@withContext null
+            val best = runCatching { searchMyrient(clean, plat).firstOrNull() }.getOrNull() ?: return@withContext null
+            toAuthorizedSource(best)
         }
 
     fun bucketRank(entries: List<CatalogSearchItem>, query: String, tokens: List<String>): List<CatalogSearchItem> {

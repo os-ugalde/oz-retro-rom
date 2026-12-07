@@ -902,9 +902,9 @@ object TorrentProgress {
 }
 
 object TorrentFallbackPolicy {
-    const val METADATA_STALL_FALLBACK_MS = 22_000L
-    const val ZERO_PROGRESS_FALLBACK_MS = 30_000L
-    const val ACTIVE_RATE_ZERO_PROGRESS_FALLBACK_MS = 90_000L
+    const val METADATA_STALL_FALLBACK_MS = 15_000L
+    const val ZERO_PROGRESS_FALLBACK_MS = 15_000L
+    const val ACTIVE_RATE_ZERO_PROGRESS_FALLBACK_MS = 45_000L
 
     fun shouldFallbackToDirect(
         isTorrent: Boolean,

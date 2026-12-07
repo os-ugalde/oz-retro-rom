@@ -121,4 +121,54 @@ class VaultCatalogSearchEngineTest {
         assertTrue(matches.all { it.provider == "Myrient" })
         assertTrue(matches.none { "Demo" in it.filename })
     }
+
+    @Test
+    fun `deduplicateAndPrioritizeDirect collapses duplicate MiNERVA regions and ranks HTTP Myrient first`() {
+        val raw = listOf(
+            CatalogSearchItem(
+                id = "m-eu",
+                title = "Spider-Man",
+                edition = "(Europe)",
+                platform = "ps1",
+                filename = "Spider-Man (Europe).chd",
+                size = 415_000_000L,
+                infoHash = "abc123",
+                provider = "MiNERVA Online",
+            ),
+            CatalogSearchItem(
+                id = "m-usa",
+                title = "Spider-Man",
+                edition = "(USA)",
+                platform = "ps1",
+                filename = "Spider-Man (USA).chd",
+                size = 415_000_000L,
+                infoHash = "def456",
+                provider = "MiNERVA Online",
+            ),
+            CatalogSearchItem(
+                id = "myrient-usa",
+                title = "Spider-Man",
+                edition = "(USA)",
+                platform = "ps1",
+                filename = "Spider-Man (USA).zip",
+                size = 415_000_000L,
+                provider = "Myrient",
+                archiveUrl = "https://myrient.erista.me/files/Redump/Sony%20-%20PlayStation/Spider-Man%20(USA).zip",
+            ),
+        )
+
+        val ranked = VaultCatalogSearchEngine.deduplicateAndPrioritizeDirect(raw)
+        assertEquals(2, ranked.size)
+        assertEquals("Myrient", ranked.first().provider)
+        assertEquals("(USA)", ranked.last().edition)
+    }
+
+    @Test
+    fun `GameDescriptions rejects PS4 2018 Spider-Man description for PS1 and accepts PS1 2000`() {
+        val ps4Text = "Marvel's Spider-Man is a 2018 action-adventure game developed by Insomniac Games for PlayStation 4."
+        val ps1Text = "Spider-Man is a 2000 action-adventure video game developed by Neversoft for PlayStation."
+
+        assertFalse(GameDescriptions.isDescriptionCompatibleWithSystem(ps4Text, "ps1"))
+        assertTrue(GameDescriptions.isDescriptionCompatibleWithSystem(ps1Text, "ps1"))
+    }
 }

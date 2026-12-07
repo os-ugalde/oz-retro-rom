@@ -116,16 +116,45 @@ object GameDescriptions {
         "dreamcast" to listOf("dreamcast"),
     )
 
+    private val MODERN_PLATFORM_REJECT_MARKERS = listOf(
+        "playstation 3", "playstation 4", "playstation 5",
+        "ps3", "ps4", "ps5",
+        "xbox one", "xbox series", "xbox 360",
+        "nintendo switch", "wii u", "insomniac games",
+    )
+
+    private val PRE_2012_SYSTEMS = setOf(
+        "ps1", "psx", "ps2", "psp", "nes", "snes", "n64", "gc", "gamecube",
+        "gb", "gbc", "gba", "nds", "genesis", "md", "dreamcast", "dc",
+        "saturn", "segacd", "gg", "game-gear", "arcade", "fbneo", "arcade-fbneo",
+    )
+
+    private val MODERN_YEAR_REGEX = Regex("\\b20(1[3-9]|2[0-9])\\b")
+    private val PS1_EXACT_REGEX = Regex("\\bplaystation\\b(?!\\s*[2345]|\\s+portable|\\s+vita)")
+
     /**
      * Guards against cross-console metadata pollution (e.g. a PS1 game showing a
-     * Game Boy Color synopsis). Returns false when [text] explicitly names a different
-     * platform without mentioning [systemId]'s own platform family.
+     * PS4 2018 or Game Boy Color synopsis). Returns false when [text] explicitly names
+     * a modern/different platform or post-era year for retro systems.
      */
     fun isDescriptionCompatibleWithSystem(text: String, systemId: String): Boolean {
         val normSys = SagasRepository.normalizeConsoleKey(systemId)
         val lower = text.lowercase(Locale.ROOT)
+
+        if (normSys in PRE_2012_SYSTEMS) {
+            if (MODERN_PLATFORM_REJECT_MARKERS.any { it in lower }) return false
+            if (MODERN_YEAR_REGEX.containsMatchIn(lower) && normSys != "nds") return false
+        }
+
+        if (normSys == "ps1" || normSys == "psx") {
+            if (PS1_EXACT_REGEX.containsMatchIn(lower) || "\\bps1\\b".toRegex().containsMatchIn(lower) || "\\bpsx\\b".toRegex().containsMatchIn(lower)) {
+                return true
+            }
+            if ("playstation 2" in lower || "\\bps2\\b".toRegex().containsMatchIn(lower)) return false
+        }
+
         val ownTokens = PLATFORM_TOKENS[normSys].orEmpty()
-        if (ownTokens.any { lower.contains(it) }) return true
+        if (normSys != "ps1" && normSys != "psx" && ownTokens.any { lower.contains(it) }) return true
 
         val conflictingMarkers = EXCLUSIVE_CROSS_PLATFORM_MARKERS
             .filterKeys { SagasRepository.normalizeConsoleKey(it) != normSys }
@@ -179,7 +208,7 @@ object GameDescriptions {
             if (lang == "es") "$cleanTitle $platformHint videojuego" else "$cleanTitle $platformHint video game",
             "UTF-8",
         )
-        val searchUrl = URL("https://$lang.wikipedia.org/w/api.php?action=query&list=search&srsearch=$q&format=json&srlimit=3")
+        val searchUrl = URL("https://$lang.wikipedia.org/w/api.php?action=query&list=search&srsearch=$q&format=json&srlimit=6")
         val searchConn = (searchUrl.openConnection() as HttpURLConnection).apply {
             connectTimeout = 4_000
             readTimeout = 4_000

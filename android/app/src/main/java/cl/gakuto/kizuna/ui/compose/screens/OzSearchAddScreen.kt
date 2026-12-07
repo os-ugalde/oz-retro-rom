@@ -337,7 +337,11 @@ fun OzSearchAddScreen(
                     SearchHorizontalRow(
                         title = item.title,
                         platformLabel = meta.shortLabel,
-                        subtitle = "${item.provider} · ${formatCatalogSize(item.size)}",
+                        subtitle = listOfNotNull(
+                            item.provider,
+                            item.edition.takeIf { it.isNotBlank() && !it.equals(item.provider, ignoreCase = true) },
+                            formatCatalogSize(item.size).takeIf { item.size > 0L },
+                        ).joinToString(" · "),
                         candidates = coverCandidates,
                         systemId = item.platform,
                         isFavorite = false,
