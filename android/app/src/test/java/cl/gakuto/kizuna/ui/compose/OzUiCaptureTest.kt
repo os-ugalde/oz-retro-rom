@@ -767,6 +767,50 @@ class OzUiCaptureTest {
         renderSagasGallery(OzShellLayout.LANDSCAPE_HANDHELD, "sagas_gallery_spotlight_light_landscape", themeMode = AppThemeMode.LIGHT, focusIndex = 0)
     }
 
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+    fun capture_sagas_letters_intro_portrait() {
+        renderSagasLettersIntro(OzShellLayout.PORTRAIT_PHONE, "sagas_letters_intro_portrait")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w891dp-h411dp-xxhdpi")
+    fun capture_sagas_letters_intro_landscape() {
+        renderSagasLettersIntro(OzShellLayout.LANDSCAPE_HANDHELD, "sagas_letters_intro_landscape")
+    }
+
+    private fun renderSagasLettersIntro(shellLayout: OzShellLayout, captureName: String) {
+        val localCovers = runCatching {
+            val dir = java.io.File("src/test/resources")
+            if (dir.exists()) {
+                dir.walkTopDown()
+                    .filter { it.isFile && (it.extension.equals("png", true) || it.extension.equals("jpg", true)) }
+                    .map { it.toURI().toString() }
+                    .toList()
+            } else {
+                emptyList()
+            }
+        }.getOrDefault(emptyList())
+        val sagas = runBlocking { withTimeoutOrNull(5_000L) { viewModel.sagas.first { it.isNotEmpty() } } }.orEmpty()
+        val fallbackPool = sagas.flatMap { saga -> saga.entries.mapNotNull { it.coverUrl } }.distinct().take(12)
+        val pool = if (localCovers.isNotEmpty()) localCovers else fallbackPool
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
+                CompositionLocalProvider(LocalOzShellLayout provides shellLayout) {
+                    cl.gakuto.kizuna.ui.compose.screens.SagaLettersIntroOverlay(
+                        coverPool = pool,
+                        accent = androidx.compose.ui.graphics.Color(0xFFFF8A2B),
+                        initialRevealedCount = 5,
+                        onDone = {},
+                    )
+                }
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(600)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile(captureName))
+    }
+
     private fun renderSagaDetail(
         shellLayout: OzShellLayout,
         captureName: String,

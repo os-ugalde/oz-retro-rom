@@ -1,14 +1,21 @@
 package cl.gakuto.kizuna.ui.compose.screens
 
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path as AndroidPath
+import android.graphics.RectF
+import android.graphics.Typeface
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,19 +34,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.res.ResourcesCompat
+import cl.gakuto.kizuna.R
 import cl.gakuto.kizuna.ui.compose.theme.OzTypography
-import coil3.compose.AsyncImage
+import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
+import coil3.request.allowHardware
 import kotlinx.coroutines.delay
 
 /**
@@ -147,24 +160,39 @@ fun Modifier.sagaKenBurns(active: Boolean): Modifier {
 val SAGA_FOCUS_ROOM = 12.dp
 
 /**
- * Antigravity S·A·G·A·S Intro Flash: briefly flashes random saga cover art inside each letter
- * of "S A G A S" (~1.4s total, skippable with 1 tap) before revealing the franchises gallery.
+ * Antigravity S·A·G·A·S Intro:
+ * Reveals the letters S - A - G - A - S one by one using the historical serif typeface
+ * Cinzel Decorative Black, clipping a sharp game cover inside each thick letter glyph
+ * with a glowing neon-orange + dark contrast outline. Skippable on tap.
  */
 @Composable
 fun SagaLettersIntroOverlay(
     coverPool: List<String>,
     accent: Color,
+    initialRevealedCount: Int = 1,
     onDone: () -> Unit,
 ) {
     val letters = remember { listOf("S", "A", "G", "A", "S") }
-    var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(coverPool) {
-        for (i in 0 until 8) {
-            tick = i
-            delay(165L)
+    var revealedCount by remember { mutableIntStateOf(initialRevealedCount.coerceIn(1, letters.size)) }
+    var flashTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(coverPool, initialRevealedCount) {
+        if (initialRevealedCount < letters.size) {
+            for (step in initialRevealedCount..letters.size) {
+                revealedCount = step
+                flashTick = step - 1
+                delay(190L)
+            }
+            delay(680L)
+            onDone()
         }
-        onDone()
     }
+    val context = LocalContext.current
+    val sagaTypeface = remember(context) {
+        runCatching { ResourcesCompat.getFont(context, R.font.cinzel_decorative_black) }.getOrNull()
+            ?: Typeface.SERIF
+    }
+    val neonOutline = remember(accent) { Color(0xFFFF8A2B) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -173,42 +201,129 @@ fun SagaLettersIntroOverlay(
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 20.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
         ) {
-            val context = LocalContext.current
-            val cardShape = remember { RoundedCornerShape(14.dp) }
             letters.forEachIndexed { idx, ch ->
-                val url = if (coverPool.isNotEmpty()) coverPool[(tick + idx * 3) % coverPool.size] else null
-                Box(
+                val isVisible = idx < revealedCount
+                val url = if (coverPool.isNotEmpty()) {
+                    coverPool[(idx * 3 + if (idx == revealedCount - 1) flashTick else 0) % coverPool.size]
+                } else {
+                    null
+                }
+                MaskedSagaLetter(
+                    letter = ch,
+                    coverUrl = url,
+                    typeface = sagaTypeface,
+                    neonColor = neonOutline,
+                    visible = isVisible,
                     modifier = Modifier
                         .weight(1f)
-                        .height(112.dp)
-                        .clip(cardShape)
-                        .background(Color(0xFF0F172A))
-                        .border(
-                            1.2.dp,
-                            accent.copy(alpha = if ((tick + idx) % 2 == 0) 0.85f else 0.35f),
-                            cardShape,
-                        ),
-                    contentAlignment = Alignment.Center,
+                        .height(156.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MaskedSagaLetter(
+    letter: String,
+    coverUrl: String?,
+    typeface: Typeface,
+    neonColor: Color,
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val animAlpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "saga-letter-alpha",
+    )
+    val animScale by animateFloatAsState(
+        targetValue = if (visible) 1f else 0.72f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow),
+        label = "saga-letter-scale",
+    )
+    val painter = rememberAsyncImagePainter(
+        model = ImageRequest.Builder(context)
+            .data(coverUrl)
+            .allowHardware(false)
+            .build(),
+    )
+
+    Canvas(
+        modifier = modifier.graphicsLayer {
+            alpha = animAlpha
+            scaleX = animScale
+            scaleY = animScale
+        },
+    ) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
+
+        val rawPath = AndroidPath()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.typeface = typeface
+            this.textSize = 180f
+        }
+        paint.getTextPath(letter, 0, letter.length, 0f, 0f, rawPath)
+
+        val bounds = RectF()
+        rawPath.computeBounds(bounds, true)
+        if (bounds.width() <= 0f || bounds.height() <= 0f) return@Canvas
+
+        val targetW = size.width * 0.84f
+        val targetH = size.height * 0.84f
+        val scale = minOf(targetW / bounds.width(), targetH / bounds.height())
+        val matrix = Matrix().apply {
+            postTranslate(-bounds.centerX(), -bounds.centerY())
+            postScale(scale, scale)
+            postTranslate(size.width * 0.5f, size.height * 0.5f)
+        }
+        rawPath.transform(matrix)
+        val composePath = rawPath.asComposePath()
+
+        val rimUnit = (size.minDimension * 0.030f).coerceIn(2.dp.toPx(), 3.8.dp.toPx())
+
+        // 1. Outer neon glow & crisp solid neon-orange outline drawn BEFORE clipPath
+        // so the inner half of the stroke never eats into the game artwork area.
+        drawPath(
+            path = composePath,
+            color = neonColor.copy(alpha = 0.38f),
+            style = Stroke(width = rimUnit * 4.2f, join = StrokeJoin.Round, cap = StrokeCap.Round),
+        )
+        drawPath(
+            path = composePath,
+            color = Color(0xFF070A12),
+            style = Stroke(width = rimUnit * 2.5f, join = StrokeJoin.Round, cap = StrokeCap.Round),
+        )
+        drawPath(
+            path = composePath,
+            color = neonColor,
+            style = Stroke(width = rimUnit * 1.6f, join = StrokeJoin.Round, cap = StrokeCap.Round),
+        )
+
+        // 2. Sharp game cover clipped strictly inside the full thick serif letter silhouette
+        clipPath(composePath) {
+            drawRect(Color(0xFF151B2B))
+            val intrinsic = painter.intrinsicSize
+            if (intrinsic.width > 0f && intrinsic.height > 0f) {
+                val glyphW = size.width * 0.90f
+                val glyphH = size.height * 0.90f
+                val coverScale = maxOf(glyphW / intrinsic.width, glyphH / intrinsic.height)
+                val drawW = intrinsic.width * coverScale
+                val drawH = intrinsic.height * coverScale
+                translate(
+                    left = (size.width - drawW) * 0.5f,
+                    top = (size.height - drawH) * 0.5f,
                 ) {
-                    if (!url.isNullOrBlank()) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context).data(url).build(),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer { alpha = 0.48f },
-                        )
+                    with(painter) {
+                        draw(size = Size(drawW, drawH), alpha = 0.98f)
                     }
-                    Text(
-                        text = ch,
-                        style = OzTypography.hero.copy(fontSize = 38.sp),
-                        color = Color.White,
-                    )
                 }
             }
         }
