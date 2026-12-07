@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
@@ -171,6 +172,13 @@ fun SagasGalleryScreen(
 
     val sagasWithOwned = remember(sagas) { sagas.count { it.localOwnedCount > 0 } }
     val galleryContext = LocalContext.current
+    var showSagaIntro by remember { mutableStateOf(true) }
+    val introCoverPool = remember(sagas) {
+        sagas.flatMap { it.keyArtCandidates + it.heroBannerCandidates + listOf(it.keyArtUrl, it.heroBannerUrl) }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(24)
+    }
     androidx.compose.runtime.LaunchedEffect(sagas.size) {
         if (sagas.isNotEmpty()) SagaLogoPrefetch.prefetch(galleryContext, sagas, viewModel.preferences)
     }
@@ -354,8 +362,9 @@ fun SagasGalleryScreen(
                                         saga = single,
                                         onClick = { onSagaClick(single.id) },
                                         compact = false,
+                                        aspectRatio = 1.95f,
                                         onFocused = { ambientSaga = it },
-                                        modifier = Modifier.fillMaxWidth().aspectRatio(1.75f),
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                 } else {
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -383,6 +392,14 @@ fun SagasGalleryScreen(
                     }
                 }
             }
+        }
+        if (showSagaIntro && introCoverPool.isNotEmpty()) {
+            SagaLettersIntroOverlay(
+                coverPool = introCoverPool,
+                accent = ambientSaga?.let { ConsolePalette.parseHexColor(it.accentHex, OzColors.AccentPrimary) }
+                    ?: OzColors.AccentPrimary,
+                onDone = { showSagaIntro = false },
+            )
         }
     }
 }
@@ -586,28 +603,59 @@ private fun SagaSpotlightCard(
                     OzHudTag(text = totalSagaTime, accent = OzColors.AccentPrimary)
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    saga.name,
-                    style = OzTypography.hero.copy(
-                        fontSize = if (compact) 17.sp else 20.sp,
-                        lineHeight = if (compact) 21.sp else 24.sp,
-                    ),
-                    color = OzColors.TextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    if (isMarathon && nextInMarathon != null) "Siguiente capítulo: ${nextInMarathon.title} (${nextInMarathon.year ?: ""})"
-                    else saga.tagline,
-                    style = OzTypography.bodyMedium.copy(
-                        fontSize = if (compact) 11.5.sp else 12.sp,
-                        lineHeight = 16.sp,
-                    ),
-                    color = if (isMarathon && nextInMarathon != null) accent else OzColors.TextSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        saga.name,
+                        style = OzTypography.hero.copy(
+                            fontSize = if (compact) 17.sp else 20.sp,
+                            lineHeight = if (compact) 21.sp else 24.sp,
+                        ),
+                        color = OzColors.TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        if (isMarathon && nextInMarathon != null) "Siguiente capítulo: ${nextInMarathon.title} (${nextInMarathon.year ?: ""})"
+                        else saga.tagline,
+                        style = OzTypography.bodyMedium.copy(
+                            fontSize = if (compact) 11.5.sp else 12.sp,
+                            lineHeight = 16.sp,
+                        ),
+                        color = if (isMarathon && nextInMarathon != null) accent else OzColors.TextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val originEntry = remember(saga.entries) { saga.entries.firstOrNull { !it.isExtra } }
+                val latestEntry = remember(saga.entries) { saga.entries.lastOrNull { !it.isExtra }?.takeIf { it.order != originEntry?.order } }
+                if (originEntry != null && latestEntry != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OzCoverImage(
+                            candidates = originEntry.coverCandidates.ifEmpty { listOfNotNull(originEntry.coverUrl) },
+                            title = originEntry.title,
+                            systemId = originEntry.consoleKey,
+                            contentScale = ContentScale.Crop,
+                            adaptiveBlur = false,
+                            showTitleOnFallback = false,
+                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
+                        )
+                        Text("→", style = OzTypography.meta, color = accent)
+                        OzCoverImage(
+                            candidates = latestEntry.coverCandidates.ifEmpty { listOfNotNull(latestEntry.coverUrl) },
+                            title = latestEntry.title,
+                            systemId = latestEntry.consoleKey,
+                            contentScale = ContentScale.Crop,
+                            adaptiveBlur = false,
+                            showTitleOnFallback = false,
+                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
+                        )
+                    }
+                }
             }
             if (chronology.dots.isNotEmpty()) {
                 SagaChronologyStrip(
@@ -638,14 +686,17 @@ fun SagaBannerCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    aspectRatio: Float = if (compact) 1.45f else 1f,
     /** Lets the gallery tint its background with the focused saga. */
     onFocused: (SagaSnapshot) -> Unit = {},
 ) {
+    val context = LocalContext.current
     val accent = remember(saga.accentHex) { ConsolePalette.parseHexColor(saga.accentHex, OzColors.AccentPrimary) }
     val chronology = remember(saga.id, saga.entries) { SagaChronology.of(saga.entries) }
     val progress = remember(saga.localOwnedCount, saga.totalCount) {
         if (saga.totalCount <= 0) 0f else (saga.localOwnedCount.toFloat() / saga.totalCount.toFloat()).coerceIn(0f, 1f)
     }
+    val cachedLogo = remember(saga.id) { AppPreferences(context).cachedLogoUrl("saga-v2-${saga.id}") }
     val sgdbFallback = rememberSagaSgdbFallback(saga)
     val bannerCands = remember(saga.id, saga.heroBannerUrl, saga.heroBannerCandidates, saga.keyArtUrl, saga.keyArtCandidates, sgdbFallback) {
         (saga.keyArtCandidates + saga.heroBannerCandidates + listOf(saga.keyArtUrl, saga.heroBannerUrl) + sgdbFallback)
@@ -666,9 +717,9 @@ fun SagaBannerCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(if (compact) 1.45f else 1f)
+            .aspectRatio(aspectRatio)
             .zIndex(if (focused) 1f else 0f)
-            .ozFocusHalo(focusProgress, corner = 14.dp, accent = accent, scale = 1.09f, lift = 6.dp, ringWidth = 3.5.dp, glow = 18.dp)
+            .ozFocusHalo(focusProgress, corner = 14.dp, accent = accent, scale = 1.07f, lift = 5.dp, ringWidth = 2.dp, glow = 16.dp)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused(saga)
@@ -698,6 +749,25 @@ fun SagaBannerCard(
                     ),
                 ),
         )
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxHeight()
+                .width(5.dp)
+                .background(Brush.verticalGradient(listOf(accent, accent.copy(alpha = 0.35f)))),
+        )
+        if (!cachedLogo.isNullOrBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(context).data(cachedLogo).crossfade(160).build(),
+                contentDescription = saga.name,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 12.dp, top = 8.dp, end = 64.dp)
+                    .heightIn(max = if (compact) 24.dp else 32.dp)
+                    .widthIn(max = 140.dp),
+            )
+        }
         // A wash of the saga's colour rises from the bottom on focus.
         Box(
             modifier = Modifier
@@ -855,12 +925,10 @@ fun SagaDetailScreen(
             onOpenGame(game.id)
         }
     }
+    // Single-tap touchscreen selection opens immediately and updates inspectedOrder
     val selectOrOpenEntry: (SagaEntryItem) -> Unit = { entry ->
-        if (inspectedEntry?.order == entry.order) {
-            openEntry(entry)
-        } else {
-            inspectedOrder = entry.order
-        }
+        inspectedOrder = entry.order
+        openEntry(entry)
     }
     val fallbackOpenSession: (GameEntity) -> Unit = { game ->
         detailContext.startActivity(
@@ -1921,72 +1989,47 @@ private fun SagaEraCoverCard(
         else -> "Descargar"
     }
     var focused by remember(entry.title, entry.order) { mutableStateOf(false) }
-    val focusProgress = ozFocusProgress(focused, "saga-entry-focus")
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val active = focused || pressed
+    val focusProgress = ozFocusProgress(active, "saga-entry-focus")
     val cardShape = remember { RoundedCornerShape(10.dp) }
+    val gameAmbient = cl.gakuto.kizuna.ui.compose.theme.rememberOzAmbientPalette(
+        cacheKey = "saga-entry-${entry.gameId ?: entry.title}",
+        imageUrl = coverCands.firstOrNull(),
+        fallbackPrimary = accent,
+        fallbackSecondary = OzColors.AccentPrimary,
+    )
+    val dynamicAccent = gameAmbient.primaryGlow
     // Vault = full color; outside the vault = black & white (or live bottom-up color wipe while downloading).
     val muted = !owned
 
     Column(
         modifier = modifier
-            .zIndex(if (focused) 1f else 0f)
+            .zIndex(if (active) 1f else 0f)
+            // Glow + frame activate ONLY when selected/focused, never kept permanently lit in idle
             .ozFocusHalo(
                 progress = focusProgress,
                 corner = 10.dp,
-                accent = accent,
+                accent = dynamicAccent,
                 scale = 1.06f,
-                lift = 3.dp,
-                ringWidth = 3.dp,
-                glow = 14.dp,
+                lift = 4.dp,
+                ringWidth = 2.dp,
+                glow = 16.dp,
             )
-            .drawBehind {
-                val cornerPx = 10.dp.toPx()
-                if (owned) {
-                    // In the vault: a soft glow in the saga's colour, always on.
-                    for (i in 3 downTo 1) {
-                        val spread = 2.dp.toPx() * i
-                        drawRoundRect(
-                            color = accent.copy(alpha = 0.10f * (4 - i) / 3f),
-                            topLeft = Offset(-spread, -spread),
-                            size = Size(size.width + spread * 2, size.height + spread * 2),
-                            cornerRadius = CornerRadius(cornerPx + spread),
-                            style = Stroke(width = 2.dp.toPx()),
-                        )
-                    }
-                } else if (focusProgress < 0.5f && !isInspected) {
-                    // Missing: a dashed outline, like an empty slot in the shelf.
-                    val stroke = 1.2.dp.toPx()
-                    drawRoundRect(
-                        color = OzColors.TextSecondary.copy(alpha = 0.45f),
-                        topLeft = Offset(stroke / 2, stroke / 2),
-                        size = Size(size.width - stroke, size.height - stroke),
-                        cornerRadius = CornerRadius(cornerPx),
-                        style = Stroke(
-                            width = stroke,
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
-                        ),
-                    )
-                }
-            }
             .clip(cardShape)
             .background(
                 when {
-                    focused || isInspected -> OzColors.SurfaceElevated
+                    active -> OzColors.SurfaceElevated
                     owned -> OzColors.Surface
                     else -> OzColors.Surface.copy(alpha = 0.45f)
-                },
-            )
-            .then(
-                when {
-                    isInspected -> Modifier.border(1.4.dp, accent.copy(alpha = 0.90f), cardShape)
-                    owned -> Modifier.border(1.dp, accent.copy(alpha = 0.55f), cardShape)
-                    else -> Modifier
                 },
             )
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused(entry)
             }
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(8.dp),
     ) {
         Box(

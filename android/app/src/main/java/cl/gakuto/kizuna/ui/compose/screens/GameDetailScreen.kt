@@ -99,6 +99,9 @@ import cl.gakuto.kizuna.catalog.GameSynopsis
 import cl.gakuto.kizuna.data.AppLanguage
 import cl.gakuto.kizuna.data.AppPreferences
 import cl.gakuto.kizuna.data.GameEntity
+import cl.gakuto.kizuna.launch.RaAchievement
+import cl.gakuto.kizuna.launch.RaGameProgress
+import cl.gakuto.kizuna.launch.RetroAchievementsClient
 import cl.gakuto.kizuna.launch.SessionActivity
 import cl.gakuto.kizuna.launch.SteamGridDbClient
 import cl.gakuto.kizuna.patcher.PatchSearchClient
@@ -406,6 +409,25 @@ fun GameDetailScreen(
     var steamGridHeroes by remember(currentGame.id) {
         mutableStateOf(sessionCached?.heroUrls.orEmpty())
     }
+    val raUser = remember(currentGame.id) { viewModel.preferences.retroAchievementsUser }
+    val raKey = remember(currentGame.id) { viewModel.preferences.retroAchievementsApiKey }
+    var raProgress by remember(currentGame.id, raUser, raKey) {
+        mutableStateOf<RaGameProgress?>(
+            if (raUser.isBlank() || raKey.isBlank()) RaGameProgress.NotConfigured else null,
+        )
+    }
+    LaunchedEffect(currentGame.id, raUser, raKey) {
+        if (raUser.isBlank() || raKey.isBlank()) {
+            raProgress = RaGameProgress.NotConfigured
+            return@LaunchedEffect
+        }
+        raProgress = RetroAchievementsClient.fetchGameProgress(
+            username = raUser,
+            apiKey = raKey,
+            gameTitle = displayTitle,
+            systemId = currentGame.systemId,
+        )
+    }
     LaunchedEffect(currentGame.id, apiKey) {
         if (apiKey.isBlank()) return@LaunchedEffect
         if (GameDetailSteamGridCache.get(currentGame.id, apiKey) != null) return@LaunchedEffect
@@ -611,7 +633,7 @@ fun GameDetailScreen(
                 // Right column (68%): header + tabs (Jugar · Info · Opciones). One window per tab;
                 // L2/R2 switch tabs because L1/R1 are the app-wide section switches.
                 var detailTab by androidx.compose.runtime.saveable.rememberSaveable(currentGame.id) { mutableStateOf(0) }
-                val detailTabs = listOf("Jugar", "Info", "Opciones")
+                val detailTabs = listOf("Jugar", "Info", "Logros", "Opciones")
                 Column(
                     modifier = Modifier
                         .weight(0.68f)
@@ -730,6 +752,11 @@ fun GameDetailScreen(
                                     synopsis = synopsis,
                                 )
                             }
+                            2 -> RetroAchievementsPanel(
+                                progress = raProgress,
+                                accent = consoleVisual.accent,
+                                scrollable = true,
+                            )
                             else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
                                     text = if (hasLocal) "ROM en tu bóveda${if (romSizeLabel.isNotBlank()) " · $romSizeLabel" else ""}" else "Este juego aún no está descargado.",
@@ -892,10 +919,209 @@ fun GameDetailScreen(
                         synopsis = synopsis,
                     )
                 }
+                item {
+                    RetroAchievementsPanel(
+                        progress = raProgress,
+                        accent = consoleVisual.accent,
+                        scrollable = false,
+                    )
+                }
                 if (sagaRef != null) {
                     item { SagaLinkBanner(sagaRef = sagaRef, saga = sagaSnapshot, gameId = currentGame.id, onClick = { onOpenSaga(sagaRef.id) }) }
                 }
                 item { Spacer(Modifier.height(16.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RetroAchievementsPanel(
+    progress: RaGameProgress?,
+    accent: Color,
+    scrollable: Boolean,
+) {
+    val shape = remember { RoundedCornerShape(14.dp) }
+    var selectedAchievementId by remember { mutableStateOf<String?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (scrollable) Modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier)
+            .clip(shape)
+            .background(OzColors.SurfaceElevated.copy(alpha = 0.72f))
+            .border(1.dp, accent.copy(alpha = 0.25f), shape)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.EmojiEvents,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = "RetroAchievements",
+                    style = OzTypography.cardTitle,
+                    color = OzColors.TextPrimary,
+                )
+            }
+            if (progress is RaGameProgress.Loaded) {
+                OzHudTag(
+                    text = "${progress.unlockedCount}/${progress.totalAchievements} · ${progress.earnedPoints} pts",
+                    accent = if (progress.unlockedCount > 0) OzColors.Positive else accent,
+                )
+            }
+        }
+
+        when (progress) {
+            null -> Text(
+                text = "Consultando insignias reales en RetroAchievements…",
+                style = OzTypography.meta,
+                color = OzColors.TextSecondary,
+            )
+            RaGameProgress.NotConfigured -> Text(
+                text = "Conecta tu usuario y Web API Key en Ajustes → APIs para ver tus insignias reales desbloqueadas.",
+                style = OzTypography.meta,
+                color = OzColors.TextSecondary,
+            )
+            RaGameProgress.UnsupportedSystem -> Text(
+                text = "Esta consola no tiene catálogo activo en RetroAchievements.",
+                style = OzTypography.meta,
+                color = OzColors.TextSecondary,
+            )
+            is RaGameProgress.NotFound -> Text(
+                text = "No se encontró un set oficial de RetroAchievements para este título.",
+                style = OzTypography.meta,
+                color = OzColors.TextSecondary,
+            )
+            is RaGameProgress.Error -> Text(
+                text = "No se pudieron cargar los logros reales: ${progress.message}",
+                style = OzTypography.meta,
+                color = OzColors.Warning,
+            )
+            is RaGameProgress.Loaded -> {
+                val context = LocalContext.current
+                val unlocked = remember(progress) { progress.achievements.filter { it.isUnlocked } }
+                val locked = remember(progress) { progress.achievements.filterNot { it.isUnlocked } }
+                if (unlocked.isEmpty()) {
+                    Text(
+                        text = "Aún no tienes insignias desbloqueadas en \"${progress.raTitle}\". Set de ${progress.totalAchievements} logros (${progress.totalPoints} pts).",
+                        style = OzTypography.meta,
+                        color = OzColors.TextSecondary,
+                    )
+                } else {
+                    Text(
+                        text = "Insignias obtenidas (${unlocked.size})",
+                        style = OzTypography.meta,
+                        color = OzColors.Positive,
+                    )
+                }
+                val visibleList = remember(unlocked, locked) {
+                    if (scrollable) unlocked + locked else (unlocked + locked).take(12)
+                }
+                visibleList.forEach { ach ->
+                    RaAchievementInteractiveCard(
+                        achievement = ach,
+                        accent = accent,
+                        expanded = selectedAchievementId == ach.id,
+                        context = context,
+                        onClick = {
+                            selectedAchievementId = if (selectedAchievementId == ach.id) null else ach.id
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RaAchievementInteractiveCard(
+    achievement: RaAchievement,
+    accent: Color,
+    expanded: Boolean,
+    context: Context,
+    onClick: () -> Unit,
+) {
+    val cardShape = remember { RoundedCornerShape(11.dp) }
+    val borderColor = when {
+        expanded -> accent.copy(alpha = 0.85f)
+        achievement.isUnlocked -> OzColors.Positive.copy(alpha = 0.45f)
+        else -> OzColors.TextSecondary.copy(alpha = 0.2f)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(
+                if (achievement.isUnlocked) OzColors.Surface.copy(alpha = 0.85f)
+                else OzColors.Surface.copy(alpha = 0.45f),
+            )
+            .border(1.dp, borderColor, cardShape)
+            .clickable(onClick = onClick)
+            .animateContentSize()
+            .padding(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF0A0E18)),
+            contentAlignment = Alignment.Center,
+        ) {
+            AsyncImage(
+                model = ImageRequest.Builder(context).data(achievement.badgeUrl).crossfade(true).build(),
+                contentDescription = achievement.title,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(if (achievement.isUnlocked) 1f else 0.32f),
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = achievement.title,
+                    style = OzTypography.bodyMedium.copy(fontSize = 12.5.sp),
+                    color = if (achievement.isUnlocked) OzColors.TextPrimary else OzColors.TextSecondary,
+                    maxLines = if (expanded) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "${achievement.points} pts",
+                    style = OzTypography.meta.copy(fontSize = 10.5.sp),
+                    color = if (achievement.isUnlocked) accent else OzColors.TextSecondary,
+                )
+            }
+            Text(
+                text = achievement.description,
+                style = OzTypography.meta.copy(fontSize = 11.sp),
+                color = OzColors.TextSecondary,
+                maxLines = if (expanded) 4 else 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (expanded && achievement.unlockedAt != null) {
+                Text(
+                    text = "Desbloqueado: ${achievement.unlockedAt}",
+                    style = OzTypography.meta.copy(fontSize = 10.sp),
+                    color = OzColors.Positive,
+                )
             }
         }
     }

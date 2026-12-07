@@ -109,7 +109,7 @@ fun Modifier.ozFocusHalo(
             alpha = if (dimmed) 0.58f else 1f
         }
         .drawWithCache {
-            val ring = (ringWidth.toPx() * 0.72f).coerceAtLeast(1.5.dp.toPx())
+            val ring = (ringWidth.toPx() * 0.55f).coerceAtLeast(1.2.dp.toPx())
             val inset = gap.toPx() + ring / 2f
             val glowPx = glow.toPx()
             val left = -inset
@@ -120,37 +120,54 @@ fun Modifier.ozFocusHalo(
             val cx = size.width / 2f
             val cy = size.height / 2f
 
-            val hot = lerp(accent, Color.White, 0.85f)
-            val warm = lerp(accent, Color.White, 0.35f)
-            val base = accent.copy(alpha = 0.72f)
+            val hot = lerp(accent, Color.White, 0.72f)
+            val warm = lerp(accent, Color.White, 0.25f)
+            val base = accent.copy(alpha = 0.58f)
             val sweep = SweepGradient(
                 cx,
                 cy,
                 intArrayOf(
                     base.toArgb(), warm.toArgb(), hot.toArgb(), warm.toArgb(), base.toArgb(),
-                    base.toArgb(), warm.copy(alpha = 0.9f).toArgb(), base.toArgb(), base.toArgb(),
+                    base.toArgb(), warm.copy(alpha = 0.75f).toArgb(), base.toArgb(), base.toArgb(),
                 ),
-                floatArrayOf(0f, 0.06f, 0.12f, 0.18f, 0.27f, 0.52f, 0.61f, 0.70f, 1f),
+                floatArrayOf(0f, 0.08f, 0.14f, 0.20f, 0.30f, 0.52f, 0.62f, 0.72f, 1f),
             )
             val ringStroke = Stroke(width = ring)
-            val innerInset = gap.toPx() * 0.35f
+            val ambientRadius = (maxOf(size.width, size.height) * 0.78f + glowPx * 1.4f).coerceAtLeast(1f)
+            val ambientBrush = Brush.radialGradient(
+                colors = listOf(
+                    accent.copy(alpha = 0.32f),
+                    accent.copy(alpha = 0.14f),
+                    Color.Transparent,
+                ),
+                center = Offset(cx, cy),
+                radius = ambientRadius,
+            )
+            val innerInset = gap.toPx() * 0.3f
             val innerCorner = corner.toPx() + innerInset
-            val innerStroke = Stroke(width = 1.dp.toPx().coerceAtMost(1.5f * density))
+            val innerStroke = Stroke(width = 0.9.dp.toPx().coerceAtMost(1.3f * density))
 
             onDrawBehind {
                 if (!live) return@onDrawBehind
 
-                val bloomAlpha = (0.55f + 0.25f * breath) * progress
+                // Soft, organic radial ambient bloom (no harsh boxy neon outline)
+                drawRoundRect(
+                    brush = ambientBrush,
+                    topLeft = Offset(-glowPx, -glowPx),
+                    size = Size(size.width + glowPx * 2f, size.height + glowPx * 2f),
+                    cornerRadius = CornerRadius(corner.toPx() + glowPx),
+                    alpha = (0.78f + 0.22f * breath) * progress,
+                )
+
                 if (glowPx > 0f) {
-                    val targetRadius = (glowPx * (0.85f + 0.25f * breath)).coerceAtLeast(1f)
-                    // Quantize blur radius to integer pixels to avoid recreating native BlurMaskFilter every frame.
+                    val targetRadius = (glowPx * (0.95f + 0.18f * breath)).coerceAtLeast(1f)
                     val bucket = targetRadius.roundToInt()
                     if (lastMaskRadiusBucket[0] != bucket) {
                         lastMaskRadiusBucket[0] = bucket
                         cachedPaint.maskFilter = BlurMaskFilter(bucket.toFloat(), BlurMaskFilter.Blur.NORMAL)
                     }
-                    cachedPaint.strokeWidth = ring * 2.4f + glowPx * 0.35f
-                    cachedPaint.color = accent.copy(alpha = bloomAlpha).toArgb()
+                    cachedPaint.strokeWidth = ring * 1.6f + glowPx * 0.22f
+                    cachedPaint.color = accent.copy(alpha = (0.36f + 0.14f * breath) * progress).toArgb()
                     drawIntoCanvas { canvas ->
                         canvas.nativeCanvas.drawRoundRect(left, top, right, bottom, radius, radius, cachedPaint)
                     }
@@ -164,11 +181,11 @@ fun Modifier.ozFocusHalo(
                     size = Size(right - left, bottom - top),
                     cornerRadius = CornerRadius(radius),
                     style = ringStroke,
-                    alpha = progress,
+                    alpha = progress * 0.85f,
                 )
 
                 drawRoundRect(
-                    color = Color.White.copy(alpha = 0.18f * progress),
+                    color = Color.White.copy(alpha = 0.16f * progress),
                     topLeft = Offset(-innerInset, -innerInset),
                     size = Size(size.width + innerInset * 2, size.height + innerInset * 2),
                     cornerRadius = CornerRadius(innerCorner),

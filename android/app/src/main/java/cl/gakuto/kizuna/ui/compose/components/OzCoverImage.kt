@@ -15,6 +15,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +43,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.zIndex
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -478,16 +481,19 @@ fun HylianGameCard(
         ArtworkResolver.tileCandidates(context, preferences, game)
     }
     var focused by remember(game.id) { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.04f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
-        label = "oz-card-focus",
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val active = focused || pressed
+    val focusProgress = ozFocusProgress(active, "oz-card-focus")
+    val ambientPalette = cl.gakuto.kizuna.ui.compose.theme.rememberOzAmbientPalette(
+        cacheKey = "card-${game.id}",
+        imageUrl = candidates.firstOrNull(),
+        fallbackPrimary = consoleVisual.accent,
+        fallbackSecondary = OzColors.AccentPrimary,
     )
+    val dynamicAccent = ambientPalette.primaryGlow
     val titleColor by animateColorAsState(
-        targetValue = if (focused) OzColors.AccentPrimary else OzColors.TextPrimary,
+        targetValue = if (active) dynamicAccent else OzColors.TextPrimary,
         label = "oz-card-title",
     )
     val isLocal = !game.contentUri.isNullOrBlank()
@@ -495,24 +501,19 @@ fun HylianGameCard(
 
     Column(
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .then(if (focused) Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 14.dp, alpha = 0.36f) else Modifier)
-            .clip(cardShape)
-            .background(OzColors.Surface)
-            .then(
-                if (focused) {
-                    Modifier.border(
-                        width = 1.5.dp,
-                        brush = ozHudBorderBrush(0.95f),
-                        shape = cardShape,
-                    )
-                } else {
-                    Modifier
-                },
+            .zIndex(if (active) 1f else 0f)
+            .ozFocusHalo(
+                progress = focusProgress,
+                corner = 12.dp,
+                accent = dynamicAccent,
+                scale = 1.055f,
+                lift = 4.dp,
+                ringWidth = 2.dp,
+                glow = 16.dp,
+                dimmed = dimmed && !active,
             )
+            .clip(cardShape)
+            .background(if (active) OzColors.SurfaceElevated else OzColors.Surface)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused(candidates.firstOrNull())
@@ -527,6 +528,8 @@ fun HylianGameCard(
             }
             .focusable()
             .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
                 onClick = {
                     onFocused(candidates.firstOrNull())
                     onOpen()
@@ -537,7 +540,8 @@ fun HylianGameCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(OZ_SQUARE_ICON_ASPECT_RATIO),
+                .aspectRatio(OZ_SQUARE_ICON_ASPECT_RATIO)
+                .ozPlasticCase(focused = active, corner = 12.dp),
         ) {
             OzCoverImage(
                 candidates = candidates,

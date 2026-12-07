@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Sync
@@ -73,6 +74,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.gakuto.kizuna.catalog.RomgiCatalog
 import cl.gakuto.kizuna.data.AppLanguage
+import cl.gakuto.kizuna.launch.RetroAchievementsClient
 import cl.gakuto.kizuna.data.AppOrientationMode
 import cl.gakuto.kizuna.data.AppThemeMode
 import cl.gakuto.kizuna.data.AppThemePreset
@@ -190,6 +192,10 @@ fun HylianSettingsScreen(
     var steamGridDraft by remember { mutableStateOf(viewModel.preferences.steamGridDbApiKey) }
     var sgdbStatus by remember { mutableStateOf<SettingsStatus?>(null) }
     var sgdbTesting by remember { mutableStateOf(false) }
+    var raUserDraft by remember { mutableStateOf(viewModel.preferences.retroAchievementsUser) }
+    var raKeyDraft by remember { mutableStateOf(viewModel.preferences.retroAchievementsApiKey) }
+    var raStatus by remember { mutableStateOf<SettingsStatus?>(null) }
+    var raTesting by remember { mutableStateOf(false) }
     val settingsScope = rememberCoroutineScope()
     var geminiDraft by remember(geminiKeyFlow) { mutableStateOf(geminiKeyFlow) }
     var overlayEnabled = remember { mutableStateOf(viewModel.preferences.inGameOverlayEnabled) }
@@ -1069,6 +1075,101 @@ fun HylianSettingsScreen(
                                         onClick = { viewModel.disconnectInternetArchive() },
                                     )
                                 }
+                            }
+                        }
+                    }
+
+                    // 4. RetroAchievements
+                    item {
+                        val savedRaUser = remember(prefsRev) { viewModel.preferences.retroAchievementsUser }
+                        val savedRaKey = remember(prefsRev) { viewModel.preferences.retroAchievementsApiKey }
+                        val raConnected = savedRaUser.isNotBlank() && savedRaKey.isNotBlank()
+                        SettingsSectionBlock(
+                            title = "RetroAchievements",
+                            subtitle = "Insignias reales y progreso desbloqueado por juego (retroachievements.org/controlpanel.php)",
+                            statusBadge = if (raConnected) "@$savedRaUser" to OzColors.Positive else "Sin conectar" to OzColors.TextSecondary,
+                        ) {
+                            OzHudSearchField(
+                                value = raUserDraft,
+                                onValueChange = {
+                                    raUserDraft = it
+                                    raStatus = null
+                                },
+                                placeholder = "Usuario de RetroAchievements…",
+                                onClear = if (raUserDraft.isNotBlank()) ({ raUserDraft = ""; raStatus = null }) else null,
+                                leadingIcon = Icons.Rounded.Person,
+                            )
+                            OzHudSearchField(
+                                value = raKeyDraft,
+                                onValueChange = {
+                                    raKeyDraft = it
+                                    raStatus = null
+                                },
+                                placeholder = "Web API Key de RetroAchievements…",
+                                onClear = if (raKeyDraft.isNotBlank()) ({ raKeyDraft = ""; raStatus = null }) else null,
+                                leadingIcon = Icons.Rounded.Key,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                OzHudButton(
+                                    text = if (raTesting) "Validando…" else "Conectar",
+                                    primary = true,
+                                    compact = true,
+                                    enabled = !raTesting && raUserDraft.isNotBlank() && raKeyDraft.isNotBlank(),
+                                    onClick = {
+                                        val user = raUserDraft.trim()
+                                        val key = raKeyDraft.trim()
+                                        raUserDraft = user
+                                        raKeyDraft = key
+                                        raTesting = true
+                                        raStatus = SettingsStatus("Conectando con RetroAchievements…", null)
+                                        settingsScope.launch {
+                                            val result = RetroAchievementsClient.verifyCredentials(user, key)
+                                            raTesting = false
+                                            result.onSuccess { summary ->
+                                                viewModel.preferences.retroAchievementsUser = summary.username
+                                                viewModel.preferences.retroAchievementsApiKey = key
+                                                prefsRev += 1
+                                                raStatus = SettingsStatus(
+                                                    "Conectado como ${summary.username} · ${summary.totalPoints} pts hardcore ✓",
+                                                    true,
+                                                )
+                                            }.onFailure { err ->
+                                                raStatus = SettingsStatus(
+                                                    err.message ?: "No se pudo validar con RetroAchievements.",
+                                                    false,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (raConnected || raUserDraft.isNotBlank() || raKeyDraft.isNotBlank()) {
+                                    OzHudButton(
+                                        text = "Salir",
+                                        primary = false,
+                                        compact = true,
+                                        enabled = !raTesting,
+                                        onClick = {
+                                            raUserDraft = ""
+                                            raKeyDraft = ""
+                                            viewModel.preferences.retroAchievementsUser = ""
+                                            viewModel.preferences.retroAchievementsApiKey = ""
+                                            prefsRev += 1
+                                            raStatus = SettingsStatus("Cuenta desconectada.", null)
+                                        },
+                                    )
+                                }
+                            }
+                            raStatus?.let { status ->
+                                Text(
+                                    text = status.text,
+                                    style = OzTypography.meta,
+                                    color = when (status.ok) {
+                                        true -> OzColors.Positive
+                                        false -> OzColors.Warning
+                                        null -> OzColors.TextSecondary
+                                    },
+                                )
                             }
                         }
                     }

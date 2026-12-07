@@ -399,6 +399,14 @@ class AppPreferences(context: Context) {
         get() = getSecret(KEY_STEAMGRIDDB_API_KEY)
         set(value) = putSecret(KEY_STEAMGRIDDB_API_KEY, value.trim())
 
+    var retroAchievementsUser: String
+        get() = settingsStore.getString(KEY_RA_USER, "").orEmpty()
+        set(value) = settingsStore.putString(KEY_RA_USER, value.trim().takeIf { it.isNotBlank() })
+
+    var retroAchievementsApiKey: String
+        get() = getSecret(KEY_RA_API_KEY)
+        set(value) = putSecret(KEY_RA_API_KEY, value.trim())
+
     fun gameArtworkMode(gameId: String): ArtworkMode? =
         settingsStore.getString("$KEY_GAME_ARTWORK_MODE$gameId", null)?.let(ArtworkMode::fromKey)
 
@@ -955,6 +963,8 @@ class AppPreferences(context: Context) {
         internal const val KEY_HERO_MEDIA_AUDIO = "hero_media_audio_"
         internal const val KEY_SURFACE_PLACEMENT = "surface_placement_"
         internal const val KEY_STEAMGRIDDB_API_KEY = "steamgriddb_api_key"
+        internal const val KEY_RA_USER = "retroachievements_user"
+        internal const val KEY_RA_API_KEY = "retroachievements_api_key"
         internal const val KEY_GAME_ARTWORK_MODE = "game_artwork_mode_"
         internal const val KEY_CUSTOM_ARTWORK_URL = "custom_artwork_url_"
         internal const val KEY_CUSTOM_ARTWORK_URI = "custom_artwork_uri_"
