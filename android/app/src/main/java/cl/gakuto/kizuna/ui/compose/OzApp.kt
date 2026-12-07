@@ -41,7 +41,10 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import cl.gakuto.kizuna.ui.compose.components.OzHudSearchField
+import cl.gakuto.kizuna.ui.compose.components.OzHudTrigger
 import cl.gakuto.kizuna.ui.compose.components.OzLandscapeHudPolicy
+import cl.gakuto.kizuna.ui.compose.components.OzNavItem
+import cl.gakuto.kizuna.ui.compose.components.OzNavStrip
 import cl.gakuto.kizuna.ui.compose.components.OzSystemStatusCluster
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -128,8 +131,9 @@ import cl.gakuto.kizuna.ui.compose.screens.OzSearchAddScreen
 import cl.gakuto.kizuna.ui.compose.screens.PcHubModal
 import cl.gakuto.kizuna.ui.compose.screens.SagaDetailScreen
 import cl.gakuto.kizuna.ui.compose.screens.SmartListDetailScreen
-import cl.gakuto.kizuna.ui.compose.surface.OzQuickMenu
-import cl.gakuto.kizuna.ui.compose.surface.OzTileSize
+import cl.gakuto.kizuna.ui.compose.components.OzGameMenu
+import cl.gakuto.kizuna.ui.compose.components.ozGameMenuActions
+import cl.gakuto.kizuna.ui.compose.screens.FtpSendDialog
 import cl.gakuto.kizuna.ui.compose.theme.LocalOzShellLayout
 import cl.gakuto.kizuna.ui.compose.theme.LocalOzStrings
 import cl.gakuto.kizuna.ui.compose.theme.OzColors
@@ -182,6 +186,7 @@ fun OzApp(viewModel: OzViewModel) {
 
     // Global UI State for Overlays
     var quickMenuGame by remember { mutableStateOf<GameEntity?>(null) }
+    var ftpSendGame by remember { mutableStateOf<GameEntity?>(null) }
     var artworkPickerGame by remember { mutableStateOf<GameEntity?>(null) }
     var collectionPickerGame by remember { mutableStateOf<GameEntity?>(null) }
     var showMoodPicker by remember { mutableStateOf(false) }
@@ -265,6 +270,10 @@ fun OzApp(viewModel: OzViewModel) {
     val rootFocusManager = androidx.compose.ui.platform.LocalFocusManager.current
     var handheldSearchExpanded by remember { mutableStateOf(false) }
     var handheldHudVisible by remember { mutableStateOf(false) }
+    var leftShoulderTick by remember { mutableStateOf(0) }
+    var rightShoulderTick by remember { mutableStateOf(0) }
+    var hudTrigger by remember { mutableStateOf(OzHudTrigger.TOUCH) }
+    var hudTriggerCount by remember { mutableStateOf(0) }
     var isLandscapeHandheld by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
@@ -293,6 +302,8 @@ fun OzApp(viewModel: OzViewModel) {
                 if (OzLandscapeHudPolicy.isHudToggleKey(event.key)) {
                     if (isLandscapeHandheld) {
                         val next = !handheldHudVisible
+                        hudTrigger = OzHudTrigger.TOUCH
+                        hudTriggerCount += 1
                         handheldHudVisible = next
                         if (!next) handheldSearchExpanded = false
                         return@onPreviewKeyEvent true
@@ -302,16 +313,18 @@ fun OzApp(viewModel: OzViewModel) {
                     }
                 }
                 when (event.key) {
-                    Key.ButtonL1 -> {
+                    Key.ButtonL1, Key.ButtonR1 -> {
+                        val forward = event.key == Key.ButtonR1
                         val currentIndex = dockDestinations.indexOfFirst { it.route == currentRoute }.let { if (it >= 0) it else 0 }
-                        val targetIndex = (currentIndex - 1 + dockDestinations.size) % dockDestinations.size
+                        val step = if (forward) 1 else -1
+                        val targetIndex = (currentIndex + step + dockDestinations.size) % dockDestinations.size
                         navController.navigateTop(dockDestinations[targetIndex].route)
-                        true
-                    }
-                    Key.ButtonR1 -> {
-                        val currentIndex = dockDestinations.indexOfFirst { it.route == currentRoute }.let { if (it >= 0) it else 0 }
-                        val targetIndex = (currentIndex + 1) % dockDestinations.size
-                        navController.navigateTop(dockDestinations[targetIndex].route)
+                        if (forward) rightShoulderTick += 1 else leftShoulderTick += 1
+                        if (isLandscapeHandheld && !handheldSearchExpanded) {
+                            hudTrigger = OzHudTrigger.SHOULDER
+                            hudTriggerCount += 1
+                            handheldHudVisible = true
+                        }
                         true
                     }
                     Key.ButtonY -> {
@@ -364,6 +377,14 @@ fun OzApp(viewModel: OzViewModel) {
             when (shellLayout) {
                 OzShellLayout.LANDSCAPE_HANDHELD -> {
                     val catalogQuery by viewModel.catalogQuery.collectAsStateWithLifecycle()
+                    LaunchedEffect(handheldHudVisible, handheldSearchExpanded, isImeVisible, themeMode, hudTriggerCount) {
+                        if (handheldHudVisible && !handheldSearchExpanded && !isImeVisible) {
+                            kotlinx.coroutines.delay(OzLandscapeHudPolicy.autoHideDelayMs(hudTrigger))
+                            if (!handheldSearchExpanded && !isImeVisible) {
+                                handheldHudVisible = false
+                            }
+                        }
+                    }
                     LaunchedEffect(handheldHudVisible, handheldSearchExpanded, isImeVisible, currentRoute, themeMode) {
                         if (handheldHudVisible && !handheldSearchExpanded && !isImeVisible) {
                             kotlinx.coroutines.delay(4_000L)
@@ -396,38 +417,38 @@ fun OzApp(viewModel: OzViewModel) {
                             )
                         }
 
-                        // Discreet top-left menu pill below Android's system gesture zone (never conflicts with notification shade)
-                        if (!handheldHudVisible) {
-                            val triggerShape = remember { RoundedCornerShape(999.dp) }
-                            Box(
+                        val routeHasOwnBack = currentRoute?.let { r ->
+                            r.startsWith("game/") || r.startsWith("saga/") ||
+                                r.startsWith("smart-list/") || r.startsWith("collection/") ||
+                                r == "setup-retroarch"
+                        } == true
+                        AnimatedVisibility(
+                            visible = !handheldHudVisible && !routeHasOwnBack,
+                            enter = fadeIn(tween(180)),
+                            exit = fadeOut(tween(120)),
+                            modifier = Modifier.align(Alignment.TopStart),
+                        ) {
+                            val stripShape = remember { RoundedCornerShape(999.dp) }
+                            Row(
                                 modifier = Modifier
-                                    .align(Alignment.TopStart)
                                     .padding(top = 12.dp, start = 12.dp)
-                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                    .semantics { contentDescription = "Abrir menú superior de OZ" }
-                                    .clip(triggerShape)
-                                    .clickable { handheldHudVisible = true },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .clip(triggerShape)
-                                        .background(
-                                            if (OzColors.isLightTheme) OzColors.Surface.copy(alpha = 0.86f)
-                                            else OzColors.SurfaceElevated.copy(alpha = 0.80f),
-                                        )
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    OzBrandEmblem(size = 18.dp, circular = true, glow = false)
-                                    Text(
-                                        text = "MENÚ",
-                                        style = OzTypography.meta.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
-                                        color = OzColors.TextPrimary.copy(alpha = 0.88f),
-                                        maxLines = 1,
+                                    .clip(stripShape)
+                                    .background(
+                                        if (OzColors.isLightTheme) OzColors.Surface.copy(alpha = 0.86f)
+                                        else OzColors.SurfaceElevated.copy(alpha = 0.78f),
                                     )
-                                }
+                                    .semantics { contentDescription = "Abrir menú superior de OZ" }
+                                    .clickable {
+                                        hudTrigger = OzHudTrigger.TOUCH
+                                        hudTriggerCount += 1
+                                        handheldHudVisible = true
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OzBrandEmblem(size = 18.dp, circular = true, glow = false)
+                                OzSystemStatusCluster()
                             }
                         }
 
@@ -457,6 +478,8 @@ fun OzApp(viewModel: OzViewModel) {
                             ) {
                                 OzHandheldTopBar(
                                     navController = navController,
+                                    leftShoulderTick = leftShoulderTick,
+                                    rightShoulderTick = rightShoulderTick,
                                     sseConnected = pcHubSseConnected,
                                     themeMode = themeMode,
                                     searchExpanded = handheldSearchExpanded,
@@ -550,41 +573,46 @@ fun OzApp(viewModel: OzViewModel) {
                         activitySheet()
                         OzCenterDock(
                             navController = navController,
+                            leftShoulderTick = leftShoulderTick,
+                            rightShoulderTick = rightShoulderTick,
                             onCenterOzAction = onCenterOzAction,
                         )
                     }
                 }
             }
 
-            // Global Context Menu
+            // Game menu: START on a card or the hero, "⋮" or a long press on touch.
             quickMenuGame?.let { game ->
-                val isCompact = maxWidth < 760.dp
-                Box(Modifier.fillMaxSize()) {
-                    AnimatedVisibility(
-                        visible = true,
-                        enter = fadeIn(tween(200)) + slideInHorizontally(tween(250)) { it / 2 } + scaleIn(tween(250), transformOrigin = TransformOrigin(1f, 0.5f)),
-                        exit = fadeOut(tween(150)) + slideOutHorizontally(tween(200)) { it / 2 } + scaleOut(tween(200), transformOrigin = TransformOrigin(1f, 0.5f)),
-                        modifier = if (isCompact) Modifier.align(Alignment.Center) else Modifier.align(Alignment.CenterEnd).padding(32.dp),
-                    ) {
-                        OzQuickMenu(
-                            game = game,
-                            visible = true,
-                            onDismiss = { quickMenuGame = null },
-                            onOpenDetails = { quickMenuGame = null; navController.navigate("game/${game.id}") },
-                            onOpenCollection = { id -> quickMenuGame = null; viewModel.openCollection(id); navController.navigate("collection/$id") },
-                            onMove = { quickMenuGame = null; navController.navigate("game/${game.id}") },
-                            onResizeTo = { size: OzTileSize ->
-                                viewModel.preferences.setSurfaceSize(game.id, size.key)
-                                quickMenuGame = null
-                            },
-                            onArtwork = { quickMenuGame = null; artworkPickerGame = game },
-                            onCollection = { quickMenuGame = null; collectionPickerGame = game },
-                            onHeroMedia = { quickMenuGame = null; navController.navigate("game/${game.id}") },
-                            onEmulator = { quickMenuGame = null; navController.navigate("game/${game.id}") },
-                            onInfo = { quickMenuGame = null; navController.navigate("game/${game.id}") },
-                        )
-                    }
-                }
+                val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+                val isFavorite = favorites.any { it.id == game.id }
+                val close = { quickMenuGame = null }
+                OzGameMenu(
+                    game = game,
+                    preferences = viewModel.preferences,
+                    actions = ozGameMenuActions(
+                        game = game,
+                        isFavorite = isFavorite,
+                        onPlay = {
+                            close()
+                            context.startActivity(Intent(context, SessionActivity::class.java).putExtra(SessionActivity.EXTRA_GAME_ID, game.id))
+                        },
+                        onOpenDetails = { close(); viewModel.openGame(game.id); navController.navigate("game/${game.id}") },
+                        onToggleFavorite = { viewModel.toggleFavorite(game.id) },
+                        onCollection = { close(); collectionPickerGame = game },
+                        onArtwork = { close(); artworkPickerGame = game },
+                        onSendFtp = { close(); ftpSendGame = game },
+                    ),
+                    onDismiss = close,
+                )
+            }
+            ftpSendGame?.let { game ->
+                FtpSendDialog(
+                    game = game,
+                    viewModel = viewModel,
+                    usePatched = false,
+                    onDismiss = { ftpSendGame = null },
+                    onOpenConfig = { ftpSendGame = null; showFtpConfig = true },
+                )
             }
 
             if (artworkPickerGame != null) {
@@ -1118,6 +1146,8 @@ private fun OzMobileHeader(
 @Composable
 private fun OzHandheldTopBar(
     navController: NavHostController,
+    leftShoulderTick: Int,
+    rightShoulderTick: Int,
     sseConnected: Boolean,
     themeMode: AppThemeMode,
     searchExpanded: Boolean,
@@ -1133,6 +1163,17 @@ private fun OzHandheldTopBar(
     val backStack by navController.currentBackStackEntryAsState()
     val current = backStack?.destination
     val navDests = remember { dockDestinations.filter { it.route != TopDestination.Search.route } }
+    val navItems = remember(navDests) {
+        navDests.map { dest ->
+            val icon = when (dest.route) {
+                TopDestination.Home.route -> Icons.Rounded.Home
+                TopDestination.Library.route -> Icons.Rounded.LocalLibrary
+                TopDestination.Collections.route -> Icons.Rounded.AutoStories
+                else -> Icons.Rounded.Search
+            }
+            OzNavItem(key = dest.route, label = dest.shortLabel, icon = icon)
+        }
+    }
     val pillShape = remember { RoundedCornerShape(999.dp) }
     val searchFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -1202,45 +1243,13 @@ private fun OzHandheldTopBar(
                     modifier = Modifier.widthIn(min = 240.dp, max = 380.dp),
                 )
             } else {
-                navDests.forEach { dest ->
-                    val selected = current?.hierarchy?.any { it.route == dest.route } == true
-                    var focused by remember { mutableStateOf(false) }
-                    val navIcon = when (dest.route) {
-                        TopDestination.Home.route -> Icons.Rounded.Home
-                        TopDestination.Library.route -> Icons.Rounded.LocalLibrary
-                        TopDestination.Collections.route -> Icons.Rounded.AutoStories
-                        else -> Icons.Rounded.Search
-                    }
-                    Box(
-                        modifier = Modifier
-                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                            .semantics { contentDescription = dest.label }
-                            .clip(pillShape)
-                            .background(
-                                when {
-                                    selected -> OzColors.AccentPrimary.copy(alpha = if (OzColors.isLightTheme) 0.18f else 0.24f)
-                                    focused -> OzColors.Surface.copy(alpha = 0.85f)
-                                    else -> Color.Transparent
-                                },
-                            )
-                            .then(
-                                if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), pillShape) else Modifier,
-                            )
-                            .onFocusChanged { focused = it.isFocused }
-                            .clickable {
-                                navController.navigateTop(dest.route)
-                                onDismissHud()
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = navIcon,
-                            contentDescription = null,
-                            tint = if (selected || focused) OzColors.AccentPrimary else OzColors.TextSecondary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
+                OzNavStrip(
+                    items = navItems,
+                    selectedIndex = navDests.indexOfFirst { dest -> current?.hierarchy?.any { it.route == dest.route } == true },
+                    onSelect = { index -> navController.navigateTop(navDests[index].route) },
+                    leftShoulderTick = leftShoulderTick,
+                    rightShoulderTick = rightShoulderTick,
+                )
             }
 
             // Expandable Search (magnifying glass) icon inside the centered pill
@@ -1414,51 +1423,58 @@ private fun OzDesktopTopBar(
 @Composable
 private fun OzCenterDock(
     navController: NavHostController,
+    leftShoulderTick: Int,
+    rightShoulderTick: Int,
     onCenterOzAction: () -> Unit,
 ) {
     val backStack by navController.currentBackStackEntryAsState()
     val current = backStack?.destination
+    val items = remember(dockDestinations) {
+        dockDestinations.map { dest ->
+            val icon = when (dest.route) {
+                TopDestination.Home.route -> Icons.Rounded.Home
+                TopDestination.Library.route -> Icons.Rounded.LocalLibrary
+                TopDestination.Collections.route -> Icons.Rounded.AutoStories
+                else -> Icons.Rounded.Search
+            }
+            OzNavItem(key = dest.route, label = dest.shortLabel, icon = icon)
+        }
+    }
+    val selectedIndex = dockDestinations.indexOfFirst { dest -> current?.hierarchy?.any { it.route == dest.route } == true }
 
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(OZ_CENTER_DOCK_HEIGHT)
+            .background(OzColors.Surface.copy(alpha = 0.98f)),
+    ) {
+        Box(
+            Modifier
                 .fillMaxWidth()
-                .height(OZ_CENTER_DOCK_HEIGHT)
-                .background(OzColors.Surface.copy(alpha = 0.98f)),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                OzColors.AccentPrimary.copy(alpha = 0.15f),
-                                OzColors.AccentPrimary.copy(alpha = 0.85f),
-                                OzColors.AccentSecondary.copy(alpha = 0.85f),
-                                OzColors.AccentSecondary.copy(alpha = 0.15f),
-                            ),
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            OzColors.AccentPrimary.copy(alpha = 0.15f),
+                            OzColors.AccentPrimary.copy(alpha = 0.85f),
+                            OzColors.AccentSecondary.copy(alpha = 0.85f),
+                            OzColors.AccentSecondary.copy(alpha = 0.15f),
                         ),
                     ),
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                dockDestinations.forEach { destination ->
-                    val selected = current?.hierarchy?.any { it.route == destination.route } == true
-                    OzDockTabItem(
-                        destination = destination,
-                        selected = selected,
-                        onClick = { navController.navigateTop(destination.route) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
+                ),
+        )
+        OzNavStrip(
+            items = items,
+            selectedIndex = selectedIndex,
+            onSelect = { index -> navController.navigateTop(dockDestinations[index].route) },
+            labelsBelow = true,
+            leftShoulderTick = leftShoulderTick,
+            rightShoulderTick = rightShoulderTick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+        )
     }
 }
 

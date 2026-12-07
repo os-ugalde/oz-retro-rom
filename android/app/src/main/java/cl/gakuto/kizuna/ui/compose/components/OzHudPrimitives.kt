@@ -321,7 +321,7 @@ fun OzHudButton(
         }
         if (text.isNotBlank()) {
             Text(
-                text = text.uppercase(),
+                text = text,
                 style = textStyle,
                 color = textColor,
                 maxLines = 1,
@@ -361,7 +361,7 @@ fun OzHudTag(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = text.uppercase(),
+            text = text,
             style = OzTypography.hudTag.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
             color = labelColor,
             maxLines = 1,
@@ -449,7 +449,7 @@ fun OzHudChip(
             Spacer(Modifier.width(5.dp))
         }
         Text(
-            text = label.uppercase(),
+            text = label,
             style = OzTypography.meta.copy(
                 fontSize = textSize,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
@@ -533,7 +533,7 @@ fun OzHudSegmentedBar(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = label.uppercase(),
+                        text = label,
                         style = OzTypography.meta.copy(
                             fontSize = itemFontSize,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
@@ -634,7 +634,7 @@ fun OzHudSectionHeader(
         if (!actionLabel.isNullOrBlank() && onAction != null) {
             val pillShape = remember { RoundedCornerShape(7.dp) }
             Text(
-                text = "${actionLabel.uppercase()} ›",
+                text = "$actionLabel ›",
                 style = OzTypography.meta.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
                 color = OzColors.AccentPrimary,
                 modifier = Modifier

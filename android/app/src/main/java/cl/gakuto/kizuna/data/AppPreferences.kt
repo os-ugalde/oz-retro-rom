@@ -96,7 +96,12 @@ enum class AppThemeMode(val key: String, val label: String) {
 
 enum class AppThemePreset(val key: String, val label: String) {
     CYBER_VAULT("cyber_vault", "Cyber Vault"),
-    HYLIAN("hylian", "Hylian");
+    HYLIAN("hylian", "Hylian"),
+    ARCADE_NEON("arcade_neon", "Arcade neón"),
+    CRT_PHOSPHOR("crt_phosphor", "CRT fósforo"),
+    CONSOLE_GRAY_90S("console_gray_90s", "Consola gris 90s"),
+    SYNTHWAVE_SUNSET("synthwave_sunset", "Atardecer synthwave"),
+    ANTIGRAVITY_OBSIDIAN("antigravity_obsidian", "Antigravity Obsidian");
 
     companion object {
         fun fromKey(value: String?): AppThemePreset = entries.firstOrNull { it.key == value } ?: CYBER_VAULT

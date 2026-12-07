@@ -28,9 +28,9 @@ import cl.gakuto.kizuna.data.AppThemeMode
 import cl.gakuto.kizuna.data.AppThemePreset
 
 /**
- * Dual-preset Oz RetroRom color system:
- * - Cyber Vault (default, faithful to docs/mockups/)
- * - Hylian (optional emerald + gold preset selectable in Settings)
+ * Oz RetroRom colour presets, each with a dark and a light palette:
+ * Cyber Vault (default), Hylian, Arcade neón, CRT fósforo, Consola gris 90s, Atardecer synthwave,
+ * and Antigravity Obsidian / Porcelain (AMOLED deep space + cosmic indigo).
  */
 @Immutable
 private data class OzPalette(
@@ -73,7 +73,7 @@ private val CyberVaultLightPalette = OzPalette(
     textPrimary = Color(0xFF3B1F6E),
     textSecondary = Color(0xFF5B4A78),
     positive = Color(0xFF0E8A6E),
-    warning = Color(0xFFB45309),
+    warning = Color(0xFF9A4A08), // 5.5:1
     error = Color(0xFFBE123C),
     scrim = Color(0xD9FAF8FC),
 )
@@ -83,7 +83,7 @@ private val HylianDarkPalette = OzPalette(
     surface = Color(0xFF141F1A),
     surfaceElevated = Color(0xFF1B2A23),
     border = Color(0xFF23382E),
-    accentPrimary = Color(0xFF1E8E63),
+    accentPrimary = Color(0xFF2EB27B), // 5.5:1 on raised surface
     accentSecondary = Color(0xFFD9B64E),
     textPrimary = Color(0xFFF3F6F4),
     textSecondary = Color(0xFFA7BDB2),
@@ -103,25 +103,191 @@ private val HylianLightPalette = OzPalette(
     textPrimary = Color(0xFF0F1915),
     textSecondary = Color(0xFF43594F),
     positive = Color(0xFF177350),
-    warning = Color(0xFF9E7714),
+    warning = Color(0xFF85640F), // 4.7:1 on raised surface
     error = Color(0xFFB3261E),
     scrim = Color(0x990A0F0D),
 )
 
+private val ArcadeNeonDarkPalette = OzPalette(
+    bg = Color(0xFF0B0613),
+    surface = Color(0xFF140A22),
+    surfaceElevated = Color(0xFF1E1030),
+    border = Color(0xFF3A1D55),
+    accentPrimary = Color(0xFFFF3EA5),
+    accentSecondary = Color(0xFF22E5FF),
+    textPrimary = Color(0xFFF8F1FF),
+    textSecondary = Color(0xFFB9A5CF),
+    positive = Color(0xFF22E5A0),
+    warning = Color(0xFFFFC23D),
+    error = Color(0xFFFF5C7A),
+    scrim = Color(0xCC06030C),
+)
+
+private val ArcadeNeonLightPalette = OzPalette(
+    bg = Color(0xFFFFF5FB),
+    surface = Color(0xFFFFFFFF),
+    surfaceElevated = Color(0xFFFBE7F3),
+    border = Color(0xFFF2C3DD),
+    accentPrimary = Color(0xFFB0126A),
+    accentSecondary = Color(0xFF006E80),
+    textPrimary = Color(0xFF2A0A22),
+    textSecondary = Color(0xFF6B3F5E),
+    positive = Color(0xFF0B7A55),
+    warning = Color(0xFF8A5A00),
+    error = Color(0xFFB3123A),
+    scrim = Color(0xD9FFF5FB),
+)
+
+private val CrtPhosphorDarkPalette = OzPalette(
+    bg = Color(0xFF050A05),
+    surface = Color(0xFF0A140B),
+    surfaceElevated = Color(0xFF0F1E11),
+    border = Color(0xFF1C3A20),
+    accentPrimary = Color(0xFF39FF6A),
+    accentSecondary = Color(0xFFFFB000),
+    textPrimary = Color(0xFFC8FFD4),
+    textSecondary = Color(0xFF7FBF8E),
+    positive = Color(0xFF39FF6A),
+    warning = Color(0xFFFFB000),
+    error = Color(0xFFFF5A4F),
+    scrim = Color(0xCC020502),
+)
+
+private val CrtPhosphorLightPalette = OzPalette(
+    bg = Color(0xFFF6F1E1),
+    surface = Color(0xFFFFFBEE),
+    surfaceElevated = Color(0xFFEDE5CC),
+    border = Color(0xFFCFC29A),
+    accentPrimary = Color(0xFF1B6B2E),
+    accentSecondary = Color(0xFF8A5A00),
+    textPrimary = Color(0xFF13240F),
+    textSecondary = Color(0xFF4A5A3E),
+    positive = Color(0xFF1B6B2E),
+    warning = Color(0xFF7A4E00),
+    error = Color(0xFFA5281B),
+    scrim = Color(0xD9F6F1E1),
+)
+
+private val ConsoleGrayDarkPalette = OzPalette(
+    bg = Color(0xFF1A1A1E),
+    surface = Color(0xFF25252B),
+    surfaceElevated = Color(0xFF2F2F37),
+    border = Color(0xFF45454F),
+    accentPrimary = Color(0xFFB9A6FF),
+    accentSecondary = Color(0xFFE0434B),
+    textPrimary = Color(0xFFF2F2F4),
+    textSecondary = Color(0xFFADADB8),
+    positive = Color(0xFF6FD3A0),
+    warning = Color(0xFFF2B640),
+    error = Color(0xFFFF6B6B),
+    scrim = Color(0xCC0E0E10),
+)
+
+private val ConsoleGrayLightPalette = OzPalette(
+    bg = Color(0xFFE6E6E9),
+    surface = Color(0xFFF4F4F6),
+    surfaceElevated = Color(0xFFD9D9DE),
+    border = Color(0xFFB8B8C0),
+    accentPrimary = Color(0xFF4B3C9E),
+    accentSecondary = Color(0xFFB0222B),
+    textPrimary = Color(0xFF1E1E24),
+    textSecondary = Color(0xFF4C4C57),
+    positive = Color(0xFF1E7A4F),
+    warning = Color(0xFF7D5800),
+    error = Color(0xFFB3222B),
+    scrim = Color(0xD9E6E6E9),
+)
+
+private val SynthwaveDarkPalette = OzPalette(
+    bg = Color(0xFF140A24),
+    surface = Color(0xFF1F1036),
+    surfaceElevated = Color(0xFF2A1648),
+    border = Color(0xFF452566),
+    accentPrimary = Color(0xFFFF8A3D),
+    accentSecondary = Color(0xFFC084FC),
+    textPrimary = Color(0xFFFFF0F6),
+    textSecondary = Color(0xFFC9AEDB),
+    positive = Color(0xFF5EEAD4),
+    warning = Color(0xFFFFD166),
+    error = Color(0xFFFF5C7A),
+    scrim = Color(0xCC0A0514),
+)
+
+private val SynthwaveLightPalette = OzPalette(
+    bg = Color(0xFFFFF4EC),
+    surface = Color(0xFFFFFFFF),
+    surfaceElevated = Color(0xFFFBE6DA),
+    border = Color(0xFFF0C6AE),
+    accentPrimary = Color(0xFFA3410B),
+    accentSecondary = Color(0xFF6B2FA8),
+    textPrimary = Color(0xFF2A1036),
+    textSecondary = Color(0xFF6A4A70),
+    positive = Color(0xFF0E7A6A),
+    warning = Color(0xFF8A5A00),
+    error = Color(0xFFB3123A),
+    scrim = Color(0xD9FFF4EC),
+)
+
+/** Antigravity Signature Theme: pure AMOLED obsidian + cosmic indigo + crisp cyan. */
+private val AntigravityObsidianDarkPalette = OzPalette(
+    bg = Color(0xFF050508),
+    surface = Color(0xFF0C0E18),
+    surfaceElevated = Color(0xFF141728),
+    border = Color(0xFF262B47),
+    accentPrimary = Color(0xFF818CF8),
+    accentSecondary = Color(0xFF22D3EE),
+    textPrimary = Color(0xFFF8FAFC),
+    textSecondary = Color(0xFF94A3B8),
+    positive = Color(0xFF34D399),
+    warning = Color(0xFFFBBF24),
+    error = Color(0xFFFB7185),
+    scrim = Color(0xD9030407),
+)
+
+private val AntigravityPorcelainLightPalette = OzPalette(
+    bg = Color(0xFFF8FAFC),
+    surface = Color(0xFFFFFFFF),
+    surfaceElevated = Color(0xFFEEF2FF),
+    border = Color(0xFFC7D2FE),
+    accentPrimary = Color(0xFF4338CA),
+    accentSecondary = Color(0xFF0E7490),
+    textPrimary = Color(0xFF0F172A),
+    textSecondary = Color(0xFF475569),
+    positive = Color(0xFF047857),
+    warning = Color(0xFF92400E),
+    error = Color(0xFFBE123C),
+    scrim = Color(0xD9F8FAFC),
+)
+
+private fun paletteFor(preset: AppThemePreset, light: Boolean): OzPalette = when (preset) {
+    AppThemePreset.CYBER_VAULT -> if (light) CyberVaultLightPalette else CyberVaultDarkPalette
+    AppThemePreset.HYLIAN -> if (light) HylianLightPalette else HylianDarkPalette
+    AppThemePreset.ARCADE_NEON -> if (light) ArcadeNeonLightPalette else ArcadeNeonDarkPalette
+    AppThemePreset.CRT_PHOSPHOR -> if (light) CrtPhosphorLightPalette else CrtPhosphorDarkPalette
+    AppThemePreset.CONSOLE_GRAY_90S -> if (light) ConsoleGrayLightPalette else ConsoleGrayDarkPalette
+    AppThemePreset.SYNTHWAVE_SUNSET -> if (light) SynthwaveLightPalette else SynthwaveDarkPalette
+    AppThemePreset.ANTIGRAVITY_OBSIDIAN -> if (light) AntigravityPorcelainLightPalette else AntigravityObsidianDarkPalette
+}
+
+/** Swatch colours for the theme picker: background, surface, main accent, second accent. */
+fun ozThemePreviewColors(preset: AppThemePreset, light: Boolean): List<Color> =
+    paletteFor(preset, light).let { listOf(it.bg, it.surface, it.accentPrimary, it.accentSecondary) }
+
 object OzColors {
     /**
      * Snapshot-backed Compose state: every composable reading a token (Bg, AccentPrimary, ...)
-     * is invalidated and recomposed instantly when the preset (Cyber Vault / Hylian)
-     * or luminosity (Dark / Light) changes — no screen restart required.
+     * is invalidated and recomposed instantly when the preset or luminosity (Dark / Light)
+     * changes — no screen restart required.
      */
     private var palette by mutableStateOf(CyberVaultDarkPalette)
     private var activeIsLight by mutableStateOf(false)
+    private var activePreset by mutableStateOf(AppThemePreset.CYBER_VAULT)
 
     val HylianBg: Color = Color(0xFF0A0F0D)
     val HylianSurface: Color = Color(0xFF141F1A)
     val HylianSurfaceRaised: Color = Color(0xFF1B2A23)
     val HylianBorder: Color = Color(0xFF23382E)
-    val HylianEmerald: Color = Color(0xFF1E8E63)
+    val HylianEmerald: Color = Color(0xFF2EB27B)
     val HylianGold: Color = Color(0xFFD9B64E)
 
     val CyberBgDark: Color = Color(0xFF070816)
@@ -129,16 +295,15 @@ object OzColors {
     val CyberBorderDark: Color = Color(0xFF252A4A)
     val CyberCyan: Color = Color(0xFF22D3EE)
     val CyberViolet: Color = Color(0xFF7C3AED)
-    val LightOrchid: Color = Color(0xFF8B5CF6)
-    val LightLilacSoft: Color = Color(0xFFA88BFA)
-    val LightLilacWash: Color = Color(0xFFDDD6FE)
+    private val cyberLight get() = activePreset == AppThemePreset.CYBER_VAULT
+    val LightOrchid: Color get() = if (cyberLight) Color(0xFF8B5CF6) else palette.accentSecondary
+    val LightLilacSoft: Color get() = if (cyberLight) Color(0xFFA88BFA) else palette.accentPrimary.copy(alpha = 0.6f)
+    val LightLilacWash: Color get() = if (cyberLight) Color(0xFFDDD6FE) else palette.border
 
     internal fun use(mode: AppThemeMode, preset: AppThemePreset = AppThemePreset.CYBER_VAULT) {
         activeIsLight = mode == AppThemeMode.LIGHT
-        palette = when (preset) {
-            AppThemePreset.CYBER_VAULT -> if (activeIsLight) CyberVaultLightPalette else CyberVaultDarkPalette
-            AppThemePreset.HYLIAN -> if (activeIsLight) HylianLightPalette else HylianDarkPalette
-        }
+        activePreset = preset
+        palette = paletteFor(preset, activeIsLight)
     }
 
     val isLightTheme: Boolean get() = activeIsLight
@@ -235,31 +400,31 @@ object OzTypography {
         fontFamily = OxaniumFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 16.sp,
-        letterSpacing = 1.6.sp,
+        letterSpacing = 1.2.sp,
     )
     val tileTitle: TextStyle = TextStyle(
         fontFamily = OxaniumFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.5.sp,
-        letterSpacing = 0.4.sp,
+        letterSpacing = 0.2.sp,
     )
     val cardTitle: TextStyle = TextStyle(
         fontFamily = OxaniumFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
-        letterSpacing = 0.3.sp,
+        letterSpacing = 0.1.sp,
     )
     val hudButton: TextStyle = TextStyle(
         fontFamily = OxaniumFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 12.5.sp,
-        letterSpacing = 1.4.sp,
+        letterSpacing = 0.4.sp,
     )
     val hudTag: TextStyle = TextStyle(
         fontFamily = OxaniumFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 10.sp,
-        letterSpacing = 1.1.sp,
+        letterSpacing = 0.4.sp,
     )
     val body: TextStyle = TextStyle(
         fontFamily = SpaceGroteskFontFamily,
@@ -277,7 +442,7 @@ object OzTypography {
         fontFamily = OxaniumFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 11.sp,
-        letterSpacing = 0.9.sp,
+        letterSpacing = 0.2.sp,
     )
 }
 
@@ -344,10 +509,7 @@ fun OzTheme(
     val isLight = resolvedMode == AppThemeMode.LIGHT
     OzColors.use(resolvedMode, resolvedPreset)
 
-    val activePalette = when (resolvedPreset) {
-        AppThemePreset.CYBER_VAULT -> if (isLight) CyberVaultLightPalette else CyberVaultDarkPalette
-        AppThemePreset.HYLIAN -> if (isLight) HylianLightPalette else HylianDarkPalette
-    }
+    val activePalette = paletteFor(resolvedPreset, isLight)
 
     CompositionLocalProvider(
         LocalOzSpacing provides OzSpacing(),

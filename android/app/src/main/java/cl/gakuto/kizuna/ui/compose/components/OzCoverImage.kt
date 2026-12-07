@@ -13,6 +13,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -440,6 +441,7 @@ fun OzFanartBackdrop(
  * - Vector icons only (`Icons.Rounded.*` and clean `Canvas` glyphs — zero Unicode symbols)
  * - Compact footer maximizing the 3:4 cover
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun HylianGameCard(
     game: GameEntity,
@@ -517,10 +519,13 @@ fun HylianGameCard(
                 }
             }
             .focusable()
-            .clickable {
-                onFocused(candidates.firstOrNull())
-                onOpen()
-            },
+            .combinedClickable(
+                onClick = {
+                    onFocused(candidates.firstOrNull())
+                    onOpen()
+                },
+                onLongClick = if (onStart !== onOpen) onStart else null,
+            ),
     ) {
         Box(
             modifier = Modifier

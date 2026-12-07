@@ -113,7 +113,7 @@ class AnalogTriggerEdgeDetector(
 
 /**
  * Shared activity-level bus for real-time analog gamepad axes & L2/R2 trigger edges
- * (GameSir X5 Lite and any Android InputDevice with SOURCE_JOYSTICK / SOURCE_GAMEPAD).
+ * (any Android InputDevice with SOURCE_JOYSTICK / SOURCE_GAMEPAD; no brand is assumed).
  */
 object GamepadInputBus {
     private val _axisState = MutableStateFlow(GamepadAxisSnapshot())
@@ -271,7 +271,7 @@ fun shouldConsumeControllerTestKey(
 }
 
 /**
- * Pure-Kotlin predicate for classifying physical gamepads / joysticks (e.g. GameSir X5 Lite).
+ * Pure-Kotlin predicate for classifying physical gamepads / joysticks (any brand).
  */
 fun isGamepadOrJoystickSource(sources: Int, isVirtual: Boolean): Boolean {
     if (isVirtual) return false
@@ -280,16 +280,57 @@ fun isGamepadOrJoystickSource(sources: Int, isVirtual: Boolean): Boolean {
     return hasGamepad || hasJoystick
 }
 
-fun detectConnectedGamepads(): List<String> = runCatching {
+/**
+ * A physical controller exactly as Android reports it: its own name plus USB/BT vendor and
+ * product ids. OZ never assumes a brand; [family] only comes from a vendor id it recognises.
+ */
+data class ConnectedController(
+    val name: String,
+    val vendorId: Int,
+    val productId: Int,
+    val external: Boolean,
+) {
+    val family: ControllerFamily get() = ControllerFamily.fromVendorId(vendorId)
+    val idLabel: String?
+        get() = if (vendorId > 0) String.format(java.util.Locale.ROOT, "%04X:%04X", vendorId, productId) else null
+
+    /** e.g. "Xbox Wireless Controller · Xbox · 045E:0B13" or "USB Gamepad · 0079:0011". */
+    val summary: String
+        get() = listOfNotNull(name, family.label, idLabel).joinToString(" · ")
+}
+
+/** Button-layout family from the vendor id. Unknown vendors stay UNKNOWN: no guessed brand. */
+enum class ControllerFamily(val label: String?) {
+    XBOX("Xbox"),
+    PLAYSTATION("PlayStation"),
+    NINTENDO("Nintendo"),
+    UNKNOWN(null);
+
+    companion object {
+        fun fromVendorId(vendorId: Int): ControllerFamily = when (vendorId) {
+            0x045E -> XBOX // Microsoft (also controllers running in Xbox / XInput mode)
+            0x054C -> PLAYSTATION // Sony
+            0x057E -> NINTENDO // Nintendo
+            else -> UNKNOWN
+        }
+    }
+}
+
+fun detectConnectedControllers(): List<ConnectedController> = runCatching {
     InputDevice.getDeviceIds().toList().mapNotNull { id ->
         val dev = InputDevice.getDevice(id) ?: return@mapNotNull null
-        if (isGamepadOrJoystickSource(dev.sources, dev.isVirtual)) {
-            dev.name?.trim()?.takeIf { it.isNotBlank() }
-        } else {
-            null
-        }
-    }.distinct()
+        if (!isGamepadOrJoystickSource(dev.sources, dev.isVirtual)) return@mapNotNull null
+        val name = dev.name?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        ConnectedController(
+            name = name,
+            vendorId = dev.vendorId,
+            productId = dev.productId,
+            external = if (android.os.Build.VERSION.SDK_INT >= 29) dev.isExternal else true,
+        )
+    }.distinctBy { "${it.name}|${it.vendorId}|${it.productId}" }
 }.getOrDefault(emptyList())
+
+fun detectConnectedGamepads(): List<String> = detectConnectedControllers().map { it.summary }
 
 @Composable
 fun rememberConnectedGamepads(): List<String> {

@@ -38,6 +38,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -443,7 +448,12 @@ private fun OzHomeHeroBanner(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(heroHeight),
+            .height(heroHeight)
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && event.key == Key.ButtonStart) {
+                    onMoreActions(game); true
+                } else false
+            },
     ) {
         OzFanartBackdrop(
             candidates = candidates,
@@ -574,12 +584,17 @@ private fun OzHeroOverflowButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = Icons.Rounded.MoreVert,
-            contentDescription = "Más acciones",
-            tint = OzColors.TextPrimary,
-            modifier = Modifier.size(18.dp),
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = "Más acciones (START)",
+                tint = OzColors.TextPrimary,
+                modifier = Modifier.size(18.dp),
+            )
+            if (focused) {
+                Text("START", style = OzTypography.meta.copy(fontSize = 8.sp), color = OzColors.TextSecondary, maxLines = 1)
+            }
+        }
     }
 }
 

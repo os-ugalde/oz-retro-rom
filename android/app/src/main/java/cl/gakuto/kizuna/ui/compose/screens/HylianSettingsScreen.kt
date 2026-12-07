@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import cl.gakuto.kizuna.ui.compose.theme.ozThemePreviewColors
 import android.widget.Toast
 import cl.gakuto.kizuna.ui.compose.components.KeyTestResult
 import cl.gakuto.kizuna.ui.compose.components.SteamGridKeyCheck
@@ -270,15 +271,20 @@ fun HylianSettingsScreen(
                             title = "Apariencia y Tema",
                             subtitle = "${themePreset.label} · ${themeMode.label}",
                         ) {
-                            SettingsFieldLabel("PRESET VISUAL")
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                AppThemePreset.entries.forEach { preset ->
-                                    OzHudChip(
-                                        label = preset.label,
-                                        selected = themePreset == preset,
-                                        onClick = { viewModel.setAppThemePreset(preset) },
-                                        modifier = Modifier.weight(1f),
-                                    )
+                            SettingsFieldLabel("Tema")
+                            val previewLight = OzColors.isLightTheme
+                            AppThemePreset.entries.chunked(2).forEach { pair ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    pair.forEach { preset ->
+                                        ThemeSwatchCard(
+                                            label = preset.label,
+                                            colors = ozThemePreviewColors(preset, previewLight),
+                                            selected = themePreset == preset,
+                                            onClick = { viewModel.setAppThemePreset(preset) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
                             }
                             SettingsFieldLabel("MODO DE LUMINOSIDAD")
@@ -1420,3 +1426,63 @@ private fun SettingsToggleRow(
 
 /** One-line result under a settings action. [ok]: true = success, false = problem, null = neutral. */
 private data class SettingsStatus(val text: String, val ok: Boolean?)
+
+@Composable
+private fun ThemeSwatchCard(
+    label: String,
+    colors: List<Color>,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = remember { RoundedCornerShape(12.dp) }
+    val (bg, surface, accent, accent2) = colors
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(OzColors.SurfaceElevated.copy(alpha = 0.6f))
+            .border(
+                width = if (selected || focused) 2.dp else 1.dp,
+                color = when {
+                    focused -> OzColors.TextPrimary
+                    selected -> OzColors.AccentPrimary
+                    else -> OzColors.Border
+                },
+                shape = shape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(bg)
+                .padding(8.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.7f)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(surface)
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(Modifier.fillMaxWidth(0.8f).height(5.dp).clip(RoundedCornerShape(3.dp)).background(accent))
+                Box(Modifier.fillMaxWidth(0.5f).height(5.dp).clip(RoundedCornerShape(3.dp)).background(accent2))
+            }
+        }
+        Text(
+            text = label,
+            style = OzTypography.cardTitle.copy(fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
+            color = OzColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

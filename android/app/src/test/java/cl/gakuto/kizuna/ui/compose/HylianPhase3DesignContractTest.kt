@@ -68,8 +68,13 @@ class HylianPhase3DesignContractTest {
         assertEquals(0xFF0A0F0D, OzColors.Bg.value.toLong() ushr 32)
         assertEquals(0xFF141F1A, OzColors.Surface.value.toLong() ushr 32)
         assertEquals(0xFF23382E, OzColors.Border.value.toLong() ushr 32)
-        assertEquals(0xFF1E8E63, OzColors.AccentPrimary.value.toLong() ushr 32)
+        assertEquals(0xFF2EB27B, OzColors.AccentPrimary.value.toLong() ushr 32)
         assertEquals(0xFFD9B64E, OzColors.AccentSecondary.value.toLong() ushr 32)
+
+        OzColors.use(AppThemeMode.DARK, AppThemePreset.ANTIGRAVITY_OBSIDIAN)
+        assertEquals(0xFF050508, OzColors.Bg.value.toLong() ushr 32)
+        assertEquals(0xFF818CF8, OzColors.AccentPrimary.value.toLong() ushr 32)
+        assertEquals(0xFF22D3EE, OzColors.AccentSecondary.value.toLong() ushr 32)
 
         assertTrue(OzChamferShape(10.dp) is CutCornerShape)
         assertTrue(OzShapes.pill is CutCornerShape)
@@ -244,5 +249,26 @@ class HylianPhase3DesignContractTest {
                 it.javaClass.name.contains("AnimatedImageDecoder") || it.javaClass.name.contains("GifDecoder")
             },
         )
+    }
+
+    @Test
+    fun `OzAmbientColorExtractor extracts vivid accent from bitmap and blends safely`() {
+        val bmp = android.graphics.Bitmap.createBitmap(24, 24, android.graphics.Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.rgb(220, 48, 96))
+        }
+        val fallbackPrimary = androidx.compose.ui.graphics.Color(0xFF22D3EE)
+        val fallbackSecondary = androidx.compose.ui.graphics.Color(0xFF818CF8)
+        val palette = cl.gakuto.kizuna.ui.compose.theme.OzAmbientColorExtractor.computeFromBitmap(
+            bitmap = bmp,
+            fallbackPrimary = fallbackPrimary,
+            fallbackSecondary = fallbackSecondary,
+        )
+        assertFalse(palette.primaryGlow == fallbackPrimary)
+        val tinted = cl.gakuto.kizuna.ui.compose.theme.OzAmbientColorExtractor.ambientTint(
+            glow = palette.primaryGlow,
+            base = androidx.compose.ui.graphics.Color(0xFF050508),
+            ratio = 0.14f,
+        )
+        assertTrue(tinted.alpha == 1f)
     }
 }
