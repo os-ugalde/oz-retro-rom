@@ -88,6 +88,14 @@ object VaultCatalogSearchEngine {
     )
 
     private val IA_COLLECTION_QUERIES = mapOf(
+        "ps1" to "(\"PlayStation\" OR PS1 OR PSX OR \"Sony PlayStation\") AND -\"PlayStation 2\" AND -PS2 AND -PSP AND -UMD",
+        "snes" to "(\"Super Nintendo\" OR SNES OR \"Super Famicom\")",
+        "nes" to "(\"Nintendo Entertainment System\" OR NES OR Famicom)",
+        "genesis" to "(\"Sega Genesis\" OR \"Mega Drive\")",
+        "gba" to "(\"Game Boy Advance\" OR GBA)",
+        "n64" to "(\"Nintendo 64\" OR N64)",
+        "gb" to "(\"Game Boy\" OR GB) AND -\"Game Boy Advance\" AND -GBA AND -\"Game Boy Color\"",
+        "gbc" to "(\"Game Boy Color\" OR GBC)",
         "arcade" to "internetarcade",
         "mame" to "internetarcade",
         "nds" to "(\"Nintendo DS\" OR NDS)",
@@ -101,8 +109,29 @@ object VaultCatalogSearchEngine {
         "segacd" to "(\"Sega CD\" OR \"Mega-CD\")",
     )
 
+    private val MYRIENT_CONSOLE_DIRS = mapOf(
+        "ps1" to "https://myrient.erista.me/files/Redump/Sony%20-%20PlayStation/",
+        "psp" to "https://myrient.erista.me/files/Redump/Sony%20-%20PlayStation%20Portable/",
+        "dc" to "https://myrient.erista.me/files/Redump/Sega%20-%20Dreamcast/",
+        "gc" to "https://myrient.erista.me/files/Redump/Nintendo%20-%20GameCube%20-%20NKit%20RVZ%20[zstd-19-128k]/",
+        "wii" to "https://myrient.erista.me/files/Redump/Nintendo%20-%20Wii%20-%20NKit%20RVZ%20[zstd-19-128k]/",
+        "saturn" to "https://myrient.erista.me/files/Redump/Sega%20-%20Saturn/",
+        "segacd" to "https://myrient.erista.me/files/Redump/Sega%20-%20Mega-CD%20%26%20Sega%20CD/",
+        "ps2" to "https://myrient.erista.me/files/Redump/Sony%20-%20PlayStation%202/",
+        "snes" to "https://myrient.erista.me/files/No-Intro/Nintendo%20-%20Super%20Nintendo%20Entertainment%20System/",
+        "nes" to "https://myrient.erista.me/files/No-Intro/Nintendo%20-%20Nintendo%20Entertainment%20System%20(Headered)/",
+        "genesis" to "https://myrient.erista.me/files/No-Intro/Sega%20-%20Mega%20Drive%20-%20Genesis/",
+        "gba" to "https://myrient.erista.me/files/No-Intro/Nintendo%20-%20Game%20Boy%20Advance/",
+        "n64" to "https://myrient.erista.me/files/No-Intro/Nintendo%20-%20Nintendo%2064%20(BigEndian)/",
+        "nds" to "https://myrient.erista.me/files/No-Intro/Nintendo%20-%20Nintendo%20DS%20(Decrypted)/",
+        "gb" to "https://myrient.erista.me/files/No-Intro/Nintendo%20-%20Game%20Boy/",
+        "gbc" to "https://myrient.erista.me/files/No-Intro/Nintendo%20-%20Game%20Boy%20Color/",
+    )
+
+    private val myrientIndexCache = HashMap<String, List<Pair<String, Long>>>()
+
     private const val IA_ROM_FILTER =
-        "-collection:thingiverse -title:(\"TAS WIP\" OR \"Soundtrack\" OR \"Manual\" OR \"Commercial\" OR \"Boxart\" OR \"Holder\" OR \"for Xbox\") " +
+        "-collection:thingiverse -title:(\"TAS WIP\" OR \"Soundtrack\" OR \"Manual\" OR \"Commercial\" OR \"Boxart\" OR \"Holder\" OR \"for Xbox\" OR \"UMD Video\" OR \"Mods\") " +
             "AND (format:(\"ZIP\" OR \"7z\" OR \"ISO Image\" OR \"CHD\" OR \"RVZ\" OR \"WBFS\" OR \"Nintendo DS\" OR \"GDI\" OR \"CSO\") " +
             "OR subject:(rom OR iso OR redump OR \"no-intro\" OR chd OR wbfs OR rvz OR nds OR psp OR dreamcast OR gamecube OR wii)) " +
             "AND mediatype:(software OR data)"
@@ -110,7 +139,11 @@ object VaultCatalogSearchEngine {
     private val NON_ROM_WORDS = listOf(
         "holder", "stand ", "3d print", "thingiverse", ".stl", "soundtrack",
         "ost ", "manual", "strategy guide", "tas wip", "boxart", "for xbox 360",
+        "umd video", "video iso", "section's mods", " mods", "(mod)", "texture pack",
+        "hd pack", "save file", "memory card", "action replay", "gameshark", "wallpaper",
     )
+
+    private val DISC_PLATFORMS = setOf("ps1", "ps2", "psp", "dc", "gc", "wii", "saturn", "segacd")
 
     private val ROM_FILE_EXTENSIONS = listOf(
         ".nds", ".cso", ".iso", ".chd", ".rvz", ".wbfs", ".gdi", ".cdi",
@@ -220,8 +253,8 @@ object VaultCatalogSearchEngine {
     }
 
     fun searchLocal(query: String, platform: String = "", limit: Int = 80): List<CatalogSearchItem> {
-        val q = query.trim().lowercase(Locale.ROOT)
-        val tokens = q.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val q = normalizeSearchQuery(query)
+        val tokens = q.split(' ').filter { it.isNotBlank() }
         if (tokens.isEmpty()) return emptyList()
         val plat = platform.trim().lowercase(Locale.ROOT)
 
@@ -318,7 +351,14 @@ object VaultCatalogSearchEngine {
                 }
             }
 
-            // 3. Filtered Internet Archive ROM discovery (covers DS, PSP, Dreamcast, GameCube, Wii, MAME & global search)
+            // 3. Myrient (Redump / No-Intro) direct catalog search
+            if (plat.isNotBlank() && MYRIENT_CONSOLE_DIRS.containsKey(plat) && results.size < 16) {
+                runCatching {
+                    results.addAll(searchMyrient(q, plat))
+                }
+            }
+
+            // 4. Filtered Internet Archive ROM discovery (only when local + MiNERVA + Myrient have few hits)
             if (results.size < 8) {
                 runCatching {
                     val safeQ = q.replace(Regex("[\"()]+"), " ").trim()
@@ -334,7 +374,7 @@ object VaultCatalogSearchEngine {
                     val url = "https://archive.org/advancedsearch.php?q=${urlEncode(queryExpr)}" +
                         "&fl[]=identifier,title,item_size,subject&rows=24&page=1&output=json"
                     val json = httpGetText(url, 6000)
-                    results.addAll(parseInternetArchiveJson(json, plat, inferPlatform = plat.isBlank()))
+                    results.addAll(parseInternetArchiveJson(json, plat, inferPlatform = plat.isBlank(), query = q))
                 }
             }
 
@@ -346,13 +386,17 @@ object VaultCatalogSearchEngine {
         val prefix = ArrayList<CatalogSearchItem>()
         val word = ArrayList<CatalogSearchItem>()
         val contains = ArrayList<CatalogSearchItem>()
+        val compactQuery = query.replace(" ", "")
 
         for (e in entries) {
-            if (!tokens.all { it in e.searchText }) continue
-            val tLow = e.title.lowercase(Locale.ROOT)
+            val hay = normalizeSearchQuery(e.searchText)
+            val hayCompact = hay.replace(" ", "")
+            if (!tokens.all { it in hay } && (compactQuery.length < 4 || compactQuery !in hayCompact)) continue
+            val tLow = normalizeSearchQuery(e.title)
+            val tCompact = tLow.replace(" ", "")
             when {
-                tLow == query -> exact += e
-                tLow.startsWith(query) -> prefix += e
+                tLow == query || tCompact == compactQuery -> exact += e
+                tLow.startsWith(query) || tCompact.startsWith(compactQuery) -> prefix += e
                 tLow.split(' ').any { it.startsWith(query) } -> word += e
                 else -> contains += e
             }
@@ -857,12 +901,120 @@ object VaultCatalogSearchEngine {
         return out
     }
 
-    private fun isCleanIaRomDoc(title: String, ident: String, plat: String): Boolean {
-        val blob = "$title $ident".lowercase(Locale.ROOT)
+    private fun normalizeSearchQuery(raw: String): String =
+        raw.lowercase(Locale.ROOT)
+            .replace('-', ' ')
+            .replace('_', ' ')
+            .replace(':', ' ')
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    private fun isCleanIaRomDoc(
+        title: String,
+        ident: String,
+        subject: String,
+        plat: String,
+        itemSize: Long,
+        query: String = "",
+    ): Boolean {
+        val blob = "$title $ident $subject".lowercase(Locale.ROOT)
         if (NON_ROM_WORDS.any { it in blob }) return false
-        if (plat == "dc" && "xbox" in blob) return false
-        if (plat == "gc" && "wii u" in blob) return false
+
+        // Reject disc/cartridge impossibly tiny metadata/patch stubs
+        if (itemSize in 1L until 1_000_000L && plat in DISC_PLATFORMS) return false
+
+        // Reject cross-console mismatches explicitly
+        when (plat) {
+            "ps1" -> if (listOf("umd", "psp", "playstation portable", "playstation 2", "ps2", "nintendo", "gamecube", "wii", "xbox", "dreamcast", "nds", "nintendo ds").any { it in blob }) return false
+            "psp" -> if (listOf("umd video", "ps2", "playstation 2", "gamecube", "wii", "xbox").any { it in blob }) return false
+            "dc" -> if ("xbox" in blob || "playstation" in blob) return false
+            "gc" -> if ("wii u" in blob || "playstation" in blob) return false
+            "snes" -> if (listOf("playstation", "ps1", "ps2", "psp", "xbox", "genesis", "mega drive").any { it in blob }) return false
+            "nes" -> if (listOf("super nintendo", "snes", "playstation", "xbox", "genesis").any { it in blob }) return false
+            "n64" -> if (listOf("playstation", "ps1", "ps2", "psp", "xbox", "gamecube").any { it in blob }) return false
+            "gba" -> if (listOf("playstation", "ps1", "ps2", "xbox", "gamecube", "n64").any { it in blob }) return false
+        }
+
+        if (query.isNotBlank()) {
+            val normQ = normalizeSearchQuery(query)
+            val normTitle = normalizeSearchQuery("$title $ident")
+            val compactQ = normQ.replace(" ", "")
+            val compactTitle = normTitle.replace(" ", "")
+            val tokens = normQ.split(' ').filter { it.length >= 2 }
+            val matchesTokens = tokens.isNotEmpty() && tokens.all { it in normTitle }
+            val matchesCompact = compactQ.length >= 3 && compactQ in compactTitle
+            if (!matchesTokens && !matchesCompact) return false
+        }
         return true
+    }
+
+    private fun searchMyrient(query: String, platform: String): List<CatalogSearchItem> {
+        val baseUrl = MYRIENT_CONSOLE_DIRS[platform] ?: return emptyList()
+        val index = synchronized(myrientIndexCache) { myrientIndexCache[platform] } ?: run {
+            val html = httpGetText(baseUrl, 5000)
+            val parsed = parseMyrientDirectoryLinks(html)
+            synchronized(myrientIndexCache) { myrientIndexCache[platform] = parsed }
+            parsed
+        }
+        return matchMyrientEntries(index, baseUrl, query, platform)
+    }
+
+    internal fun parseMyrientDirectoryLinks(html: String): List<Pair<String, Long>> {
+        val linkRegex = Regex("""<a\s+href="([^"]+\.(?:zip|chd|rvz|iso|7z))"[^>]*>([^<]+)</a>""", RegexOption.IGNORE_CASE)
+        val out = ArrayList<Pair<String, Long>>(512)
+        for (m in linkRegex.findAll(html)) {
+            val href = m.groupValues[1]
+            if (href.startsWith("?") || href == "../") continue
+            val decoded = runCatching { java.net.URLDecoder.decode(href, "UTF-8") }.getOrDefault(href)
+            val cleanName = decoded.substringAfterLast('/')
+            if (cleanName.isNotBlank()) {
+                out += cleanName to 0L
+            }
+        }
+        return out
+    }
+
+    internal fun matchMyrientEntries(
+        entries: List<Pair<String, Long>>,
+        baseUrl: String,
+        query: String,
+        platform: String,
+    ): List<CatalogSearchItem> {
+        val normQ = normalizeSearchQuery(query)
+        val tokens = normQ.split(' ').filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return emptyList()
+        val compactQ = normQ.replace(" ", "")
+        val spec = PLATFORM_SPECS[platform]
+        val hits = ArrayList<CatalogSearchItem>()
+
+        for ((filename, size) in entries) {
+            val stem = filename.substringBeforeLast('.')
+            val cleanTitle = TAG_REGEX.replace(stem, "").replace(Regex("\\s+"), " ").trim().ifBlank { stem }
+            val normTitle = normalizeSearchQuery(cleanTitle)
+            val compactTitle = normTitle.replace(" ", "")
+            if (!tokens.all { it in normTitle } && (compactQ.length < 4 || compactQ !in compactTitle)) continue
+            val lowEd = filename.lowercase(Locale.ROOT)
+            if (listOf("(demo)", "(beta)", "(proto", "(sample)", "[b]").any { it in lowEd }) continue
+
+            val edition = extractEdition(filename, "Myrient · ${platform.uppercase(Locale.ROOT)}")
+            val archiveUrl = "$baseUrl${urlEncode(filename)}"
+            hits += CatalogSearchItem(
+                id = "myrient-$platform-${sha1Short(filename)}",
+                title = cleanTitle,
+                edition = edition,
+                platform = platform,
+                filename = filename,
+                size = size,
+                provider = "Myrient",
+                archiveUrl = archiveUrl,
+                searchText = "$cleanTitle $edition $filename".lowercase(Locale.ROOT),
+                thumbnailRepo = spec?.thumbnailRepo.orEmpty(),
+                coreId = spec?.coreId.orEmpty(),
+                virtualExtension = filename.substringAfterLast('.', spec?.virtualExtension ?: "zip"),
+            )
+        }
+        return hits.sortedWith(compareBy<CatalogSearchItem>({ regionScore(it) }, { it.title.length })).take(16)
     }
 
     private fun inferExtendedPlatform(title: String, ident: String, subject: String): String {
@@ -882,6 +1034,7 @@ object VaultCatalogSearchEngine {
         jsonText: String,
         platform: String,
         inferPlatform: Boolean = false,
+        query: String = "",
     ): List<CatalogSearchItem> {
         val docs = JSONObject(jsonText).optJSONObject("response")?.optJSONArray("docs") ?: return emptyList()
         val out = ArrayList<CatalogSearchItem>(docs.length())
@@ -904,8 +1057,9 @@ object VaultCatalogSearchEngine {
             } else {
                 platform.lowercase(Locale.ROOT)
             }
+            val itemSize = d.optLong("item_size", 0L)
             val isArcade = resolvedPlat == "arcade" || resolvedPlat == "mame"
-            if (!isArcade && !isCleanIaRomDoc(rawTitle, ident, resolvedPlat)) continue
+            if (!isArcade && !isCleanIaRomDoc(rawTitle, ident, subject, resolvedPlat, itemSize, query)) continue
             val spec = PLATFORM_SPECS[resolvedPlat]
             val ext = spec?.virtualExtension ?: "zip"
             val fn = if (ident.startsWith("arcade_")) "${ident.removePrefix("arcade_")}.zip" else "$ident.$ext"
@@ -914,7 +1068,6 @@ object VaultCatalogSearchEngine {
             } else {
                 "https://archive.org/details/${urlEncode(ident)}"
             }
-            val itemSize = d.optLong("item_size", 0L)
             out += CatalogSearchItem(
                 id = "ia-${sha1Short(ident)}",
                 title = rawTitle,

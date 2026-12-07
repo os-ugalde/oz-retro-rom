@@ -42,6 +42,7 @@ import cl.gakuto.kizuna.util.TextNormalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -287,19 +288,59 @@ class CatalogDomainHolder(
             }
 
             delay(180)
+            val curatedHits = withContext(Dispatchers.IO) {
+                runCatching {
+                    val sysFilter = when (platform) {
+                        "dc" -> "dreamcast"
+                        "gc" -> "gamecube"
+                        "arcade", "mame" -> "arcade-fbneo"
+                        else -> platform
+                    }
+                    val roomQuery = q.take(6).trim()
+                    val candidates = if (sysFilter.isBlank()) {
+                        repository.searchAll(roomQuery).first()
+                    } else {
+                        repository.searchSystem(sysFilter, roomQuery).first()
+                    }
+                    val mapped = candidates
+                        .filter { it.contentUri.isNullOrBlank() }
+                        .map { g ->
+                            CatalogSearchItem(
+                                id = "oz-curated-${g.id}",
+                                title = g.canonicalTitle ?: g.title,
+                                edition = g.region ?: "Catálogo Oz",
+                                platform = if (platform.isNotBlank()) platform else g.systemId,
+                                filename = "${g.canonicalTitle ?: g.title}.${g.virtualExtension ?: "zip"}",
+                                size = 0L,
+                                exactFullPath = g.id,
+                                provider = "Catálogo Oz",
+                                searchText = "${g.canonicalTitle ?: g.title} ${g.title} ${g.region.orEmpty()}".lowercase(),
+                                thumbnailRepo = g.thumbnailRepo.orEmpty(),
+                                coreId = g.coreId.orEmpty(),
+                                virtualExtension = g.virtualExtension ?: "zip",
+                            )
+                        }
+                    VaultCatalogSearchEngine.bucketRank(
+                        mapped,
+                        q.lowercase(),
+                        q.lowercase().split(Regex("[\\s\\-]+")).filter { it.isNotBlank() },
+                    ).take(12)
+                }.getOrDefault(emptyList())
+            }
             val localHits = withContext(Dispatchers.Default) {
                 VaultCatalogSearchEngine.searchLocal(q, platform, limit = 80)
             }
-            _catalogSearchResults.value = localHits
+            val mergedLocal = (curatedHits + localHits).distinctBy { "${it.platform}|${it.title.lowercase()}" }
+            _catalogSearchResults.value = mergedLocal
 
-            val needsRemote = localHits.size < 12 || platform in setOf("nds", "psp", "dc", "gc", "wii", "ps2", "gb", "gbc", "saturn")
+            val needsRemote = mergedLocal.size < 12 || platform in setOf("nds", "psp", "dc", "gc", "wii", "ps2", "gb", "gbc", "saturn", "ps1")
             if (needsRemote) {
                 _catalogSearching.value = true
                 val remoteHits = runCatching {
                     VaultCatalogSearchEngine.searchOnline(q, platform, pcHubUrlProvider())
                 }.getOrDefault(emptyList())
                 if (isActive) {
-                    _catalogSearchResults.value = (localHits + remoteHits).distinctBy { it.id }
+                    _catalogSearchResults.value = (mergedLocal + remoteHits).distinctBy { it.id }
                     _catalogSearching.value = false
                 }
             } else {
@@ -309,6 +350,9 @@ class CatalogDomainHolder(
     }
 
     suspend fun materializeCatalogItem(item: CatalogSearchItem): GameEntity = withContext(Dispatchers.IO) {
+        if (item.id.startsWith("oz-curated-") && item.exactFullPath.isNotBlank()) {
+            repository.game(item.exactFullPath)?.let { return@withContext it }
+        }
         val resolved = VaultCatalogSearchEngine.resolveRemoteSourceIfNeeded(item)
         val prototype = VaultCatalogSearchEngine.toGameEntity(resolved)
         val entity = repository.ensureGameForCatalogLaunch(prototype)

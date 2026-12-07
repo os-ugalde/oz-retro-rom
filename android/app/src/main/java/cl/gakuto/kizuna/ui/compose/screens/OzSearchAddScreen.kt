@@ -310,7 +310,7 @@ fun OzSearchAddScreen(
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = OzColors.AccentPrimary)
-                        Text("Consultando índice MiNERVA…", style = OzTypography.meta, color = OzColors.AccentPrimary)
+                        Text("Buscando en Catálogo, MiNERVA y Myrient…", style = OzTypography.meta, color = OzColors.AccentPrimary)
                     }
                 }
             }
