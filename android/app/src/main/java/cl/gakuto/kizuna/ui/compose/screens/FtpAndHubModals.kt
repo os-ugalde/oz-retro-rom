@@ -22,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.Icon
@@ -31,6 +33,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,6 +110,7 @@ fun FtpSendDialog(
     viewModel: OzViewModel,
     usePatched: Boolean,
     onDismiss: () -> Unit,
+    onOpenConfig: (() -> Unit)? = null,
 ) {
     val targets by viewModel.ftpTargets.collectAsState()
     val jobs by viewModel.ftpJobs.collectAsState()
@@ -127,10 +131,21 @@ fun FtpSendDialog(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             OzModalHeader(
-                title = "Enviar por FTP",
+                title = "Enviar a consola",
                 subtitle = game.title,
                 onDismiss = onDismiss,
             )
+
+            if (targets.isEmpty()) {
+                Text(
+                    "Sin consolas. Agrega una en Ajustes › Enviar a consola (FTP).",
+                    style = OzTypography.bodyMedium,
+                    color = OzColors.TextSecondary,
+                )
+                if (onOpenConfig != null) {
+                    OzHudButton(text = "Configurar", primary = true, compact = true, onClick = onOpenConfig)
+                }
+            }
 
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -147,10 +162,10 @@ fun FtpSendDialog(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(target.name, style = OzTypography.cardTitle, color = OzColors.TextPrimary)
                             Text(
-                                "${target.host}:${target.port} → ${target.resolveRemoteDir(game.systemId)}",
+                                ftpSendHint(target, game.systemId),
                                 style = OzTypography.meta,
-                                color = OzColors.TextSecondary,
-                                maxLines = 1,
+                                color = if (target.isReady) OzColors.TextSecondary else OzColors.Warning,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -160,6 +175,7 @@ fun FtpSendDialog(
                             leadingVector = Icons.Rounded.CloudUpload,
                             primary = true,
                             compact = true,
+                            enabled = target.isReady,
                             onClick = { viewModel.sendGameViaFtp(game, target, usePatched) },
                         )
                     }
@@ -168,7 +184,7 @@ fun FtpSendDialog(
                 if (jobs.isNotEmpty()) {
                     item {
                         Spacer(Modifier.height(4.dp))
-                        Text("COLA EN SEGUNDO PLANO", style = OzTypography.hudTag, color = OzColors.AccentPrimary)
+                        Text("Envíos", style = OzTypography.hudTag, color = OzColors.AccentPrimary)
                     }
                     items(jobs.take(5), key = { it.jobId }) { job ->
                         FtpJobProgressRow(job)
@@ -179,10 +195,18 @@ fun FtpSendDialog(
     }
 }
 
+/** "192.168.1.5:2121 → /data/roms/snes", or what is still missing. */
+internal fun ftpSendHint(target: FtpTargetConfig, systemId: String): String = when {
+    target.host.isBlank() -> "Falta la IP. Configúrala en Ajustes."
+    !target.isReady && target.overrideFor(systemId).isBlank() -> "Falta elegir la carpeta de juegos."
+    else -> "${target.host}:${target.port} → ${target.resolveRemoteDir(systemId)}"
+}
+
 @Composable
 fun FtpJobProgressRow(job: FtpTransferJob) {
     val color = when (job.state) {
         FtpTransferState.COMPLETE -> OzColors.Positive
+        FtpTransferState.UNVERIFIED -> OzColors.Warning
         FtpTransferState.ERROR -> OzColors.Error
         FtpTransferState.CANCELLED -> OzColors.Warning
         FtpTransferState.UPLOADING -> OzColors.AccentPrimary
@@ -228,8 +252,8 @@ fun FtpJobProgressRow(job: FtpTransferJob) {
             Text(
                 job.message,
                 style = OzTypography.meta,
-                color = OzColors.TextSecondary,
-                maxLines = 1,
+                color = if (job.state == FtpTransferState.ERROR) OzColors.Error else OzColors.TextSecondary,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
@@ -245,15 +269,20 @@ fun FtpJobProgressRow(job: FtpTransferJob) {
     }
 }
 
+/** Consoles shown in the folder preview, in the order people usually send them. */
+private val FTP_PREVIEW_SYSTEMS = listOf("snes" to "SNES", "genesis" to "Genesis", "ps1" to "PS1")
+
 @Composable
 fun FtpConfigModal(
     viewModel: OzViewModel,
     onDismiss: () -> Unit,
 ) {
     val savedTargets by viewModel.ftpTargets.collectAsState()
+    val jobs by viewModel.ftpJobs.collectAsState()
     var editable by remember(savedTargets) { mutableStateOf(savedTargets) }
+    // Folder picker: which card, and whether it picks the games folder or a console exception.
+    var picker by remember { mutableStateOf<FtpPickerRequest?>(null) }
     val modalShape = remember { RoundedCornerShape(18.dp) }
-    val cardShape = remember { RoundedCornerShape(14.dp) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -269,8 +298,8 @@ fun FtpConfigModal(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             OzModalHeader(
-                title = "Consolas FTP",
-                subtitle = "PS4 EmuSuNi · PS3 webMAN · Switch ftpd/DBI",
+                title = "Enviar a consola (FTP)",
+                subtitle = "Dónde deja OZ los juegos en cada consola",
                 onDismiss = onDismiss,
             )
 
@@ -278,128 +307,73 @@ fun FtpConfigModal(
                 modifier = Modifier.weight(1f, fill = false),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (editable.isEmpty()) {
+                    item {
+                        Text(
+                            "Sin consolas. Agrega una.",
+                            style = OzTypography.bodyMedium,
+                            color = OzColors.TextSecondary,
+                        )
+                    }
+                }
                 items(editable.size) { index ->
                     val item = editable[index]
-                    val updateItem: (FtpTargetConfig) -> Unit = { updated ->
-                        editable = editable.toMutableList().also { it[index] = updated }
+                    FtpTargetCard(
+                        target = item,
+                        onChange = { updated -> editable = editable.toMutableList().also { it[index] = updated } },
+                        onRemove = { editable = editable.toMutableList().also { it.removeAt(index) } },
+                        onTest = { viewModel.testFtpTarget(item) },
+                        onPickFolder = { picker = FtpPickerRequest(index, systemId = null) },
+                        onPickException = { systemId -> picker = FtpPickerRequest(index, systemId) },
+                    )
+                }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OzHudButton(
+                            text = "+ PS4 GoldHEN",
+                            primary = false,
+                            compact = true,
+                            onClick = { editable = editable + FtpTargetConfig.ps4GoldhenPreset(newFtpId(editable)) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        OzHudButton(
+                            text = "+ EmuELEC",
+                            primary = false,
+                            compact = true,
+                            onClick = {
+                                editable = editable + FtpTargetConfig.emuelecPreset().copy(id = newFtpId(editable))
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        OzHudButton(
+                            text = "+ Otra",
+                            primary = false,
+                            compact = true,
+                            onClick = { editable = editable + FtpTargetConfig.customPreset(newFtpId(editable)) },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(cardShape)
-                            .background(OzColors.SurfaceElevated)
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
+                }
+                val finished = jobs.filter { it.state != FtpTransferState.QUEUED && it.state != FtpTransferState.UPLOADING }
+                if (jobs.isNotEmpty()) {
+                    item {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Dns,
-                                    contentDescription = null,
-                                    tint = OzColors.AccentPrimary,
-                                    modifier = Modifier.size(18.dp),
+                            Text("Envíos", style = OzTypography.hudTag, color = OzColors.AccentPrimary)
+                            if (finished.isNotEmpty()) {
+                                OzHudButton(
+                                    text = "Limpiar terminados",
+                                    primary = false,
+                                    compact = true,
+                                    onClick = { viewModel.clearFinishedFtpJobs() },
                                 )
-                                Text(item.name, style = OzTypography.cardTitle, color = OzColors.TextPrimary)
                             }
-                            OzHudButton(
-                                text = "Probar",
-                                primary = false,
-                                compact = true,
-                                onClick = { viewModel.testFtpTarget(item) },
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ModalTextField(
-                                value = item.host,
-                                onValueChange = { updateItem(item.copy(host = it)) },
-                                label = "IP / Host",
-                                modifier = Modifier.weight(0.68f),
-                            )
-                            ModalTextField(
-                                value = item.port.toString(),
-                                onValueChange = { v ->
-                                    val parsed = v.filter { it.isDigit() }.toIntOrNull()
-                                    if (parsed != null) updateItem(item.copy(port = parsed.coerceIn(1, 65535)))
-                                },
-                                label = "Puerto",
-                                keyboardType = KeyboardType.Number,
-                                modifier = Modifier.weight(0.32f),
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ModalTextField(
-                                value = item.username,
-                                onValueChange = { updateItem(item.copy(username = it)) },
-                                label = "Usuario",
-                                modifier = Modifier.weight(0.5f),
-                            )
-                            ModalTextField(
-                                value = item.password,
-                                onValueChange = { updateItem(item.copy(password = it)) },
-                                label = "Clave",
-                                modifier = Modifier.weight(0.5f),
-                            )
-                        }
-                        ModalTextField(
-                            value = item.basePath,
-                            onValueChange = { updateItem(item.copy(basePath = it)) },
-                            label = "Carpeta base ROMs (EmuELEC por defecto)",
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ModalTextField(
-                                value = item.overrideFor("ps1"),
-                                onValueChange = { updateItem(item.withConsoleOverride("ps1", it)) },
-                                label = "Ruta PS1 (ej. data/duckstation/games)",
-                                modifier = Modifier.weight(0.5f),
-                            )
-                            ModalTextField(
-                                value = item.overrideFor("dreamcast"),
-                                onValueChange = { updateItem(item.withConsoleOverride("dreamcast", it)) },
-                                label = "Ruta Dreamcast (ej. data/resonance/games)",
-                                modifier = Modifier.weight(0.5f),
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OzHudButton(
-                                text = "EmuELEC",
-                                primary = false,
-                                compact = true,
-                                onClick = {
-                                    updateItem(
-                                        item.copy(
-                                            basePath = FtpTargetConfig.EMUELEC_DEFAULT_BASE,
-                                            pathOverrides = emptyMap(),
-                                        )
-                                            .withConsoleOverride("ps1", "${FtpTargetConfig.EMUELEC_DEFAULT_BASE}/psx")
-                                            .withConsoleOverride("dreamcast", "${FtpTargetConfig.EMUELEC_DEFAULT_BASE}/dreamcast"),
-                                    )
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                            OzHudButton(
-                                text = "PS1 → DuckStation",
-                                primary = false,
-                                compact = true,
-                                onClick = { updateItem(item.withConsoleOverride("ps1", FtpTargetConfig.DUCKSTATION_PS1_PATH)) },
-                                modifier = Modifier.weight(1f),
-                            )
-                            OzHudButton(
-                                text = "DC → Resonance",
-                                primary = false,
-                                compact = true,
-                                onClick = { updateItem(item.withConsoleOverride("dreamcast", FtpTargetConfig.RESONANCE_DREAMCAST_PATH)) },
-                                modifier = Modifier.weight(1f),
-                            )
                         }
                     }
+                    items(jobs.take(8), key = { it.jobId }) { job -> FtpJobProgressRow(job) }
                 }
             }
 
@@ -429,7 +403,324 @@ fun FtpConfigModal(
             }
         }
     }
+
+    picker?.let { request ->
+        val target = editable.getOrNull(request.index)
+        if (target == null) {
+            picker = null
+        } else {
+            val start = if (request.systemId == null) target.basePath else target.overrideFor(request.systemId)
+            FtpFolderPickerDialog(
+                viewModel = viewModel,
+                target = target,
+                startPath = start.ifBlank { target.basePath }.ifBlank { "/" },
+                title = if (request.systemId == null) "Carpeta de juegos" else "Carpeta para ${request.systemId}",
+                onPick = { path ->
+                    val updated = if (request.systemId == null) target.copy(basePath = path)
+                    else target.withConsoleOverride(request.systemId, path)
+                    editable = editable.toMutableList().also { it[request.index] = updated }
+                    picker = null
+                },
+                onDismiss = { picker = null },
+            )
+        }
+    }
 }
+
+private data class FtpPickerRequest(val index: Int, val systemId: String?)
+
+private fun newFtpId(existing: List<FtpTargetConfig>): String {
+    var n = existing.size + 1
+    while (existing.any { it.id == "target-$n" }) n++
+    return "target-$n"
+}
+
+@Composable
+private fun FtpTargetCard(
+    target: FtpTargetConfig,
+    onChange: (FtpTargetConfig) -> Unit,
+    onRemove: () -> Unit,
+    onTest: () -> Unit,
+    onPickFolder: () -> Unit,
+    onPickException: (String) -> Unit,
+) {
+    var advanced by remember { mutableStateOf(false) }
+    var newExceptionConsole by remember { mutableStateOf("") }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(OzColors.SurfaceElevated)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Dns,
+                contentDescription = null,
+                tint = OzColors.AccentPrimary,
+                modifier = Modifier.size(18.dp),
+            )
+            ModalTextField(
+                value = target.name,
+                onValueChange = { onChange(target.copy(name = it)) },
+                label = "Nombre",
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ModalTextField(
+                value = target.host,
+                onValueChange = { onChange(target.copy(host = it.trim())) },
+                label = "IP de la consola",
+                modifier = Modifier.weight(0.68f),
+            )
+            ModalTextField(
+                value = target.port.toString(),
+                onValueChange = { v ->
+                    val parsed = v.filter { it.isDigit() }.take(5).toIntOrNull()
+                    if (parsed != null) onChange(target.copy(port = parsed.coerceIn(1, 65535)))
+                },
+                label = "Puerto",
+                keyboardType = KeyboardType.Number,
+                modifier = Modifier.weight(0.32f),
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ModalTextField(
+                value = target.basePath,
+                onValueChange = { onChange(target.copy(basePath = it)) },
+                label = "Carpeta de juegos",
+                modifier = Modifier.weight(1f),
+            )
+            OzHudButton(
+                text = "Elegir",
+                leadingVector = Icons.Rounded.FolderOpen,
+                primary = target.basePath.isBlank(),
+                compact = true,
+                enabled = target.host.isNotBlank(),
+                onClick = onPickFolder,
+            )
+        }
+        OzHudChip(
+            label = if (target.splitByConsole) "Una carpeta por consola: Sí" else "Una carpeta por consola: No",
+            selected = target.splitByConsole,
+            onClick = { onChange(target.copy(splitByConsole = !target.splitByConsole)) },
+        )
+        Text(
+            text = if (target.basePath.isBlank()) {
+                "Elige la carpeta de juegos para ver dónde quedará cada juego."
+            } else {
+                FTP_PREVIEW_SYSTEMS.joinToString("\n") { (id, label) -> "$label → ${target.resolveRemoteDir(id)}" } +
+                    if (target.splitByConsole) {
+                        "\nSi la consola ya tiene su carpeta (por ejemplo md para Genesis), OZ usa esa."
+                    } else {
+                        ""
+                    }
+            },
+            style = OzTypography.meta.copy(fontSize = 11.5.sp),
+            color = OzColors.TextSecondary,
+        )
+
+        if (target.pathOverrides.isNotEmpty()) {
+            Text("Excepciones", style = OzTypography.hudTag, color = OzColors.AccentPrimary)
+            target.pathOverrides.toSortedMap().forEach { (console, path) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "$console → $path",
+                        style = OzTypography.meta,
+                        color = OzColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OzHudButton(
+                        text = "Quitar",
+                        primary = false,
+                        compact = true,
+                        onClick = { onChange(target.copy(pathOverrides = target.pathOverrides - console)) },
+                    )
+                }
+            }
+        }
+
+        if (advanced) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ModalTextField(
+                    value = target.username,
+                    onValueChange = { onChange(target.copy(username = it)) },
+                    label = "Usuario",
+                    modifier = Modifier.weight(0.5f),
+                )
+                ModalTextField(
+                    value = target.password,
+                    onValueChange = { onChange(target.copy(password = it)) },
+                    label = "Clave",
+                    modifier = Modifier.weight(0.5f),
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ModalTextField(
+                    value = newExceptionConsole,
+                    onValueChange = { newExceptionConsole = it.trim().lowercase() },
+                    label = "Excepción: consola (ej. ps1)",
+                    modifier = Modifier.weight(1f),
+                )
+                OzHudButton(
+                    text = "Elegir carpeta",
+                    primary = false,
+                    compact = true,
+                    enabled = newExceptionConsole.isNotBlank() && target.host.isNotBlank(),
+                    onClick = {
+                        onPickException(newExceptionConsole)
+                        newExceptionConsole = ""
+                    },
+                )
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            OzHudButton(
+                text = "Probar",
+                primary = false,
+                compact = true,
+                enabled = target.host.isNotBlank(),
+                onClick = onTest,
+                modifier = Modifier.weight(1f),
+            )
+            OzHudButton(
+                text = if (advanced) "Ocultar avanzado" else "Avanzado",
+                primary = false,
+                compact = true,
+                onClick = { advanced = !advanced },
+                modifier = Modifier.weight(1f),
+            )
+            OzHudButton(
+                text = "Eliminar",
+                primary = false,
+                compact = true,
+                onClick = onRemove,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/** Browses the console's folders over FTP so the user taps a folder instead of typing a path. */
+@Composable
+fun FtpFolderPickerDialog(
+    viewModel: OzViewModel,
+    target: FtpTargetConfig,
+    startPath: String,
+    title: String,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var path by remember { mutableStateOf(normalizeFtpPath(startPath)) }
+    var folders by remember { mutableStateOf<List<String>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(path, target.host, target.port) {
+        loading = true
+        error = null
+        viewModel.listFtpFolders(target, path)
+            .onSuccess { folders = it }
+            .onFailure {
+                folders = emptyList()
+                error = it.message ?: "No pude leer $path"
+            }
+        loading = false
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.9f)
+                .heightIn(max = 560.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(OzColors.Surface)
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OzModalHeader(title = title, subtitle = "${target.host}:${target.port} · $path", onDismiss = onDismiss)
+            LazyColumn(
+                modifier = Modifier.weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (path != "/") {
+                    item { FtpFolderRow(label = ".. (subir)") { path = parentFtpPath(path) } }
+                }
+                when {
+                    loading -> item { Text("Leyendo carpetas…", style = OzTypography.meta, color = OzColors.TextSecondary) }
+                    error != null -> item { Text(error.orEmpty(), style = OzTypography.meta, color = OzColors.Error) }
+                    folders.isEmpty() -> item { Text("Sin subcarpetas.", style = OzTypography.meta, color = OzColors.TextSecondary) }
+                    else -> items(folders, key = { it }) { name ->
+                        FtpFolderRow(label = name) { path = childFtpPath(path, name) }
+                    }
+                }
+            }
+            OzHudButton(
+                text = "Usar esta carpeta: $path",
+                leadingVector = Icons.Rounded.FolderOpen,
+                primary = true,
+                compact = true,
+                enabled = error == null && !loading,
+                onClick = { onPick(path) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FtpFolderRow(label: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(OzColors.SurfaceElevated)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(Icons.Rounded.Folder, contentDescription = null, tint = OzColors.AccentPrimary, modifier = Modifier.size(18.dp))
+        Text(label, style = OzTypography.bodyMedium, color = OzColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+internal fun normalizeFtpPath(path: String): String {
+    val clean = path.trim().replace('\\', '/').trimEnd('/')
+    return when {
+        clean.isBlank() -> "/"
+        clean.startsWith("/") -> clean
+        else -> "/$clean"
+    }
+}
+
+internal fun parentFtpPath(path: String): String =
+    normalizeFtpPath(path).substringBeforeLast('/').ifBlank { "/" }
+
+internal fun childFtpPath(path: String, name: String): String =
+    if (normalizeFtpPath(path) == "/") "/$name" else "${normalizeFtpPath(path)}/$name"
 
 @Composable
 fun PcHubModal(
@@ -528,7 +819,7 @@ fun PcHubModal(
                         color = OzColors.AccentPrimary,
                     )
                     if (sseConnected) {
-                        OzHudTag(text = "EN VIVO", accent = OzColors.Positive)
+                        OzHudTag(text = "En vivo", accent = OzColors.Positive)
                     }
                 }
                 if (discoveredHubs.isNotEmpty()) {

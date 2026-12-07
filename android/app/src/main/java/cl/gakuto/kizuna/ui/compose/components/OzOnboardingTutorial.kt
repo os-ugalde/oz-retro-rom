@@ -57,6 +57,43 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cl.gakuto.kizuna.ui.compose.theme.OzColors
 import cl.gakuto.kizuna.ui.compose.theme.OzTypography
+import cl.gakuto.kizuna.launch.SteamGridDbClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Outcome of "Probar clave" for SteamGridDB. Only [Ok] means SteamGridDB accepted the key. */
+sealed interface KeyTestResult {
+    data object Ok : KeyTestResult
+    data class Invalid(val reason: String) : KeyTestResult
+    /** The test couldn't run (no internet, rate limit…): the key is kept but not confirmed. */
+    data class Unverified(val reason: String) : KeyTestResult
+}
+
+/** Turns a real SteamGridDB search into an honest verdict about the key. */
+object SteamGridKeyCheck {
+    const val TEST_QUERY = "Chrono Trigger"
+
+    fun interpret(result: Result<List<SteamGridDbClient.GameMatch>>): KeyTestResult {
+        val error = result.exceptionOrNull()
+        if (error != null) {
+            val message = error.message.orEmpty()
+            return if (message.contains("inválida", ignoreCase = true)) {
+                KeyTestResult.Invalid("SteamGridDB rechazó la clave. Revisa que la copiaste completa.")
+            } else {
+                KeyTestResult.Unverified("No pudimos comprobarla ahora (${message.ifBlank { "sin conexión" }}).")
+            }
+        }
+        return if (result.getOrNull().isNullOrEmpty()) {
+            KeyTestResult.Unverified("SteamGridDB no devolvió resultados; puede ser la conexión.")
+        } else {
+            KeyTestResult.Ok
+        }
+    }
+
+    suspend fun test(key: String): KeyTestResult = withContext(Dispatchers.IO) {
+        interpret(runCatching { SteamGridDbClient.searchGames(TEST_QUERY, key.trim()) })
+    }
+}
 
 private enum class TutorialActionKind {
     NONE,

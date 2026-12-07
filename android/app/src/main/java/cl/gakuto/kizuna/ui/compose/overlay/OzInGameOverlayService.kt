@@ -135,7 +135,7 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
         val coreName = intent?.getStringExtra(EXTRA_CORE_NAME).orEmpty().ifBlank { "libretro" }
         val resolvedVideo = prefs.resolveVideoProfile(gameId, systemId)
         val shaderLabel = intent?.getStringExtra(EXTRA_SHADER_LABEL)?.takeIf { it.isNotBlank() }
-            ?: resolvedVideo.shader.label
+            ?: resolvedVideo.shaderLabel
         val aspectLabel = intent?.getStringExtra(EXTRA_ASPECT_LABEL)?.takeIf { it.isNotBlank() }
             ?: resolvedVideo.aspect.label
 
@@ -508,7 +508,7 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
                 Handler(Looper.getMainLooper()).post {
                     Toast.makeText(
                         context.applicationContext,
-                        "Activa el permiso 'Mostrar sobre otras apps' en Ajustes para usar el menú flotante OZ.",
+                        "Falta el permiso 'Mostrar sobre otras apps'. Ábrelo en OZ › Ajustes › Emuladores › Preparar RetroArch.",
                         Toast.LENGTH_LONG,
                     ).show()
                 }

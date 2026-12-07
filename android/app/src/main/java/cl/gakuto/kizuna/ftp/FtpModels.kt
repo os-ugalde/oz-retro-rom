@@ -3,6 +3,11 @@ package cl.gakuto.kizuna.ftp
 import org.json.JSONArray
 import org.json.JSONObject
 
+/**
+ * One console that receives games over FTP. Where a game lands is always visible to the user:
+ * [basePath] ("Carpeta de juegos"), optionally split by console, unless a per-console exception in
+ * [pathOverrides] says otherwise. Nothing hidden decides the folder.
+ */
 data class FtpTargetConfig(
     val id: String,
     val name: String,
@@ -11,37 +16,43 @@ data class FtpTargetConfig(
     val port: Int = 21,
     val username: String = "anonymous",
     val password: String = "",
-    val basePath: String = "Roms",
+    val basePath: String = "",
     val pathOverrides: Map<String, String> = emptyMap(),
+    val splitByConsole: Boolean = true,
 ) {
-    fun resolveRemoteDir(systemId: String): String {
-        val raw = systemId.trim().lowercase()
-        val canonical = normalizeSystemKey(raw)
-        val mapped = pathOverrides.entries.firstOrNull {
-            it.key.equals(raw, ignoreCase = true) || normalizeSystemKey(it.key) == canonical
-        }?.value
-        if (!mapped.isNullOrBlank()) return mapped.trimEnd('/')
-        val base = basePath.trimEnd('/')
-        return if (base.isBlank()) canonical else "$base/$canonical"
+    /** Ready to send: it has an address and a games folder. */
+    val isReady: Boolean get() = host.isNotBlank() && basePath.isNotBlank()
+
+    /**
+     * Where a game of [systemId] goes. [existingFolders] are the sub-folders the games folder
+     * already has on the device: when one of them is this console's (e.g. `md` for Genesis on
+     * EmuSuNi), it is used instead of creating a new one.
+     */
+    fun resolveRemoteDir(systemId: String, existingFolders: List<String>? = null): String {
+        val mapped = overrideFor(systemId)
+        if (mapped.isNotBlank()) return mapped.trimEnd('/').ifBlank { "/" }
+        val base = basePath.trim().trimEnd('/')
+        if (!splitByConsole) return base.ifBlank { "/" }
+        val folder = existingFolders?.let { matchExistingConsoleFolder(systemId, it) } ?: consoleFolderName(systemId)
+        return if (base.isBlank()) folder else "$base/$folder"
     }
+
+    /** True when the folder depends on what already exists on the device. */
+    val usesExistingFolders: Boolean get() = splitByConsole
 
     fun withConsoleOverride(systemId: String, remotePath: String): FtpTargetConfig {
         val key = normalizeSystemKey(systemId)
-        val updated = pathOverrides.toMutableMap()
+        val updated = pathOverrides.filterKeys { normalizeSystemKey(it) != key }.toMutableMap()
         val trimmed = remotePath.trim()
-        if (trimmed.isBlank()) {
-            updated.keys.filter { normalizeSystemKey(it) == key }.forEach { updated.remove(it) }
-        } else {
-            updated[key] = trimmed
-        }
+        if (trimmed.isNotBlank()) updated[key] = trimmed
         return copy(pathOverrides = updated)
     }
 
     fun overrideFor(systemId: String): String {
         val canonical = normalizeSystemKey(systemId)
         return pathOverrides.entries.firstOrNull {
-            it.key.equals(systemId, ignoreCase = true) || normalizeSystemKey(it.key) == canonical
-        }?.value.orEmpty()
+            it.key.equals(systemId.trim(), ignoreCase = true) || normalizeSystemKey(it.key) == canonical
+        }?.value?.trim().orEmpty()
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -54,6 +65,7 @@ data class FtpTargetConfig(
         put("password", password)
         put("basePath", basePath)
         put("pathOverrides", JSONObject(pathOverrides))
+        put("splitByConsole", splitByConsole)
     }
 
     companion object {
@@ -71,7 +83,41 @@ data class FtpTargetConfig(
             else -> systemId.trim().lowercase()
         }
 
-        fun emuelecPreset(host: String = "192.168.100.140"): FtpTargetConfig = FtpTargetConfig(
+        /** The folder a console gets inside the games folder when none of its folders exists yet. */
+        fun consoleFolderName(systemId: String): String = normalizeSystemKey(systemId)
+
+        /**
+         * Names a console's folder commonly has in emulator front-ends. They are only matched
+         * against folders that really exist on the device; nothing is created from this list.
+         */
+        private val CONSOLE_FOLDER_ALIASES: Map<String, List<String>> = mapOf(
+            "genesis" to listOf("md", "megadrive", "genesis"),
+            "sms" to listOf("sms", "mastersystem"),
+            "game-gear" to listOf("gg", "gamegear"),
+            "dreamcast" to listOf("dc", "dreamcast"),
+            "pc-engine" to listOf("pce", "pcengine", "tg16", "turbografx16"),
+            "gc" to listOf("gamecube", "gc", "ngc"),
+            "ps1" to listOf("ps1", "psx", "playstation"),
+            "arcade" to listOf("arcade", "fbneo", "mame"),
+            "atari-jaguar" to listOf("atarijaguar", "jaguar"),
+            "atari-lynx" to listOf("atarilynx", "lynx"),
+            "sega-32x" to listOf("32x", "sega32x"),
+            "sega-cd" to listOf("segacd", "megacd"),
+            "wonderswan" to listOf("wonderswan", "ws"),
+            "wonderswan-color" to listOf("wonderswancolor", "wsc"),
+            "virtual-boy" to listOf("virtualboy", "vb"),
+        )
+
+        private fun folderKey(name: String) = name.lowercase().filter(Char::isLetterOrDigit)
+
+        /** The existing folder that belongs to [systemId], or null. */
+        fun matchExistingConsoleFolder(systemId: String, existingFolders: List<String>): String? {
+            val key = normalizeSystemKey(systemId)
+            val wanted = (CONSOLE_FOLDER_ALIASES[key].orEmpty() + key).map(::folderKey).distinct()
+            return wanted.firstNotNullOfOrNull { alias -> existingFolders.firstOrNull { folderKey(it) == alias } }
+        }
+
+        fun emuelecPreset(host: String = ""): FtpTargetConfig = FtpTargetConfig(
             id = "emuelec-default",
             name = "EmuELEC / RetroArch (Clásico)",
             console = "EmuELEC",
@@ -87,60 +133,79 @@ data class FtpTargetConfig(
             ),
         )
 
-        fun defaultTargets(): List<FtpTargetConfig> = listOf(
-            FtpTargetConfig(
-                id = "ps4-emusuni",
-                name = "PS4 (EmuSuNi / GoldHEN)",
-                console = "PS4",
-                host = "192.168.100.141",
-                port = 2121,
-                username = "anonymous",
-                password = "anonymous@oz.local",
-                basePath = "/data/EmuSuNi/Roms",
-                pathOverrides = mapOf(
-                    "arcade" to "/data/EmuSuNi/Roms/arcade",
-                    "mame" to "/data/EmuSuNi/Roms/arcade",
-                    "snes" to "/data/EmuSuNi/Roms/snes",
-                    "nes" to "/data/EmuSuNi/Roms/nes",
-                    "genesis" to "/data/EmuSuNi/Roms/md",
-                    "gba" to "/data/EmuSuNi/Roms/gba",
-                    "ps1" to "/data/EmuSuNi/Roms/ps1",
-                ),
+        /** A new PS4 with GoldHEN's FTP server (port 2121). The folder is picked on the console. */
+        fun ps4GoldhenPreset(id: String): FtpTargetConfig = FtpTargetConfig(
+            id = id,
+            name = "PS4 (GoldHEN)",
+            console = "PS4",
+            host = "",
+            port = 2121,
+            username = "anonymous",
+            password = "",
+            basePath = "",
+        )
+
+        fun customPreset(id: String): FtpTargetConfig = FtpTargetConfig(
+            id = id,
+            name = "Consola FTP",
+            console = "Custom",
+            host = "",
+        )
+
+        /** No invented consoles: until the user adds one, there is none. */
+        fun defaultTargets(): List<FtpTargetConfig> = emptyList()
+
+        /**
+         * Old builds shipped three sample targets with per-console folders the user never saw
+         * (they silently won over "Carpeta base"). Reading a saved list drops those hidden
+         * folders, and the PS3/Switch samples nobody edited; the address and anything the user
+         * wrote stay (a sample IP can be the real console's).
+         */
+        private val LEGACY_INVENTED_OVERRIDES: Map<String, Map<String, String>> = mapOf(
+            "ps4-emusuni" to mapOf(
+                "arcade" to "/data/EmuSuNi/Roms/arcade",
+                "mame" to "/data/EmuSuNi/Roms/arcade",
+                "snes" to "/data/EmuSuNi/Roms/snes",
+                "nes" to "/data/EmuSuNi/Roms/nes",
+                "genesis" to "/data/EmuSuNi/Roms/md",
+                "gba" to "/data/EmuSuNi/Roms/gba",
+                "ps1" to "/data/EmuSuNi/Roms/ps1",
             ),
-            FtpTargetConfig(
-                id = "ps3-webman",
-                name = "PS3 (webMAN MOD)",
-                console = "PS3",
-                host = "192.168.100.142",
-                port = 21,
-                username = "anonymous",
-                password = "anonymous@oz.local",
-                basePath = "/dev_hdd0/ROMS",
-                pathOverrides = mapOf(
-                    "ps1" to "/dev_hdd0/PSXISO",
-                    "ps2" to "/dev_hdd0/PS2ISO",
-                    "ps3" to "/dev_hdd0/PS3ISO",
-                    "psp" to "/dev_hdd0/PSPISO",
-                ),
+            "ps3-webman" to mapOf(
+                "ps1" to "/dev_hdd0/PSXISO",
+                "ps2" to "/dev_hdd0/PS2ISO",
+                "ps3" to "/dev_hdd0/PS3ISO",
+                "psp" to "/dev_hdd0/PSPISO",
             ),
-            FtpTargetConfig(
-                id = "switch-ftp",
-                name = "Nintendo Switch (ftpd / DBI)",
-                console = "Switch",
-                host = "192.168.100.143",
-                port = 5000,
-                username = "anonymous",
-                password = "",
-                basePath = "/roms",
-                pathOverrides = mapOf("switch" to "/switch/nsp"),
+            "switch-ftp" to mapOf("switch" to "/switch/nsp"),
+        )
+
+        /** The untouched PS3/Switch samples old builds saved (dropped if nobody edited them). */
+        private val LEGACY_SAMPLES: Map<String, FtpTargetConfig> = mapOf(
+            "ps3-webman" to FtpTargetConfig(
+                id = "ps3-webman", name = "PS3 (webMAN MOD)", console = "PS3", host = "192.168.100.142", port = 21,
+                username = "anonymous", password = "anonymous@oz.local", basePath = "/dev_hdd0/ROMS",
+            ),
+            "switch-ftp" to FtpTargetConfig(
+                id = "switch-ftp", name = "Nintendo Switch (ftpd / DBI)", console = "Switch", host = "192.168.100.143",
+                port = 5000, username = "anonymous", password = "", basePath = "/roms",
             ),
         )
+
+        internal fun migrateLegacy(target: FtpTargetConfig): FtpTargetConfig? {
+            val invented = LEGACY_INVENTED_OVERRIDES[target.id] ?: return target
+            val sample = LEGACY_SAMPLES[target.id]
+            if (sample != null && target.copy(pathOverrides = emptyMap()) == sample.copy(pathOverrides = emptyMap()) &&
+                target.pathOverrides.all { (k, v) -> invented[k] == v }
+            ) return null
+            return target.copy(pathOverrides = target.pathOverrides.filter { (k, v) -> invented[k] != v })
+        }
 
         fun listFromJson(raw: String?): List<FtpTargetConfig> {
             if (raw.isNullOrBlank()) return defaultTargets()
             return runCatching {
                 val arr = JSONArray(raw)
-                val list = buildList {
+                buildList {
                     for (i in 0 until arr.length()) {
                         val obj = arr.optJSONObject(i) ?: continue
                         val ovObj = obj.optJSONObject("pathOverrides")
@@ -152,22 +217,21 @@ data class FtpTargetConfig(
                                 }
                             }
                         }
-                        add(
-                            FtpTargetConfig(
-                                id = obj.optString("id", "target-${i + 1}"),
-                                name = obj.optString("name", "Consola FTP"),
-                                console = obj.optString("console", "Custom"),
-                                host = obj.optString("host", ""),
-                                port = obj.optInt("port", 21).coerceIn(1, 65535),
-                                username = obj.optString("username", "anonymous"),
-                                password = obj.optString("password", ""),
-                                basePath = obj.optString("basePath", "Roms"),
-                                pathOverrides = overrides,
-                            ),
+                        val parsed = FtpTargetConfig(
+                            id = obj.optString("id", "target-${i + 1}"),
+                            name = obj.optString("name", "Consola FTP"),
+                            console = obj.optString("console", "Custom"),
+                            host = obj.optString("host", ""),
+                            port = obj.optInt("port", 21).coerceIn(1, 65535),
+                            username = obj.optString("username", "anonymous"),
+                            password = obj.optString("password", ""),
+                            basePath = obj.optString("basePath", ""),
+                            pathOverrides = overrides,
+                            splitByConsole = obj.optBoolean("splitByConsole", true),
                         )
+                        migrateLegacy(parsed)?.let(::add)
                     }
                 }
-                if (list.isEmpty()) defaultTargets() else list
             }.getOrElse { defaultTargets() }
         }
 
@@ -176,7 +240,8 @@ data class FtpTargetConfig(
     }
 }
 
-enum class FtpTransferState { QUEUED, UPLOADING, COMPLETE, CANCELLED, ERROR }
+/** [UNVERIFIED]: every byte was sent, but the server could not confirm the file is there. */
+enum class FtpTransferState { QUEUED, UPLOADING, COMPLETE, UNVERIFIED, CANCELLED, ERROR }
 
 data class FtpTransferJob(
     val jobId: String,

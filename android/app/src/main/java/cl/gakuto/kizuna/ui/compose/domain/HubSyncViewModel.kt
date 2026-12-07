@@ -97,6 +97,13 @@ class HubSyncDomainHolder(
         }
     }
 
+    suspend fun listFtpFolders(target: FtpTargetConfig, path: String): Result<List<String>> =
+        FtpBackgroundManager.listFolders(target, path)
+
+    fun clearFinishedFtpJobs() {
+        FtpBackgroundManager.clearFinished()
+    }
+
     fun savePcHubUrl(url: String) {
         val clean = url.trim().trimEnd('/')
         preferences.pcHubUrl = clean

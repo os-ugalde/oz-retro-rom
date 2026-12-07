@@ -637,6 +637,8 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
     fun sendGameViaFtp(game: GameEntity, target: FtpTargetConfig, usePatched: Boolean = false) = hubSyncDomain.sendGameViaFtp(game, target, usePatched)
     fun saveFtpTargets(targets: List<FtpTargetConfig>) = hubSyncDomain.saveFtpTargets(targets)
     fun testFtpTarget(target: FtpTargetConfig) = hubSyncDomain.testFtpTarget(target)
+    suspend fun listFtpFolders(target: FtpTargetConfig, path: String): Result<List<String>> = hubSyncDomain.listFtpFolders(target, path)
+    fun clearFinishedFtpJobs() = hubSyncDomain.clearFinishedFtpJobs()
     fun savePcHubUrl(url: String) = hubSyncDomain.savePcHubUrl(url)
     fun savePcHubToken(token: String) = hubSyncDomain.savePcHubToken(token)
     fun startLanHubDiscovery() = hubSyncDomain.startLanHubDiscovery()

@@ -687,6 +687,7 @@ fun OzHudSearchField(
     height: Dp = OZ_HUD_SEARCH_HEIGHT,
     focusRequester: FocusRequester? = null,
     onClear: (() -> Unit)? = null,
+    leadingIcon: ImageVector? = Icons.Rounded.Search,
     trailingAction: (@Composable () -> Unit)? = null,
 ) {
     val shape = remember { RoundedCornerShape(10.dp) }
@@ -763,13 +764,15 @@ fun OzHudSearchField(
             .padding(start = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = Icons.Rounded.Search,
-            contentDescription = null,
-            tint = OzColors.AccentPrimary,
-            modifier = Modifier.size(16.dp),
-        )
-        Spacer(Modifier.width(8.dp))
+        if (leadingIcon != null) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = OzColors.AccentPrimary,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+        }
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) {
                 Text(

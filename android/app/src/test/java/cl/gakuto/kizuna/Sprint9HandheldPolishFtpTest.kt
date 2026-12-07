@@ -34,9 +34,7 @@ class Sprint9HandheldPolishFtpTest {
             .takeIf { it.exists() }
             ?: File("android/app/src/main/java/cl/gakuto/kizuna/ui/compose/screens/HylianSettingsScreen.kt")
         val settingsText = settingsFile.readText()
-        assertTrue(settingsText.contains("Servidor FTP y Rutas por Consola"))
-        assertTrue(settingsText.contains("DUCKSTATION_PS1_PATH"))
-        assertTrue(settingsText.contains("RESONANCE_DREAMCAST_PATH"))
+        assertTrue(settingsText.contains("Enviar a consola (FTP)"))
 
         val appFile = File("src/main/java/cl/gakuto/kizuna/ui/compose/OzApp.kt")
             .takeIf { it.exists() }

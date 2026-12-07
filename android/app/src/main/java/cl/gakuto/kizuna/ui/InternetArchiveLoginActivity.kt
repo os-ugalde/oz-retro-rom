@@ -10,23 +10,23 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -35,49 +35,79 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
 import cl.gakuto.kizuna.auth.InternetArchiveAuthManager
+import cl.gakuto.kizuna.auth.InternetArchivePasswordLogin
 import cl.gakuto.kizuna.auth.InternetArchiveS3PageParser
+import cl.gakuto.kizuna.ui.compose.components.OzHudButton
+import cl.gakuto.kizuna.ui.compose.screens.IaLoginMessage
+import cl.gakuto.kizuna.ui.compose.screens.InternetArchiveKeysForm
+import cl.gakuto.kizuna.ui.compose.screens.InternetArchiveLoginForm
 import cl.gakuto.kizuna.ui.compose.theme.OzColors
 import cl.gakuto.kizuna.ui.compose.theme.OzTheme
 import cl.gakuto.kizuna.ui.compose.theme.OzTypography
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * App-local Internet Archive sign-in. Oz reads existing IA-S3 fields only from the exact official
- * keys page and never installs a JavaScript bridge. Password fields, key generation and key
- * rotation are outside this flow. Manual IA-S3 import remains available if IA changes the page.
+ * App-local Internet Archive sign-in. The main path is email + password through IA's official
+ * xauthn login ([InternetArchivePasswordLogin]); the password is never stored. Two fallbacks stay
+ * under "Otras formas de entrar": pasting IA-S3 keys, and the web sign-in, where OZ reads existing
+ * IA-S3 fields only from the exact official keys page and never installs a JavaScript bridge.
  */
 class InternetArchiveLoginActivity : ComponentActivity() {
     private lateinit var auth: InternetArchiveAuthManager
     private var authExchangeInFlight = false
 
-    private enum class Mode { WEB, S3_KEYS }
+    private enum class Mode { PASSWORD, S3_KEYS, WEB }
+
+    private companion object {
+        /** How long "Conectado como …" stays on screen before returning to OZ. */
+        const val CONNECTED_HOLD_MS = 1_400L
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Draw behind the bars ourselves; every mode pads by safeDrawing so nothing sits under the clock.
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         auth = InternetArchiveAuthManager(this)
         setContent {
             OzTheme {
-                var status by remember { mutableStateOf("Abriendo la sesión segura de Internet Archive…") }
-                var exchanging by remember { mutableStateOf(false) }
-                var webView by remember { mutableStateOf<WebView?>(null) }
-                var mode by remember { mutableStateOf(Mode.WEB) }
+                var mode by remember { mutableStateOf(Mode.PASSWORD) }
+                var busy by remember { mutableStateOf(false) }
+                var message by remember { mutableStateOf<IaLoginMessage?>(null) }
+                var email by remember { mutableStateOf("") }
+                var password by remember { mutableStateOf("") }
                 var accessKey by remember { mutableStateOf("") }
                 var secretKey by remember { mutableStateOf("") }
+                var webStatus by remember { mutableStateOf("Abriendo Internet Archive…") }
+                var webView by remember { mutableStateOf<WebView?>(null) }
+                var connectedMessage by remember { mutableStateOf<String?>(null) }
 
-                fun completeConnection() {
+                fun completeConnection(screenName: String? = null) {
+                    password = ""
                     setResult(RESULT_OK)
-                    Toast.makeText(
-                        this@InternetArchiveLoginActivity,
-                        "Internet Archive conectado",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                    finish()
+                    // Say who is connected on the screen itself, then go back to OZ.
+                    connectedMessage = screenName?.takeIf { it.isNotBlank() }?.let { "Conectado como $it" }
+                        ?: "Internet Archive conectado"
+                    if (mode == Mode.WEB) {
+                        webView?.stopLoading()
+                        webView?.destroy()
+                        webView = null
+                        mode = Mode.PASSWORD
+                    }
+                    lifecycleScope.launch {
+                        delay(CONNECTED_HOLD_MS)
+                        finish()
+                    }
+                }
+
+                fun openInBrowser(url: String) {
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                        .onFailure { message = IaLoginMessage("Android no encontró un navegador para abrir la página.", true) }
                 }
 
                 fun beginExchange(
@@ -86,7 +116,8 @@ class InternetArchiveLoginActivity : ComponentActivity() {
                 ) {
                     if (authExchangeInFlight) return
                     authExchangeInFlight = true
-                    exchanging = true
+                    busy = true
+                    message = null
                     lifecycleScope.launch {
                         val session = try {
                             block()
@@ -96,168 +127,135 @@ class InternetArchiveLoginActivity : ComponentActivity() {
                             null
                         } finally {
                             authExchangeInFlight = false
-                            exchanging = false
+                            busy = false
                         }
-                        if (session != null) completeConnection() else status = failureMessage
+                        if (session != null) {
+                            completeConnection()
+                        } else {
+                            message = IaLoginMessage(failureMessage, true)
+                            webStatus = failureMessage
+                        }
                     }
                 }
 
-                Column(
-                    modifier = Modifier.fillMaxSize().background(OzColors.DeepSpace),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Internet Archive", style = OzTypography.section, color = OzColors.TextPrimary)
-                            Text(
-                                "Sesión dentro de Oz · contraseña nunca almacenada",
-                                style = OzTypography.meta,
-                                color = OzColors.TextSecondary,
-                            )
+                fun loginWithPassword() {
+                    if (authExchangeInFlight) return
+                    authExchangeInFlight = true
+                    busy = true
+                    message = null
+                    val sentEmail = email
+                    val sentPassword = password
+                    lifecycleScope.launch {
+                        val outcome = try {
+                            auth.loginWithPassword(sentEmail, sentPassword)
+                        } finally {
+                            authExchangeInFlight = false
+                            busy = false
                         }
-                        Button(onClick = { finish() }) { Text("Cerrar") }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Button(
-                            enabled = !exchanging,
-                            onClick = {
-                                mode = Mode.WEB
-                                status = "Inicia sesión; Oz capturará las claves sólo en la página IA-S3 oficial."
-                            },
-                        ) { Text("Inicio web") }
-                        Button(
-                            enabled = !exchanging,
-                            onClick = {
-                                webView?.stopLoading()
-                                webView?.destroy()
-                                webView = null
-                                mode = Mode.S3_KEYS
-                                status = "Pega Access Key y Secret Key; Oz no necesita tu contraseña."
-                            },
-                        ) { Text("Usar claves") }
-                    }
-
-                    if (mode == Mode.WEB) {
-                        Text(
-                            status,
-                            style = OzTypography.meta,
-                            color = if (exchanging) OzColors.Cyan else OzColors.TextSecondary,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                        )
-                        if (exchanging) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                CircularProgressIndicator(modifier = Modifier.height(22.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.padding(5.dp))
-                                Text("Validando credenciales IA-S3…", color = OzColors.TextPrimary)
+                        when (outcome) {
+                            is InternetArchivePasswordLogin.Outcome.Success -> completeConnection(outcome.screenName)
+                            is InternetArchivePasswordLogin.Outcome.Failure -> {
+                                message = IaLoginMessage(InternetArchivePasswordLogin.userMessage(outcome), true)
+                                if (outcome.kind == InternetArchivePasswordLogin.FailureKind.WRONG_PASSWORD) password = ""
                             }
-                        } else {
-                            Button(
+                        }
+                    }
+                }
+
+                fun closeWeb() {
+                    webView?.stopLoading()
+                    webView?.destroy()
+                    webView = null
+                }
+
+                when (mode) {
+                    Mode.PASSWORD -> InternetArchiveLoginForm(
+                        email = email,
+                        onEmailChange = { email = it.take(254); message = null },
+                        password = password,
+                        onPasswordChange = { password = it.take(256); message = null },
+                        busy = busy,
+                        message = message,
+                        onLogin = ::loginWithPassword,
+                        onCreateAccount = { openInBrowser(InternetArchivePasswordLogin.SIGNUP_URL) },
+                        onForgotPassword = { openInBrowser(InternetArchivePasswordLogin.FORGOT_PASSWORD_URL) },
+                        onUseKeys = { message = null; mode = Mode.S3_KEYS },
+                        onUseWeb = { message = null; mode = Mode.WEB },
+                        onClose = { finish() },
+                        connectedMessage = connectedMessage,
+                    )
+                    Mode.S3_KEYS -> InternetArchiveKeysForm(
+                        accessKey = accessKey,
+                        onAccessKeyChange = { accessKey = it; message = null },
+                        secretKey = secretKey,
+                        onSecretKeyChange = { secretKey = it; message = null },
+                        busy = busy,
+                        message = message,
+                        onOpenKeysPage = { openInBrowser(InternetArchiveAuthManager.S3_KEYS_URL) },
+                        onValidate = {
+                            beginExchange(
+                                "Internet Archive no aceptó esas claves. Revisa que copiaste las dos completas.",
+                            ) { auth.importS3Credentials(accessKey, secretKey) }
+                        },
+                        onBack = { message = null; mode = Mode.PASSWORD },
+                        connectedMessage = connectedMessage,
+                    )
+                    Mode.WEB -> Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(OzColors.DeepSpace)
+                            .windowInsetsPadding(WindowInsets.safeDrawing)
+                            .imePadding(),
+                    ) {
+                        BackHandler {
+                            closeWeb()
+                            mode = Mode.PASSWORD
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Entrar con la web", style = OzTypography.section, color = OzColors.TextPrimary)
+                                Text(
+                                    if (busy) "Conectando con Internet Archive…" else webStatus,
+                                    style = OzTypography.meta,
+                                    color = if (busy) OzColors.AccentPrimary else OzColors.TextSecondary,
+                                )
+                            }
+                            if (busy) CircularProgressIndicator(modifier = Modifier.height(22.dp), strokeWidth = 2.dp)
+                            OzHudButton(
+                                text = "Volver",
+                                primary = false,
+                                compact = true,
                                 onClick = {
-                                    status = "Recargando la página oficial para reintentar la captura…"
-                                    webView?.reload()
+                                    closeWeb()
+                                    mode = Mode.PASSWORD
                                 },
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-                            ) { Text("Reintentar captura") }
+                            )
                         }
                         InternetArchiveWebView(
                             auth = auth,
                             modifier = Modifier.fillMaxSize(),
                             onWebView = { webView = it },
-                            onStatus = { status = it },
+                            onStatus = { webStatus = it },
                             onPageKeys = { keys, cookies ->
                                 beginExchange(
-                                    "Oz leyó la página IA-S3, pero Internet Archive no validó las claves. Reintenta o usa ‘Usar claves’.",
-                                ) {
-                                    auth.completeLoginFromPageKeys(keys.access, keys.secret, cookies)
-                                }
+                                    "OZ leyó tus claves, pero Internet Archive no las aceptó. Vuelve e inténtalo con correo y contraseña.",
+                                ) { auth.completeLoginFromPageKeys(keys.access, keys.secret, cookies) }
                             },
                             onCookieSession = { cookies ->
                                 beginExchange(
-                                    "La sesión web no entregó credenciales válidas. Reintenta o usa ‘Usar claves’.",
-                                ) {
-                                    auth.completeLoginFromCookies(cookies)
-                                }
+                                    "La sesión web no entregó claves válidas. Vuelve e inténtalo con correo y contraseña.",
+                                ) { auth.completeLoginFromCookies(cookies) }
                             },
                         )
-                    } else {
-                        Column(
-                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Text("Conexión con claves IA-S3", style = OzTypography.section, color = OzColors.TextPrimary)
-                            Text(
-                                "Copia Access Key y Secret Key desde la página IA-S3. Oz las valida por HTTPS y las guarda cifradas con Android Keystore.",
-                                style = OzTypography.meta,
-                                color = OzColors.TextSecondary,
-                            )
-                            Text(
-                                "No compartas capturas de esa página: muestran tu clave secreta.",
-                                style = OzTypography.meta,
-                                color = OzColors.Warning,
-                            )
-                            Button(
-                                enabled = !exchanging,
-                                onClick = {
-                                    runCatching {
-                                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(InternetArchiveAuthManager.S3_KEYS_URL)))
-                                    }.onFailure {
-                                        status = "Android no encontró un navegador para abrir Internet Archive."
-                                    }
-                                },
-                            ) { Text("Abrir página IA-S3") }
-                            OutlinedTextField(
-                                value = accessKey,
-                                onValueChange = { accessKey = it.take(64) },
-                                label = { Text("Access Key") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            OutlinedTextField(
-                                value = secretKey,
-                                onValueChange = { secretKey = it.take(64) },
-                                label = { Text("Secret Key") },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            if (exchanging) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    CircularProgressIndicator(modifier = Modifier.height(22.dp), strokeWidth = 2.dp)
-                                    Spacer(Modifier.padding(5.dp))
-                                    Text("Validando con Internet Archive…", color = OzColors.TextPrimary)
-                                }
-                            }
-                            Button(
-                                enabled = !exchanging && accessKey.isNotBlank() && secretKey.isNotBlank(),
-                                onClick = {
-                                    status = "Validando claves IA-S3…"
-                                    beginExchange(
-                                        "No se pudieron validar las claves. Revisa que ambas tengan 16 caracteres y que Internet Archive responda.",
-                                    ) {
-                                        auth.importS3Credentials(accessKey, secretKey)
-                                    }
-                                },
-                            ) { Text("Validar y conectar") }
-                            Text(status, style = OzTypography.meta, color = OzColors.TextSecondary)
-                        }
                     }
                 }
 
                 DisposableEffect(Unit) {
-                    onDispose {
-                        webView?.stopLoading()
-                        webView?.destroy()
-                    }
+                    onDispose { closeWeb() }
                 }
             }
         }
@@ -294,11 +292,14 @@ private fun InternetArchiveWebView(
                     setAcceptThirdPartyCookies(loginWebView, false)
                 }
                 webViewClient = object : WebViewClient() {
+                    /** Jump to the keys page once per sign-in, so an unexpected redirect can't loop. */
+                    private var sentToKeysPage = false
+
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         if (!request.isForMainFrame) return false
                         val target = request.url.toString()
                         if (!auth.isExpectedWebLoginUrl(target)) {
-                            onStatus("Oz bloqueó una navegación fuera de Internet Archive.")
+                            onStatus("OZ solo abre páginas de Internet Archive; el acceso con Google no funciona aquí.")
                             return true
                         }
                         return false
@@ -307,7 +308,7 @@ private fun InternetArchiveWebView(
                     override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                         if (url != null && !auth.isExpectedWebLoginUrl(url)) {
                             view.stopLoading()
-                            onStatus("Oz bloqueó una navegación fuera de Internet Archive.")
+                            onStatus("OZ solo abre páginas de Internet Archive; el acceso con Google no funciona aquí.")
                             return
                         }
                         onStatus("Internet Archive · conexión segura")
@@ -317,24 +318,36 @@ private fun InternetArchiveWebView(
                         val current = url.orEmpty()
                         if (!auth.isExpectedWebLoginUrl(current)) return
                         if (!auth.isS3KeysPageUrl(current)) {
-                            onStatus("Sesión web activa. Continúa hasta la página oficial de claves IA-S3.")
+                            val loggedIn = CookieManager.getInstance().getCookie(current).orEmpty()
+                                .contains("logged-in-user=")
+                            if (loggedIn && !sentToKeysPage) {
+                                sentToKeysPage = true
+                                // Signed in: IA doesn't come back to the keys page on its own, so OZ does.
+                                onStatus("Sesión iniciada. Buscando tus claves de descarga…")
+                                view.loadUrl(InternetArchiveAuthManager.S3_KEYS_URL)
+                            } else {
+                                onStatus(
+                                    if (loggedIn) "Sesión iniciada, pero no llegamos a tus claves. Vuelve e inténtalo con correo y contraseña."
+                                    else "Inicia sesión con tu cuenta de Internet Archive.",
+                                )
+                            }
                             return
                         }
 
-                        onStatus("Página IA-S3 verificada. Leyendo las claves existentes de forma segura…")
+                        onStatus("Leyendo tus claves de descarga…")
                         val cookieManager = CookieManager.getInstance()
                         cookieManager.flush()
                         val cookies = cookieManager.getCookie(current).orEmpty()
                         view.evaluateJavascript(InternetArchiveS3PageParser.DOM_EXTRACTION_SCRIPT) { rawResult ->
                             if (!auth.isS3KeysPageUrl(view.url.orEmpty())) {
-                                onStatus("La página cambió antes de completar la verificación; reintenta.")
+                                onStatus("La página cambió antes de terminar. Inténtalo otra vez.")
                                 return@evaluateJavascript
                             }
                             val keys = InternetArchiveS3PageParser.parseJavascriptResult(rawResult)
                             when {
                                 keys != null -> onPageKeys(keys, cookies)
                                 cookies.isNotBlank() -> onCookieSession(cookies)
-                                else -> onStatus("No se detectaron claves ni una sesión web utilizable. Usa ‘Usar claves’.")
+                                else -> onStatus("No encontramos tus claves. Vuelve e inténtalo con correo y contraseña.")
                             }
                         }
                     }

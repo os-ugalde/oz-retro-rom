@@ -561,6 +561,14 @@ class AppPreferences(context: Context) {
         get() = cl.gakuto.kizuna.launch.RetroShaderPreset.fromId(overlayShaderPreset)
         set(value) { overlayShaderPreset = value.id }
 
+    /** True when the user picked a global shader in OZ; false means RetroArch's per-core preset rules. */
+    val hasGlobalShaderChoice: Boolean
+        get() = settingsStore.contains(KEY_OVERLAY_SHADER_PRESET)
+
+    fun clearGlobalShaderChoice() {
+        settingsStore.removeAll(listOf(KEY_OVERLAY_SHADER_PRESET))
+    }
+
     var retroAspectPreset: cl.gakuto.kizuna.launch.RetroAspectPreset
         get() = cl.gakuto.kizuna.launch.RetroAspectPreset.fromId(overlayAspectRatio)
         set(value) { overlayAspectRatio = value.id }
@@ -620,11 +628,15 @@ class AppPreferences(context: Context) {
     fun resolveVideoProfile(gameId: String, systemId: String): cl.gakuto.kizuna.launch.ResolvedRetroVideoProfile {
         val gameShader = gameShaderPreset(gameId)
         val platformShader = platformShaderPreset(systemId)
-        val shader = gameShader ?: platformShader ?: retroShaderPreset
+        // Only an explicit choice in OZ overrides RetroArch; otherwise its per-core preset rules.
+        val globalShader = if (settingsStore.contains(KEY_OVERLAY_SHADER_PRESET)) retroShaderPreset else null
+        val shader = gameShader ?: platformShader ?: globalShader ?: retroShaderPreset
+        val shaderFromOz = gameShader != null || platformShader != null || globalShader != null
         val shaderSource = when {
             gameShader != null -> "Juego"
             platformShader != null -> "Plataforma"
-            else -> "Global"
+            globalShader != null -> "Global"
+            else -> "RetroArch"
         }
 
         val gameAspect = gameAspectPreset(gameId)
@@ -641,6 +653,7 @@ class AppPreferences(context: Context) {
             aspect = aspect,
             shaderSource = shaderSource,
             aspectSource = aspectSource,
+            shaderFromOz = shaderFromOz,
         )
     }
 
@@ -670,6 +683,24 @@ class AppPreferences(context: Context) {
     var overlayPillMode: String
         get() = settingsStore.getString(KEY_OVERLAY_PILL_MODE, "DISCREET").orEmpty().ifBlank { "DISCREET" }
         set(value) = settingsStore.putString(KEY_OVERLAY_PILL_MODE, value.trim())
+
+    /**
+     * Last real evidence about RetroArch's command port: "ok" (GET_STATUS answered during a game)
+     * or "not_listening" (it never answered). Null until a game has been played with OZ.
+     */
+    var retroArchCommandsLastResult: String?
+        get() = settingsStore.getString(KEY_RA_COMMANDS_LAST_RESULT, null)?.takeIf { it.isNotBlank() }
+        set(value) = settingsStore.putString(KEY_RA_COMMANDS_LAST_RESULT, value)
+
+    /** When [retroArchCommandsLastResult] was recorded (epoch millis), 0 if never. */
+    var retroArchCommandsLastCheckedAt: Long
+        get() = settingsStore.getString(KEY_RA_COMMANDS_LAST_AT, null)?.toLongOrNull() ?: 0L
+        set(value) = settingsStore.putString(KEY_RA_COMMANDS_LAST_AT, value.toString())
+
+    fun recordRetroArchCommands(answered: Boolean, now: Long = System.currentTimeMillis()) {
+        retroArchCommandsLastResult = if (answered) RA_COMMANDS_OK else RA_COMMANDS_NOT_LISTENING
+        retroArchCommandsLastCheckedAt = now
+    }
 
     var onboardingCompleted: Boolean
         get() = settingsStore.getBoolean(KEY_ONBOARDING_COMPLETED, false)
@@ -919,6 +950,10 @@ class AppPreferences(context: Context) {
         internal const val KEY_OVERLAY_AUTO_PAUSE = "overlay_auto_pause"
         internal const val KEY_OVERLAY_TOUCH_PILL = "overlay_touch_pill"
         internal const val KEY_OVERLAY_PILL_MODE = "overlay_pill_mode"
+        internal const val KEY_RA_COMMANDS_LAST_RESULT = "ra_commands_last_result"
+        internal const val KEY_RA_COMMANDS_LAST_AT = "ra_commands_last_at"
+        const val RA_COMMANDS_OK = "ok"
+        const val RA_COMMANDS_NOT_LISTENING = "not_listening"
         internal const val KEY_CUSTOM_LOADING_GIF_URI = "custom_loading_gif_uri"
         internal const val KEY_APP_LANGUAGE = "app_language"
         internal const val KEY_ONBOARDING_COMPLETED = "oz_onboarding_completed"

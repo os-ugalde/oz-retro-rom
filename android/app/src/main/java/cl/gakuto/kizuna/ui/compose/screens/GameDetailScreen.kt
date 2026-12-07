@@ -255,7 +255,7 @@ fun GameDetailScreen(
                     color = OzColors.TextPrimary,
                 )
                 Text(
-                    text = "Activo: ${resolvedProfile.shader.shortLabel} (${resolvedProfile.shaderSource}) · ${resolvedProfile.aspect.shortLabel} (${resolvedProfile.aspectSource})",
+                    text = "Activo: ${resolvedProfile.shaderShortLabel} (${resolvedProfile.shaderSource}) · ${resolvedProfile.aspect.shortLabel} (${resolvedProfile.aspectSource})",
                     style = OzTypography.meta.copy(fontSize = 11.5.sp),
                     color = OzColors.TextSecondary,
                 )
@@ -639,7 +639,7 @@ fun GameDetailScreen(
                                 hasLocal = hasLocal,
                                 isFavorite = isFavorite,
                                 activeShaderShortLabel = remember(currentGame.id, currentGame.systemId, videoProfileRev) {
-                                    viewModel.preferences.resolveVideoProfile(currentGame.id, currentGame.systemId).shader.shortLabel
+                                    viewModel.preferences.resolveVideoProfile(currentGame.id, currentGame.systemId).shaderShortLabel
                                 },
                                 onOpenVideoPreset = { showVideoPresetDialog = true },
                                 onDownloadOnly = { triggerDownloadOrPlay(true) },
@@ -769,7 +769,7 @@ fun GameDetailScreen(
                         hasLocal = hasLocal,
                         isFavorite = isFavorite,
                         activeShaderShortLabel = remember(currentGame.id, currentGame.systemId, videoProfileRev) {
-                            viewModel.preferences.resolveVideoProfile(currentGame.id, currentGame.systemId).shader.shortLabel
+                            viewModel.preferences.resolveVideoProfile(currentGame.id, currentGame.systemId).shaderShortLabel
                         },
                         onOpenVideoPreset = { showVideoPresetDialog = true },
                         onDownloadOnly = { triggerDownloadOrPlay(true) },

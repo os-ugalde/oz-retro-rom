@@ -83,6 +83,11 @@ class RetroArchManager(private val context: Context) {
         return installedVariants().firstOrNull()?.packageName
     }
 
+    /** Version string the installed build reports (e.g. "1.22.2"), or null if unreadable. */
+    fun versionName(packageName: String): String? = runCatching {
+        context.packageManager.getPackageInfoCompat(packageName).versionName
+    }.getOrNull()
+
     fun isInstalled(packageName: String): Boolean = runCatching {
         context.packageManager.getPackageInfoCompat(packageName)
         true
@@ -130,6 +135,11 @@ class RetroArchManager(private val context: Context) {
      * settings (language, video driver, shaders, input, directories, etc.) as a normal RetroArch
      * launch instead of booting with an anonymous/default configuration.
      */
+    /** RetroArch's own data dir (where its Online Updater stores shaders_slang). */
+    fun retroArchDataDir(packageName: String): String = runCatching {
+        context.packageManager.getApplicationInfoCompat(packageName).dataDir
+    }.getOrElse { "/data/user/0/$packageName" }
+
     fun defaultConfigPath(packageName: String): String {
         val targetExternalFiles = runCatching {
             context.createPackageContext(packageName, 0).getExternalFilesDir(null)
@@ -154,6 +164,7 @@ class RetroArchManager(private val context: Context) {
         romPath: String,
         shader: RetroShaderPreset,
         aspect: RetroAspectPreset,
+        includeShader: Boolean = true,
     ): Boolean {
         val dataDir = runCatching {
             context.packageManager.getApplicationInfoCompat(packageName).dataDir
@@ -170,6 +181,7 @@ class RetroArchManager(private val context: Context) {
             dataDir = dataDir,
             shader = shader,
             aspect = aspect,
+            includeShader = includeShader,
         )
         val cfgText = RetroArchConfigBuilder.mergeConfigText(null, overrides)
         val slangpRef = RetroArchConfigBuilder.buildSlangpReference(dataDir, shader)
@@ -180,10 +192,10 @@ class RetroArchManager(private val context: Context) {
             cfgFile.writeText(cfgText)
 
             val slangpFile = File(coreConfigDir, "$romBaseName.slangp")
-            if (slangpRef != null) {
-                slangpFile.writeText(slangpRef)
-            } else if (slangpFile.exists()) {
-                slangpFile.delete()
+            // Without an OZ choice, leave any game preset alone: the user may have saved it from RetroArch.
+            if (includeShader) {
+                if (slangpRef != null) slangpFile.writeText(slangpRef)
+                else if (slangpFile.exists()) slangpFile.delete()
             }
             cfgFile.isFile && cfgFile.length() > 0L
         }.getOrDefault(false)

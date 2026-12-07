@@ -61,6 +61,13 @@ enum class RetroShaderPreset(
         shortLabel = "LCD3x",
         slangRelativePath = "shaders/shaders_slang/handheld/lcd3x.slangp",
         videoSmooth = false,
+    ),
+    CRT_ROYALE_FAST_SNES(
+        id = "CRT_ROYALE_FAST_SNES",
+        label = "CRT Royale Fast · compuesto SNES",
+        shortLabel = "CRT Royale SNES",
+        slangRelativePath = "shaders/shaders_slang/presets/crt-royale-fast/crt-royale-fast-ntsc-composite-aperture-snes.slangp",
+        videoSmooth = false,
     );
 
     val shaderEnabled: Boolean get() = slangRelativePath != null
@@ -145,7 +152,20 @@ data class ResolvedRetroVideoProfile(
     val aspect: RetroAspectPreset,
     val shaderSource: String,
     val aspectSource: String,
-)
+    /**
+     * False when nobody chose a shader in OZ (game, platform or global). OZ then writes no shader
+     * keys and sends no SET_SHADER, so RetroArch's own per-core preset stays in charge.
+     */
+    val shaderFromOz: Boolean = true,
+) {
+    val shaderLabel: String get() = if (shaderFromOz) shader.label else RETROARCH_SHADER_LABEL
+    val shaderShortLabel: String get() = if (shaderFromOz) shader.shortLabel else RETROARCH_SHADER_SHORT_LABEL
+
+    companion object {
+        const val RETROARCH_SHADER_LABEL = "Preset de RetroArch (núcleo)"
+        const val RETROARCH_SHADER_SHORT_LABEL = "Preset RetroArch"
+    }
+}
 
 /**
  * Pure-Kotlin builder that generates and merges RetroArch `.cfg` launch overrides
@@ -215,17 +235,20 @@ object RetroArchConfigBuilder {
         shader: RetroShaderPreset,
         aspect: RetroAspectPreset,
         networkCmdPort: Int = DEFAULT_NETWORK_CMD_PORT,
+        includeShader: Boolean = true,
     ): LinkedHashMap<String, String> {
         val shaderPath = resolveShaderPath(dataDir, shader).orEmpty()
-        return linkedMapOf(
-            "video_shader_enable" to if (shader.shaderEnabled) "true" else "false",
-            "video_shader" to shaderPath,
-            "video_smooth" to if (shader.videoSmooth) "true" else "false",
-            "aspect_ratio_index" to aspect.aspectRatioIndex,
-            "video_scale_integer" to if (aspect.integerScale) "true" else "false",
-            "network_cmd_enable" to "true",
-            "network_cmd_port" to networkCmdPort.toString(),
-        )
+        val out = LinkedHashMap<String, String>()
+        if (includeShader) {
+            out["video_shader_enable"] = if (shader.shaderEnabled) "true" else "false"
+            out["video_shader"] = shaderPath
+            out["video_smooth"] = if (shader.videoSmooth) "true" else "false"
+        }
+        out["aspect_ratio_index"] = aspect.aspectRatioIndex
+        out["video_scale_integer"] = if (aspect.integerScale) "true" else "false"
+        out["network_cmd_enable"] = "true"
+        out["network_cmd_port"] = networkCmdPort.toString()
+        return out
     }
 
     /**

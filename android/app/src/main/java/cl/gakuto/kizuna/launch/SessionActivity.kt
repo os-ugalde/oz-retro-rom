@@ -89,6 +89,7 @@ class SessionActivity : AppCompatActivity() {
     private var job: Job? = null
     private var emulatorLaunched = false
     private var emulatorCoveredActivity = false
+    private var emulatorOpenWatchdog: Job? = null
     private var finishingSession = false
     private var waitingForRetroArchInstall = false
     private var pendingRetroArchGame: GameEntity? = null
@@ -347,7 +348,14 @@ class SessionActivity : AppCompatActivity() {
         activityVisible = false
         if (!finishingSession) {
             if (pendingCoreSideload != null) coreSideloadCoveredActivity = true
-            else if (emulatorLaunched) emulatorCoveredActivity = true
+            else if (emulatorLaunched) {
+                emulatorCoveredActivity = true
+                // Only now is there evidence RetroArch took the screen.
+                if (emulatorOpenWatchdog?.isActive == true) {
+                    emulatorOpenWatchdog?.cancel()
+                    markRetroPreparation("open", true, "RetroArch abierto")
+                }
+            }
         }
         super.onStop()
     }
@@ -1740,6 +1748,7 @@ class SessionActivity : AppCompatActivity() {
             romPath = entry.absolutePath,
             shader = videoProfile.shader,
             aspect = videoProfile.aspect,
+            includeShader = videoProfile.shaderFromOz,
         )
         val launch = retroArchManager.buildDirectLaunchIntent(
             packageName = packageName,
@@ -1755,10 +1764,11 @@ class SessionActivity : AppCompatActivity() {
                 gameTitle = CatalogFilters.displayTitle(current.title).ifBlank { current.title },
                 systemId = current.systemId,
                 coreName = coreName,
-                shaderLabel = videoProfile.shader.label,
+                shaderLabel = videoProfile.shaderLabel,
                 aspectLabel = videoProfile.aspect.label,
             )
-            markRetroPreparation("open", true, "RetroArch abierto")
+            retroPreparationViewModel.processing("open", "Esperando a que RetroArch muestre el juego…")
+            watchRetroArchOpened(packageName, coreName, launch)
             markPlayed(current.id)
             diagnostics.info(
                 "RETROARCH_NATIVE_LAUNCHED",
@@ -1900,6 +1910,38 @@ class SessionActivity : AppCompatActivity() {
             platformName = current?.platform.orEmpty(),
             cachedSynopsis = current?.let { preferences.cachedDescription(it.id) },
         )
+    }
+
+    /**
+     * startActivity() returning is not proof RetroArch is showing the game: an already-running
+     * RetroArch can receive the intent and exit at once. If this screen is never covered, relaunch
+     * once and otherwise let the user retry.
+     */
+    private fun watchRetroArchOpened(packageName: String, coreName: String, launch: Intent, attempt: Int = 1) {
+        emulatorOpenWatchdog?.cancel()
+        emulatorOpenWatchdog = lifecycleScope.launch {
+            delay(RETROARCH_OPEN_TIMEOUT_MS)
+            if (!emulatorLaunched || emulatorCoveredActivity || finishingSession || !activityVisible) return@launch
+            if (attempt == 1) {
+                diagnostics.info("RETROARCH_NOT_SHOWN_RELAUNCH", "package=$packageName core=$coreName")
+                retroPreparationViewModel.processing("open", "RetroArch se cerró; abriéndolo de nuevo…")
+                val relaunched = runCatching { startActivity(launch) }.isSuccess
+                if (relaunched) {
+                    watchRetroArchOpened(packageName, coreName, launch, attempt = 2)
+                    return@launch
+                }
+            }
+            emulatorLaunched = false
+            OzInGameOverlayService.stop(this@SessionActivity)
+            markRetroPreparation("open", false, "RetroArch no mostró el juego")
+            diagnostics.info("RETROARCH_NOT_SHOWN", "package=$packageName core=$coreName timeoutMs=$RETROARCH_OPEN_TIMEOUT_MS")
+            retryAction = { recreate() }
+            binding.retryButton.text = "Reintentar"
+            showFatal(
+                "RetroArch no abrió el juego",
+                "RetroArch recibió el juego pero no llegó a mostrarlo. Vuelve a intentarlo.",
+            )
+        }
     }
 
     private fun markRetroPreparation(id: String, success: Boolean, detail: String) {
@@ -2420,6 +2462,7 @@ class SessionActivity : AppCompatActivity() {
         private const val PS1_FRESH_PATH_SETTLE_MS = 450L
         private const val PS1_FRESH_PROBE_BYTES = 64
         const val ACTION_PLAY = "cl.gakuto.kizuna.action.PLAY"
+        private const val RETROARCH_OPEN_TIMEOUT_MS = 8_000L
         const val EXTRA_GAME_ID = "oz.gameId"
         const val EXTRA_SOURCE_INDEX_RELEASE_ID = "oz.sourceIndexReleaseId"
         const val EXTRA_SOURCE_INDEX_CANDIDATE_ID = "oz.sourceIndexCandidateId"

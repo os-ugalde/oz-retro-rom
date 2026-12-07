@@ -23,7 +23,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.File
@@ -70,6 +69,13 @@ object FtpBackgroundManager {
 
     private const val CHANNEL_ID = "gamevault_ftp"
 
+    /** Removes finished jobs (completed, unconfirmed, failed or cancelled) from the list. */
+    fun clearFinished() {
+        _jobs.update { list ->
+            list.filter { it.state == FtpTransferState.QUEUED || it.state == FtpTransferState.UPLOADING }
+        }
+    }
+
     fun cancelTransfer(jobId: String) {
         cancelledJobIds.add(jobId)
         activeSessions.remove(jobId)?.abortSockets()
@@ -85,16 +91,32 @@ object FtpBackgroundManager {
 
     internal fun isCancelled(jobId: String): Boolean = cancelledJobIds.contains(jobId)
 
+    /** Connects and opens (or creates) the games folder. Uploads nothing. */
     suspend fun testTarget(target: FtpTargetConfig): Pair<Boolean, String> = withContext(Dispatchers.IO) {
-        if (target.host.isBlank()) return@withContext false to "Host vacío."
+        if (target.host.isBlank()) return@withContext false to "Falta la IP de la consola."
         runCatching {
             FtpClientSession(target.host.trim(), target.port).use { ftp ->
                 ftp.connectAndLogin(target.username.ifBlank { "anonymous" }, target.password)
-                val pwd = ftp.pwd()
-                true to "Conexión FTP OK ($pwd)"
+                if (target.basePath.isBlank()) {
+                    true to "Conexión OK. Falta elegir la carpeta de juegos."
+                } else {
+                    val dir = ftp.ensureRemoteDir(target.basePath)
+                    true to "Carpeta lista: $dir"
+                }
             }
         }.getOrElse { err ->
             false to (err.message ?: "No se pudo conectar a ${target.host}:${target.port}")
+        }
+    }
+
+    /** Folders inside [path] on the console, for the folder picker. */
+    suspend fun listFolders(target: FtpTargetConfig, path: String): Result<List<String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(target.host.isNotBlank()) { "Falta la IP de la consola." }
+            FtpClientSession(target.host.trim(), target.port).use { ftp ->
+                ftp.connectAndLogin(target.username.ifBlank { "anonymous" }, target.password)
+                ftp.listDirs(path.ifBlank { "/" })
+            }
         }
     }
 
@@ -105,6 +127,10 @@ object FtpBackgroundManager {
         target: FtpTargetConfig,
         patchedLocalFile: File? = null,
     ): FtpTransferJob {
+        require(target.host.isNotBlank()) { "${target.name}: falta la IP. Configúrala en Ajustes › Enviar a consola." }
+        require(target.basePath.isNotBlank() || target.overrideFor(game.systemId).isNotBlank()) {
+            "${target.name}: falta elegir la carpeta de juegos en Ajustes › Enviar a consola."
+        }
         val appContext = context.applicationContext
         val jobId = "ftp-${UUID.randomUUID().toString().take(8)}"
         val remoteDir = target.resolveRemoteDir(game.systemId)
@@ -151,7 +177,33 @@ object FtpBackgroundManager {
             )
         }
 
-        val stored = PersistentRomLibrary(context, preferences, OzDatabase.get(context)).resolve(game)
+        val library = PersistentRomLibrary(context, preferences, OzDatabase.get(context))
+        val stored = library.resolve(game)
+        if (stored != null && stored.members.isEmpty() && stored.displayName.endsWith(".cue", ignoreCase = true)) {
+            val tracks = library.cueTracks(game, stored)
+            if (tracks.isEmpty()) {
+                throw IOException("No encontré las pistas .bin de ${stored.displayName} junto al .cue. Vuelve a descargar el juego.")
+            }
+            val units = tracks.map { track ->
+                FtpUploadFileSpec(
+                    fileName = track.displayName,
+                    sizeBytes = track.bytes,
+                    openStream = {
+                        context.contentResolver.openInputStream(track.uri)
+                            ?: throw IOException("No se pudo abrir ${track.displayName}.")
+                    },
+                )
+            }
+            // Tracks first, the .cue last: the console only sees a complete disc once the cue lands.
+            return units + FtpUploadFileSpec(
+                fileName = stored.displayName,
+                sizeBytes = stored.bytes,
+                openStream = {
+                    context.contentResolver.openInputStream(stored.uri)
+                        ?: throw IOException("No se pudo abrir ${stored.displayName}.")
+                },
+            )
+        }
         if (stored != null && stored.members.isNotEmpty()) {
             val units = mutableListOf<FtpUploadFileSpec>()
             val seenUris = hashSetOf<String>()
@@ -240,7 +292,11 @@ object FtpBackgroundManager {
                 activeSessions[jobId] = ftp
                 try {
                 ftp.connectAndLogin(target.username.ifBlank { "anonymous" }, target.password)
-                val resolvedDir = ftp.ensureRemoteDir(remoteDir)
+                // Reuse the console's folder if the games folder already has one (md, dc, pce…).
+                val existing = if (target.usesExistingFolders && target.overrideFor(game.systemId).isBlank() &&
+                    target.basePath.isNotBlank()
+                ) runCatching { ftp.listDirs(target.basePath.trim()) }.getOrNull() else null
+                val resolvedDir = ftp.ensureRemoteDir(target.resolveRemoteDir(game.systemId, existing))
                 var completedBeforeCurrent = 0L
                 var verifiedCount = 0
                 var lastNotifyAt = 0L
@@ -280,27 +336,26 @@ object FtpBackgroundManager {
                         }
                     }
                     val expectedBytes = if (unit.sizeBytes > 0L) unit.sizeBytes else sentForUnit
-                    val remoteBytes = ftp.remoteSize(unit.fileName)
-                    if (remoteBytes != null) {
-                        if (expectedBytes > 0L && remoteBytes != expectedBytes) {
-                            throw IOException("Verificación SIZE falló para ${unit.fileName}: enviado=$expectedBytes, remoto=$remoteBytes")
-                        }
-                        verifiedCount += 1
+                    if (unit.sizeBytes > 0L && sentForUnit != unit.sizeBytes) {
+                        throw IOException("Se enviaron $sentForUnit de ${unit.sizeBytes} bytes de ${unit.fileName}.")
                     }
+                    if (ftp.confirmUpload(unit.fileName, expectedBytes)) verifiedCount += 1
                     completedBeforeCurrent += expectedBytes
                 }
 
+                val confirmed = verifiedCount == units.size
+                val shownDir = resolvedDir.trimEnd('/').ifBlank { "/" }
                 val summaryMsg = buildString {
-                    append("Completado en ${target.name}")
+                    append(if (confirmed) "Completado" else "Enviado sin confirmar")
                     if (units.size > 1) append(" (${units.size} archivos)")
-                    if (verifiedCount == units.size && verifiedCount > 0) append(" · SIZE OK")
+                    append(" · ").append(shownDir)
                 }
                 updateJob(jobId) {
                     it.copy(
                         remotePath = lastRemotePath,
                         totalBytes = if (aggregateTotal > 0L) aggregateTotal else completedBeforeCurrent,
                         transferredBytes = if (aggregateTotal > 0L) aggregateTotal else completedBeforeCurrent,
-                        state = FtpTransferState.COMPLETE,
+                        state = if (confirmed) FtpTransferState.COMPLETE else FtpTransferState.UNVERIFIED,
                         message = summaryMsg,
                     )
                 }
@@ -355,7 +410,7 @@ object FtpBackgroundManager {
         }
     }
 
-    /** Minimal pure-Kotlin RFC 959 FTP client with GoldHEN read-only `/` fallback. */
+    /** Minimal pure-Kotlin RFC 959 FTP client (passive mode only). */
     internal class FtpClientSession(
         private val host: String,
         private val port: Int,
@@ -391,24 +446,23 @@ object FtpBackgroundManager {
             return m?.groupValues?.getOrNull(1) ?: "/"
         }
 
+        /**
+         * Enters [rawDir], creating missing folders, and returns the folder the server reports.
+         * Only the configured folder is ever used: if it fails, the send fails.
+         */
         fun ensureRemoteDir(rawDir: String): String {
             val cleaned = rawDir.trim().replace('\\', '/')
-            if (cleaned.isBlank() || cleaned == "/") return "/"
-            val candidates = mutableListOf<String>()
-            if (cleaned.startsWith("/")) {
-                candidates += cleaned
-            } else {
-                candidates += cleaned
-                candidates += "/data/EmuSuNi/${cleaned.trimStart('/')}"
+            if (cleaned.isBlank() || cleaned == "/") {
+                val root = sendCommand("CWD /")
+                if (root.first >= 400) throw IOException("No pude abrir / en $host (${root.second})")
+                return "/"
             }
-
-            var lastErr: String = ""
-            for (cand in candidates.distinct()) {
-                val res = tryWalkOrCreate(cand)
-                if (res.isSuccess) return cand
-                lastErr = res.exceptionOrNull()?.message.orEmpty()
+            val result = tryWalkOrCreate(cleaned)
+            if (result.isFailure) {
+                val why = result.exceptionOrNull()?.message.orEmpty()
+                throw IOException("No pude abrir ni crear $cleaned en $host. $why".trim())
             }
-            throw IOException(lastErr.ifBlank { "No se pudo abrir ni crear $cleaned en FTP." })
+            return pwd().takeIf { it.startsWith("/") } ?: cleaned
         }
 
         private fun tryWalkOrCreate(dir: String): Result<Unit> = runCatching {
@@ -471,6 +525,57 @@ object FtpBackgroundManager {
             if (done.first >= 400) throw IOException("FTP transferencia incompleta (${done.second})")
         }
 
+        /**
+         * Checks [leafName] landed in the current folder: by `SIZE` when the server has it (a
+         * different size is an error), otherwise by finding the name in `NLST`. False means the
+         * server could not confirm it either way.
+         */
+        fun confirmUpload(leafName: String, expectedBytes: Long): Boolean {
+            val remoteBytes = remoteSize(leafName)
+            if (remoteBytes != null) {
+                if (expectedBytes > 0L && remoteBytes != expectedBytes) {
+                    throw IOException("La consola tiene $remoteBytes bytes de $leafName; se enviaron $expectedBytes.")
+                }
+                return true
+            }
+            return listNames().any { it.substringAfterLast('/') == leafName }
+        }
+
+        /** Names in the current folder (`NLST`); empty when the server refuses to list. */
+        fun listNames(): List<String> = runCatching {
+            readDataLines("NLST").map { it.trim() }.filter { it.isNotBlank() }
+        }.getOrDefault(emptyList())
+
+        /** Sub-folders of [dir] from a Unix-style `LIST`. */
+        fun listDirs(dir: String): List<String> {
+            val cwd = sendCommand("CWD $dir")
+            if (cwd.first >= 400) throw IOException("No pude abrir $dir en $host (${cwd.second})")
+            return parseUnixListDirs(readDataLines("LIST"))
+        }
+
+        fun delete(leafName: String): Boolean = sendCommand("DELE $leafName").first in 200..299
+
+        private fun readDataLines(command: String): List<String> {
+            val (dataHost, dataPort) = enterPasv()
+            val dataSock = Socket()
+            dataSock.connect(InetSocketAddress(dataHost, dataPort), timeoutMs)
+            dataSock.soTimeout = 30_000
+            val lines = try {
+                val start = sendCommand(command)
+                if (start.first !in 100..199) {
+                    // Some servers answer an empty folder with 450/550 straight away.
+                    if (start.first in 200..299) return emptyList()
+                    throw IOException("FTP $command rechazado (${start.second})")
+                }
+                dataSock.getInputStream().bufferedReader(Charsets.UTF_8).readLines()
+            } finally {
+                runCatching { dataSock.close() }
+            }
+            val done = readReply()
+            if (done.first >= 400) throw IOException("FTP $command incompleto (${done.second})")
+            return lines
+        }
+
         /** Queries RFC 3659 `SIZE` for [leafName] in the current directory; returns null if unsupported. */
         fun remoteSize(leafName: String): Long? = runCatching {
             val reply = sendCommand("SIZE $leafName")
@@ -503,7 +608,7 @@ object FtpBackgroundManager {
         }
 
         private fun readReply(): Pair<Int, String> {
-            val r = BufferedInputStream(socket?.getInputStream() ?: throw IOException("FTP cerrado"))
+            if (socket == null) throw IOException("FTP cerrado")
             val sb = StringBuilder()
             var code = 0
             while (true) {
@@ -534,3 +639,12 @@ object FtpBackgroundManager {
         }
     }
 }
+
+/** Folder names from Unix-style `LIST` lines (`drwxr-xr-x 1 user group 0 Jan 1 00:00 name`). */
+internal fun parseUnixListDirs(lines: List<String>): List<String> =
+    lines.mapNotNull { line ->
+        val trimmed = line.trimEnd()
+        if (!trimmed.startsWith("d")) return@mapNotNull null
+        val parts = trimmed.split(Regex("\\s+"), limit = 9)
+        parts.getOrNull(8)?.takeIf { it.isNotBlank() && it != "." && it != ".." }
+    }.distinct().sorted()

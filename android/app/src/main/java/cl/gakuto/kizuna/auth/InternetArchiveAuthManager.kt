@@ -119,6 +119,43 @@ class InternetArchiveAuthManager(context: Context) {
         verifyAndSave(accessKey, secretKey, cleanCookieHeader(cookieHeader))
     }
 
+    /**
+     * Email + password sign-in through Internet Archive's official xauthn endpoint (the one the
+     * `internetarchive` CLI uses). The password is sent once over HTTPS and never stored: only the
+     * returned IA-S3 keys and login cookies are kept, after the keys pass the same S3 probe as
+     * every other login path.
+     */
+    suspend fun loginWithPassword(email: String, password: String): InternetArchivePasswordLogin.Outcome =
+        withContext(Dispatchers.IO) {
+            val outcome = try {
+                val connection = open(InternetArchivePasswordLogin.LOGIN_URL, "POST").apply {
+                    instanceFollowRedirects = false
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                    setRequestProperty("Accept", "application/json")
+                }
+                try {
+                    connection.outputStream.use {
+                        it.write(InternetArchivePasswordLogin.formBody(email, password).toByteArray(StandardCharsets.UTF_8))
+                    }
+                    val code = connection.responseCode
+                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                    val body = stream?.bufferedReader()?.use { it.readText() }
+                    InternetArchivePasswordLogin.parse(code, body)
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (_: java.net.UnknownHostException) {
+                InternetArchivePasswordLogin.Outcome.Failure(InternetArchivePasswordLogin.FailureKind.NO_INTERNET)
+            } catch (_: java.io.IOException) {
+                InternetArchivePasswordLogin.Outcome.Failure(InternetArchivePasswordLogin.FailureKind.SERVER)
+            }
+            if (outcome !is InternetArchivePasswordLogin.Outcome.Success) return@withContext outcome
+            verifyAndSave(outcome.accessKey, outcome.secretKey, outcome.cookies)
+                ?.let { outcome }
+                ?: InternetArchivePasswordLogin.Outcome.Failure(InternetArchivePasswordLogin.FailureKind.KEYS_NOT_CONFIRMED)
+        }
+
     /** Manual IA-S3 import remains a safe recovery path; user/password are never stored. */
     suspend fun importS3Credentials(accessKey: String, secretKey: String): Session? =
         completeLoginFromPageKeys(accessKey, secretKey, "")

@@ -584,6 +584,35 @@ class PersistentRomLibrary(
         return null
     }
 
+    /** One track file a stored `.cue` needs next to it (found in the folder [persist] wrote it to). */
+    data class CueTrack(val displayName: String, val uri: Uri, val bytes: Long)
+
+    /**
+     * The `.bin` tracks referenced by a stored `.cue`. [persist] keeps them in a game subfolder
+     * next to the cue but does not record them, so whoever copies the game elsewhere (FTP) must
+     * find them here. Empty when [stored] is not a cue or a track is missing.
+     */
+    suspend fun cueTracks(game: GameEntity, stored: StoredRom): List<CueTrack> = withContext(Dispatchers.IO) {
+        if (!stored.displayName.endsWith(".cue", ignoreCase = true)) return@withContext emptyList()
+        val cueText = runCatching {
+            resolver.openInputStream(stored.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+        }.getOrNull() ?: return@withContext emptyList()
+        val refs = RomArchivePreparer.parseCueReferencedFiles(cueText)
+        if (refs.isEmpty()) return@withContext emptyList()
+        val root = DocumentFile.fromTreeUri(appContext, stored.treeUri) ?: return@withContext emptyList()
+        val base = if (preferences.systemRomTreeUri(game.systemId) == stored.treeUri) root else
+            root.findFile(safeFolderName(game.platform.ifBlank { game.systemId }))?.takeIf { it.isDirectory } ?: root
+        val bundle = listOf(stored.displayName.substringBeforeLast('.'), game.title)
+            .map(::safeFolderName)
+            .firstNotNullOfOrNull { name -> base.findFile(name)?.takeIf { it.isDirectory } }
+            ?: return@withContext emptyList()
+        val tracks = refs.map { ref ->
+            val doc = bundle.findFile(safeFileName(ref))?.takeIf { it.isFile } ?: return@withContext emptyList()
+            CueTrack(displayName = doc.name ?: ref, uri = doc.uri, bytes = doc.length())
+        }
+        tracks
+    }
+
     private fun canRead(uri: Uri): Boolean = runCatching {
         resolver.openAssetFileDescriptor(uri, "r")?.use { descriptor -> descriptor.fileDescriptor.valid() } == true
     }.getOrDefault(false)

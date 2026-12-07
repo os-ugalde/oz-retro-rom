@@ -121,6 +121,7 @@ import cl.gakuto.kizuna.ui.compose.screens.FtpConfigModal
 import cl.gakuto.kizuna.ui.compose.screens.HylianExploreScreen
 import cl.gakuto.kizuna.ui.compose.screens.HylianSettingsScreen
 import cl.gakuto.kizuna.ui.compose.screens.MoodPickerDialog
+import cl.gakuto.kizuna.ui.compose.screens.OzRetroArchSetupScreen
 import cl.gakuto.kizuna.ui.compose.screens.OzHomeScreen
 import cl.gakuto.kizuna.ui.compose.screens.OzLibraryScreen
 import cl.gakuto.kizuna.ui.compose.screens.OzSearchAddScreen
@@ -722,7 +723,11 @@ private fun OzNavHost(
             HylianSettingsScreen(
                 viewModel = viewModel,
                 onOpenFtpConfig = onOpenFtpConfig,
+                onOpenRetroArchSetup = { navController.navigate("setup-retroarch") },
             )
+        }
+        composable("setup-retroarch") {
+            OzRetroArchSetupScreen(onBack = navController::popBackStack)
         }
         composable("saga/{id}") { entry ->
             val sagaId = entry.arguments?.getString("id").orEmpty()

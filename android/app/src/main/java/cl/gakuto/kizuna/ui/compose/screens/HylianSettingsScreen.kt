@@ -6,6 +6,10 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import android.widget.Toast
+import cl.gakuto.kizuna.ui.compose.components.KeyTestResult
+import cl.gakuto.kizuna.ui.compose.components.SteamGridKeyCheck
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -33,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Layers
@@ -115,6 +120,7 @@ private val GEMINI_MODELS = listOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini
 fun HylianSettingsScreen(
     viewModel: OzViewModel,
     onOpenFtpConfig: () -> Unit,
+    onOpenRetroArchSetup: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val shellLayout = LocalOzShellLayout.current
@@ -181,6 +187,9 @@ fun HylianSettingsScreen(
     val savedHubToken by viewModel.pcHubToken.collectAsStateWithLifecycle()
     var hubTokenInput by remember(savedHubToken) { mutableStateOf(savedHubToken) }
     var steamGridDraft by remember { mutableStateOf(viewModel.preferences.steamGridDbApiKey) }
+    var sgdbStatus by remember { mutableStateOf<SettingsStatus?>(null) }
+    var sgdbTesting by remember { mutableStateOf(false) }
+    val settingsScope = rememberCoroutineScope()
     var geminiDraft by remember(geminiKeyFlow) { mutableStateOf(geminiKeyFlow) }
     var overlayEnabled by remember { mutableStateOf(viewModel.preferences.inGameOverlayEnabled) }
 
@@ -420,7 +429,29 @@ fun HylianSettingsScreen(
                 }
                 SettingsCategory.EMULATORS -> {
                     item {
-                        var globalShader by remember(prefsRev) { mutableStateOf(viewModel.preferences.retroShaderPreset) }
+                        SettingsSectionBlock(
+                            title = "Preparar RetroArch",
+                            subtitle = "Revisa paso a paso que todo esté listo para jugar",
+                        ) {
+                            Text(
+                                text = "Comprueba RetroArch, los permisos, si RetroArch responde a OZ, el shader .slangp en disco y los núcleos de tus consolas.",
+                                style = OzTypography.body.copy(fontSize = 12.sp),
+                                color = OzColors.TextSecondary,
+                            )
+                            OzHudButton(
+                                text = "Abrir asistente",
+                                leadingVector = Icons.Rounded.DisplaySettings,
+                                primary = true,
+                                compact = isWide,
+                                onClick = onOpenRetroArchSetup,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    item {
+                        var globalShader by remember(prefsRev) {
+                            mutableStateOf(viewModel.preferences.retroShaderPreset.takeIf { viewModel.preferences.hasGlobalShaderChoice })
+                        }
                         var globalAspect by remember(prefsRev) { mutableStateOf(viewModel.preferences.retroAspectPreset) }
                         var selectedConsoleForVideo by remember { mutableStateOf("ps1") }
                         val lifecycleOwner = LocalLifecycleOwner.current
@@ -460,7 +491,7 @@ fun HylianSettingsScreen(
                         SettingsSectionBlock(
                             title = "Video, Shaders y Aspecto (RetroArch Vulkan)",
                             subtitle = "Se aplica automáticamente al lanzar RetroArch (.slangp + aspecto + UDP)",
-                            statusBadge = globalShader.shortLabel to OzColors.AccentPrimary,
+                            statusBadge = (globalShader?.shortLabel ?: cl.gakuto.kizuna.launch.ResolvedRetroVideoProfile.RETROARCH_SHADER_SHORT_LABEL) to OzColors.AccentPrimary,
                         ) {
                             SettingsFieldLabel("ACCESO A RETROARCH/CONFIG")
                             if (hasAllFilesAccess) {
@@ -522,6 +553,18 @@ fun HylianSettingsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                item(key = "retroarch-core-preset") {
+                                    OzHudChip(
+                                        label = cl.gakuto.kizuna.launch.ResolvedRetroVideoProfile.RETROARCH_SHADER_LABEL,
+                                        selected = globalShader == null,
+                                        compact = true,
+                                        onClick = {
+                                            globalShader = null
+                                            viewModel.preferences.clearGlobalShaderChoice()
+                                            prefsRev += 1
+                                        },
+                                    )
+                                }
                                 items(RetroShaderPreset.entries, key = { it.id }) { preset ->
                                     OzHudChip(
                                         label = preset.label,
@@ -819,26 +862,49 @@ fun HylianSettingsScreen(
                 SettingsCategory.APIS -> {
                     // 1. SteamGridDB API
                     item {
-                        val hasSgdb = viewModel.preferences.steamGridDbApiKey.isNotBlank()
+                        val savedSgdbKey = remember(prefsRev) { viewModel.preferences.steamGridDbApiKey }
+                        val hasSgdb = savedSgdbKey.isNotBlank()
                         SettingsSectionBlock(
                             title = "SteamGridDB API",
                             subtitle = "Logos oficiales, fanarts panorámicos e íconos 3DS",
-                            statusBadge = if (hasSgdb) "ACTIVA" to OzColors.Positive else "SIN API KEY" to OzColors.Warning,
+                            statusBadge = if (hasSgdb) "Activa" to OzColors.Positive else "Sin API key" to OzColors.Warning,
                         ) {
                             OzHudSearchField(
                                 value = steamGridDraft,
-                                onValueChange = { steamGridDraft = it },
+                                onValueChange = {
+                                    steamGridDraft = it
+                                    sgdbStatus = null
+                                },
                                 placeholder = "Pega tu API Key de SteamGridDB…",
-                                onClear = if (steamGridDraft.isNotBlank()) ({ steamGridDraft = "" }) else null,
+                                onClear = if (steamGridDraft.isNotBlank()) ({ steamGridDraft = ""; sgdbStatus = null }) else null,
+                                leadingIcon = Icons.Rounded.Key,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 OzHudButton(
-                                    text = "Guardar Key",
+                                    text = if (sgdbTesting) "Probando…" else "Guardar Key",
                                     primary = true,
                                     compact = true,
+                                    enabled = !sgdbTesting && steamGridDraft.isNotBlank(),
                                     onClick = {
-                                        viewModel.preferences.steamGridDbApiKey = steamGridDraft.trim()
+                                        val key = steamGridDraft.trim()
+                                        steamGridDraft = key
+                                        viewModel.preferences.steamGridDbApiKey = key
                                         prefsRev += 1
+                                        if (viewModel.preferences.steamGridDbApiKey != key) {
+                                            sgdbStatus = SettingsStatus("No se pudo guardar la clave en este equipo. Inténtalo de nuevo.", false)
+                                        } else {
+                                            sgdbTesting = true
+                                            sgdbStatus = SettingsStatus("Guardada. Probándola con SteamGridDB…", null)
+                                            settingsScope.launch {
+                                                val result = SteamGridKeyCheck.test(key)
+                                                sgdbTesting = false
+                                                sgdbStatus = when (result) {
+                                                    KeyTestResult.Ok -> SettingsStatus("Guardada y funciona ✓ Se usará para logos, fondos y carátulas que Libretro no tenga.", true)
+                                                    is KeyTestResult.Invalid -> SettingsStatus("Guardada, pero ${result.reason}", false)
+                                                    is KeyTestResult.Unverified -> SettingsStatus("Guardada. ${result.reason} Se probará al buscar carátulas.", null)
+                                                }
+                                            }
+                                        }
                                     },
                                     modifier = Modifier.weight(1f),
                                 )
@@ -846,10 +912,23 @@ fun HylianSettingsScreen(
                                     text = "Limpiar",
                                     primary = false,
                                     compact = true,
+                                    enabled = !sgdbTesting,
                                     onClick = {
                                         steamGridDraft = ""
                                         viewModel.preferences.steamGridDbApiKey = ""
                                         prefsRev += 1
+                                        sgdbStatus = SettingsStatus("Clave borrada.", null)
+                                    },
+                                )
+                            }
+                            sgdbStatus?.let { status ->
+                                Text(
+                                    text = status.text,
+                                    style = OzTypography.meta,
+                                    color = when (status.ok) {
+                                        true -> OzColors.Positive
+                                        false -> OzColors.Warning
+                                        null -> OzColors.TextSecondary
                                     },
                                 )
                             }
@@ -902,6 +981,7 @@ fun HylianSettingsScreen(
                                 onValueChange = { geminiDraft = it },
                                 placeholder = "Pega tu Gemini API Key (AIza…)",
                                 onClear = if (geminiDraft.isNotBlank()) ({ geminiDraft = "" }) else null,
+                                leadingIcon = Icons.Rounded.Key,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 OzHudButton(
@@ -990,74 +1070,66 @@ fun HylianSettingsScreen(
                         }
                     }
                     item {
-                        val primaryFtp = ftpTargets.firstOrNull()
-                        val updatePrimaryTarget: ((cl.gakuto.kizuna.ftp.FtpTargetConfig) -> cl.gakuto.kizuna.ftp.FtpTargetConfig) -> Unit = { transform ->
-                            val list = ftpTargets.toMutableList()
-                            if (list.isNotEmpty()) {
-                                list[0] = transform(list[0])
-                                viewModel.saveFtpTargets(list)
-                            }
-                        }
+                        var ftpTestResults by remember { mutableStateOf<Map<String, SettingsStatus>>(emptyMap()) }
+                        var ftpTestingId by remember { mutableStateOf<String?>(null) }
                         SettingsSectionBlock(
-                            title = "Servidor FTP y Rutas por Consola",
-                            subtitle = if (primaryFtp != null) {
-                                "${primaryFtp.name} · ${primaryFtp.host}:${primaryFtp.port}"
-                            } else {
-                                "Sin servidores FTP configurados"
+                            title = "Enviar a consola (FTP)",
+                            subtitle = when (ftpTargets.size) {
+                                0 -> "Sin consolas. Agrega una."
+                                1 -> "1 consola"
+                                else -> "${ftpTargets.size} consolas"
                             },
                         ) {
-                            if (primaryFtp != null) {
-                                Text(
-                                    text = "Base: ${primaryFtp.basePath}\n" +
-                                        "PS1: ${primaryFtp.resolveRemoteDir("ps1")}\n" +
-                                        "Dreamcast: ${primaryFtp.resolveRemoteDir("dreamcast")}",
-                                    style = OzTypography.meta.copy(fontSize = 11.5.sp),
-                                    color = OzColors.TextSecondary,
-                                )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    OzHudButton(
-                                        text = "EmuELEC",
-                                        primary = false,
-                                        compact = true,
-                                        onClick = {
-                                            updatePrimaryTarget { cur ->
-                                                cur.copy(
-                                                    basePath = cl.gakuto.kizuna.ftp.FtpTargetConfig.EMUELEC_DEFAULT_BASE,
-                                                ).withConsoleOverride("ps1", "${cl.gakuto.kizuna.ftp.FtpTargetConfig.EMUELEC_DEFAULT_BASE}/psx")
-                                                    .withConsoleOverride("dreamcast", "${cl.gakuto.kizuna.ftp.FtpTargetConfig.EMUELEC_DEFAULT_BASE}/dreamcast")
-                                            }
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    OzHudButton(
-                                        text = "PS1 DuckStation",
-                                        primary = false,
-                                        compact = true,
-                                        onClick = {
-                                            updatePrimaryTarget { cur ->
-                                                cur.withConsoleOverride("ps1", cl.gakuto.kizuna.ftp.FtpTargetConfig.DUCKSTATION_PS1_PATH)
-                                            }
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    OzHudButton(
-                                        text = "DC Resonance",
-                                        primary = false,
-                                        compact = true,
-                                        onClick = {
-                                            updatePrimaryTarget { cur ->
-                                                cur.withConsoleOverride("dreamcast", cl.gakuto.kizuna.ftp.FtpTargetConfig.RESONANCE_DREAMCAST_PATH)
-                                            }
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
+                            ftpTargets.forEach { target ->
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = buildString {
+                                                append(target.name).append(" · ")
+                                                append(target.host.ifBlank { "falta la IP" })
+                                                append(" · ")
+                                                append(target.basePath.ifBlank { "falta la carpeta" })
+                                            },
+                                            style = OzTypography.meta.copy(fontSize = 11.5.sp),
+                                            color = if (target.isReady) OzColors.TextSecondary else OzColors.Warning,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (target.host.isNotBlank()) {
+                                            OzHudButton(
+                                                text = if (ftpTestingId == target.id) "Probando…" else "Probar consola",
+                                                primary = false,
+                                                compact = true,
+                                                enabled = ftpTestingId == null,
+                                                onClick = {
+                                                    ftpTestingId = target.id
+                                                    settingsScope.launch {
+                                                        val (ok, msg) = cl.gakuto.kizuna.ftp.FtpBackgroundManager.testTarget(target)
+                                                        ftpTestingId = null
+                                                        ftpTestResults = ftpTestResults + (target.id to SettingsStatus(msg, ok))
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
+                                    ftpTestResults[target.id]?.let { status ->
+                                        Text(
+                                            text = status.text,
+                                            style = OzTypography.meta.copy(fontSize = 11.sp),
+                                            color = when (status.ok) {
+                                                true -> OzColors.Positive
+                                                false -> OzColors.Warning
+                                                null -> OzColors.TextSecondary
+                                            },
+                                        )
+                                    }
                                 }
                             }
                             OzHudButton(
-                                text = "Configurar servidor FTP y carpetas (${ftpTargets.size})",
+                                text = if (ftpTargets.isEmpty()) "Agregar consola" else "Configurar",
                                 primary = true,
                                 compact = isWide,
                                 onClick = onOpenFtpConfig,
@@ -1333,3 +1405,6 @@ private fun SettingsToggleRow(
         )
     }
 }
+
+/** One-line result under a settings action. [ok]: true = success, false = problem, null = neutral. */
+private data class SettingsStatus(val text: String, val ok: Boolean?)

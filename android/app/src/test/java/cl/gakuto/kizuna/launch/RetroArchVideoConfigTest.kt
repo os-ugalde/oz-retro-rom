@@ -142,4 +142,26 @@ class RetroArchVideoConfigTest {
         )
         assertEquals(null, RetroArchConfigBuilder.buildSlangpReference(dataDir, RetroShaderPreset.NONE))
     }
+
+    @Test
+    fun crtRoyaleSnesPresetPointsAtRetroArchShaders() {
+        assertEquals(
+            "$dataDir/shaders/shaders_slang/presets/crt-royale-fast/crt-royale-fast-ntsc-composite-aperture-snes.slangp",
+            RetroArchConfigBuilder.resolveShaderPath(dataDir, RetroShaderPreset.CRT_ROYALE_FAST_SNES),
+        )
+    }
+
+    @Test
+    fun withoutAnOzChoiceNoShaderKeysAreWrittenSoTheCorePresetRules() {
+        val overrides = RetroArchConfigBuilder.buildOverrides(
+            dataDir = dataDir,
+            shader = RetroShaderPreset.NONE,
+            aspect = RetroAspectPreset.CORE_PROVIDED,
+            includeShader = false,
+        )
+        assertFalse(overrides.keys.any { it.startsWith("video_shader") || it == "video_smooth" })
+        assertEquals("true", overrides["network_cmd_enable"])
+        val profile = ResolvedRetroVideoProfile(RetroShaderPreset.NONE, RetroAspectPreset.CORE_PROVIDED, "RetroArch", "Global", shaderFromOz = false)
+        assertEquals("Preset de RetroArch (núcleo)", profile.shaderLabel)
+    }
 }
