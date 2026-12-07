@@ -665,10 +665,6 @@ class AppPreferences(context: Context) {
         get() = settingsStore.getBoolean(KEY_OVERLAY_AUTO_PAUSE, true)
         set(value) = settingsStore.putBoolean(KEY_OVERLAY_AUTO_PAUSE, value)
 
-    var overlayTouchPillVisible: Boolean
-        get() = settingsStore.getBoolean(KEY_OVERLAY_TOUCH_PILL, true)
-        set(value) = settingsStore.putBoolean(KEY_OVERLAY_TOUCH_PILL, value)
-
     /** Active UI & translation language (ES, EN, ZH, JA, DE, FR). */
     var appLanguage: AppLanguage
         get() = AppLanguage.fromCode(settingsStore.getString(KEY_APP_LANGUAGE, AppLanguage.ES.code))
@@ -679,10 +675,45 @@ class AppPreferences(context: Context) {
         get() = settingsStore.getString(KEY_CUSTOM_LOADING_GIF_URI, null)?.takeIf { it.isNotBlank() }
         set(value) = settingsStore.putString(KEY_CUSTOM_LOADING_GIF_URI, value?.trim()?.takeIf { it.isNotBlank() })
 
-    /** Overlay collapsed handle mode: DISCREET (default edge tab), HIDDEN (notification/hotkey only), PILL (full badge). */
-    var overlayPillMode: String
-        get() = settingsStore.getString(KEY_OVERLAY_PILL_MODE, "DISCREET").orEmpty().ifBlank { "DISCREET" }
-        set(value) = settingsStore.putString(KEY_OVERLAY_PILL_MODE, value.trim())
+    /** Side of the screen the floating OZ button snaps to: true = left, false = right. */
+    var overlayButtonOnLeft: Boolean
+        get() = settingsStore.getBoolean(KEY_OVERLAY_BUTTON_LEFT, false)
+        set(value) = settingsStore.putBoolean(KEY_OVERLAY_BUTTON_LEFT, value)
+
+    /** Vertical position of the floating OZ button as a fraction of the free screen height. */
+    var overlayButtonY: Float
+        get() = settingsStore.getString(KEY_OVERLAY_BUTTON_Y, "0.30")?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 0.30f
+        set(value) = settingsStore.putString(KEY_OVERLAY_BUTTON_Y, value.coerceIn(0f, 1f).toString())
+
+    /** Per-orientation floating OZ button memory (Antigravity Signature). */
+    fun overlayButtonOnLeftFor(landscape: Boolean): Boolean {
+        val key = if (landscape) KEY_OVERLAY_BUTTON_LEFT_LAND else KEY_OVERLAY_BUTTON_LEFT_PORT
+        return if (settingsStore.contains(key)) settingsStore.getBoolean(key, false) else overlayButtonOnLeft
+    }
+
+    fun overlayButtonYFor(landscape: Boolean): Float {
+        val key = if (landscape) KEY_OVERLAY_BUTTON_Y_LAND else KEY_OVERLAY_BUTTON_Y_PORT
+        return settingsStore.getString(key, null)?.toFloatOrNull()?.coerceIn(0f, 1f) ?: overlayButtonY
+    }
+
+    fun saveOverlayButtonPositionFor(landscape: Boolean, onLeft: Boolean, yFraction: Float) {
+        val clamped = yFraction.coerceIn(0f, 1f)
+        overlayButtonOnLeft = onLeft
+        overlayButtonY = clamped
+        val leftKey = if (landscape) KEY_OVERLAY_BUTTON_LEFT_LAND else KEY_OVERLAY_BUTTON_LEFT_PORT
+        val yKey = if (landscape) KEY_OVERLAY_BUTTON_Y_LAND else KEY_OVERLAY_BUTTON_Y_PORT
+        settingsStore.putBoolean(leftKey, onLeft)
+        settingsStore.putString(yKey, clamped.toString())
+    }
+
+    /**
+     * Opacity of the floating OZ button after a few seconds untouched. It never goes below
+     * [OVERLAY_BUTTON_MIN_IDLE_ALPHA]: the button is the way into the menu, so it can't vanish.
+     */
+    var overlayButtonIdleAlpha: Float
+        get() = settingsStore.getString(KEY_OVERLAY_BUTTON_IDLE_ALPHA, "0.45")?.toFloatOrNull()
+            ?.coerceIn(OVERLAY_BUTTON_MIN_IDLE_ALPHA, 1f) ?: 0.45f
+        set(value) = settingsStore.putString(KEY_OVERLAY_BUTTON_IDLE_ALPHA, value.coerceIn(OVERLAY_BUTTON_MIN_IDLE_ALPHA, 1f).toString())
 
     /**
      * Last real evidence about RetroArch's command port: "ok" (GET_STATUS answered during a game)
@@ -948,8 +979,14 @@ class AppPreferences(context: Context) {
         internal const val KEY_GAME_ASPECT_PRESET = "game_aspect_preset_"
         internal const val KEY_OVERLAY_BACKDROP_OPACITY = "overlay_backdrop_opacity"
         internal const val KEY_OVERLAY_AUTO_PAUSE = "overlay_auto_pause"
-        internal const val KEY_OVERLAY_TOUCH_PILL = "overlay_touch_pill"
-        internal const val KEY_OVERLAY_PILL_MODE = "overlay_pill_mode"
+        internal const val KEY_OVERLAY_BUTTON_LEFT = "overlay_button_left"
+        internal const val KEY_OVERLAY_BUTTON_Y = "overlay_button_y"
+        internal const val KEY_OVERLAY_BUTTON_LEFT_LAND = "overlay_button_left_land"
+        internal const val KEY_OVERLAY_BUTTON_Y_LAND = "overlay_button_y_land"
+        internal const val KEY_OVERLAY_BUTTON_LEFT_PORT = "overlay_button_left_port"
+        internal const val KEY_OVERLAY_BUTTON_Y_PORT = "overlay_button_y_port"
+        internal const val KEY_OVERLAY_BUTTON_IDLE_ALPHA = "overlay_button_idle_alpha"
+        const val OVERLAY_BUTTON_MIN_IDLE_ALPHA = 0.30f
         internal const val KEY_RA_COMMANDS_LAST_RESULT = "ra_commands_last_result"
         internal const val KEY_RA_COMMANDS_LAST_AT = "ra_commands_last_at"
         const val RA_COMMANDS_OK = "ok"

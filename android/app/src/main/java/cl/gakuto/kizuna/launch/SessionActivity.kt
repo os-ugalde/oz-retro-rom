@@ -1766,6 +1766,8 @@ class SessionActivity : AppCompatActivity() {
                 coreName = coreName,
                 shaderLabel = videoProfile.shaderLabel,
                 aspectLabel = videoProfile.aspect.label,
+                retroArchDataDir = retroArchManager.retroArchDataDir(packageName),
+                romBaseName = File(entry.absolutePath).nameWithoutExtension,
             )
             retroPreparationViewModel.processing("open", "Esperando a que RetroArch muestre el juego…")
             watchRetroArchOpened(packageName, coreName, launch)

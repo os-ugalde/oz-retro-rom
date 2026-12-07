@@ -45,7 +45,7 @@ enum class RetroShaderPreset(
         id = "ZFAST_CRT",
         label = "Zfast CRT (ligero)",
         shortLabel = "Zfast CRT",
-        slangRelativePath = "shaders/shaders_slang/crt/zfast_crt.slangp",
+        slangRelativePath = "shaders/shaders_slang/crt/zfast-crt.slangp",
         videoSmooth = false,
     ),
     CRT_LOTTES(
@@ -230,6 +230,25 @@ object RetroArchConfigBuilder {
         return "$cleanRoot/$relative"
     }
 
+    /** RetroArch's own per-core preset file (what "Preset de RetroArch (núcleo)" means). */
+    fun corePresetPath(externalStorageRoot: String, coreName: String): String {
+        val dir = coreOverrideDirectoryName(coreName)
+        return "${externalStorageRoot.trim().trimEnd('/')}/RetroArch/config/$dir/$dir.slangp"
+    }
+
+    /**
+     * Shaders the in-game pill can switch live with `SET_SHADER`.
+     */
+    fun liveShaderOptions(dataDir: String, corePresetPath: String?): List<LiveShaderOption> = buildList {
+        if (corePresetPath != null) {
+            add(LiveShaderOption(LiveShaderOption.CORE_PRESET_ID, ResolvedRetroVideoProfile.RETROARCH_SHADER_LABEL, corePresetPath))
+        }
+        add(LiveShaderOption(RetroShaderPreset.NONE.id, RetroShaderPreset.NONE.label, path = null))
+        RetroShaderPreset.entries.forEach { preset ->
+            resolveShaderPath(dataDir, preset)?.let { add(LiveShaderOption(preset.id, preset.label, it)) }
+        }
+    }
+
     fun buildOverrides(
         dataDir: String,
         shader: RetroShaderPreset,
@@ -281,5 +300,12 @@ object RetroArchConfigBuilder {
         }
 
         return out.toString()
+    }
+}
+
+/** One live shader choice for the in-game pill. [path] null means "turn shaders off" (bare `SET_SHADER`). */
+data class LiveShaderOption(val id: String, val label: String, val path: String?) {
+    companion object {
+        const val CORE_PRESET_ID = "RETROARCH_CORE"
     }
 }

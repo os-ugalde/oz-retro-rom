@@ -29,6 +29,46 @@ class RetroArchNetworkCommandsTest {
             sentCommands += RetroArchNetworkCommands.GET_STATUS
             return statusToReturn
         }
+
+        var replyToReturn: String? = null
+
+        override suspend fun sendAndListen(command: String, timeoutMs: Int): UdpExchange {
+            sentCommands += command
+            return UdpExchange(sent = true, reply = replyToReturn)
+        }
+    }
+
+    private val playing = RetroArchNetworkCommands.RetroArchStatus(RetroArchNetworkCommands.PlaybackState.PLAYING)
+
+    @Test
+    fun `applyShader sends SET_SHADER and treats silence as loaded`() = runBlocking {
+        val client = FakeUdpClient(statusToReturn = playing)
+        val result = OverlayCommandCoordinator(client).applyShader("/data/user/0/com.retroarch/shaders/shaders_slang/crt/crt-geom.slangp")
+        assertEquals(LiveShaderResult.Loaded, result)
+        assertEquals("SET_SHADER /data/user/0/com.retroarch/shaders/shaders_slang/crt/crt-geom.slangp", client.sentCommands.last())
+    }
+
+    @Test
+    fun `applyShader with null path sends bare SET_SHADER`() = runBlocking {
+        val client = FakeUdpClient(statusToReturn = playing)
+        OverlayCommandCoordinator(client).applyShader(null)
+        assertEquals("SET_SHADER", client.sentCommands.last())
+    }
+
+    @Test
+    fun `applyShader reports RetroArch error reply`() = runBlocking {
+        val client = FakeUdpClient(statusToReturn = playing).apply {
+            replyToReturn = "SET_SHADER ERROR no shader preset at /x.slangp"
+        }
+        val result = OverlayCommandCoordinator(client).applyShader("/x.slangp")
+        assertEquals(LiveShaderResult.Rejected("no shader preset at /x.slangp"), result)
+    }
+
+    @Test
+    fun `applyShader does nothing when RetroArch is not listening`() = runBlocking {
+        val client = FakeUdpClient(statusToReturn = null)
+        assertEquals(LiveShaderResult.NotListening, OverlayCommandCoordinator(client).applyShader("/x.slangp"))
+        assertFalse(client.sentCommands.any { it.startsWith("SET_SHADER") })
     }
 
     @Test

@@ -1,28 +1,47 @@
 package cl.gakuto.kizuna.ui.compose.overlay
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,93 +50,81 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DisplaySettings
-import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import coil3.request.crossfade
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cl.gakuto.kizuna.ui.compose.components.OzBrandEmblem
-import cl.gakuto.kizuna.ui.compose.components.OzHudButton
-import cl.gakuto.kizuna.ui.compose.components.OzHudChip
-import cl.gakuto.kizuna.ui.compose.components.OzHudTag
-import cl.gakuto.kizuna.ui.compose.components.OzHudToggle
-import cl.gakuto.kizuna.ui.compose.components.ozHudBorderBrush
+import cl.gakuto.kizuna.launch.LiveShaderOption
 import cl.gakuto.kizuna.ui.compose.components.ozNeonGlow
 import cl.gakuto.kizuna.ui.compose.theme.ConsolePalette
 import cl.gakuto.kizuna.ui.compose.theme.OzColors
 import cl.gakuto.kizuna.ui.compose.theme.OzTypography
 
-enum class OzOverlayTab { SAVE_STATES, VIDEO_DISPLAY, SESSION_TUNING, CONTROLS }
-
-enum class OzVideoSignalPreset(val label: String) {
-    RF("RF"),
-    COMPOSITE("Compuesto"),
-    S_VIDEO("S-Video"),
-    RGB("RGB"),
+/** Sub-panels reached from the main grid. Null = the grid itself. */
+enum class OzOverlayPanel(val title: String) {
+    SAVE("Guardar partida"),
+    LOAD("Cargar partida"),
+    SHADERS("Shaders"),
+    SESSION("Ajustes del menú"),
+    CONTROLS("Mando y botón OZ"),
 }
 
-enum class OzShaderPreset(val label: String) {
-    ZFAST_CRT("Zfast-CRT"),
-    CRT_EASYMODE("CRT-Easymode"),
-    CRT_GEOM("CRT-Geom"),
-    CRT_ROYALE("CRT-Royale"),
-    CRT_HYLLIAN("CRT-HyLLian"),
-    NONE("Sin Shader"),
-}
+/** Actions whose result is shown on their own button. */
+enum class OzOverlayAction { SAVE, LOAD, SHADER, SCREENSHOT, FAST_FORWARD, MUTE }
 
-enum class OzAspectRatioPreset(val label: String) {
-    CORE_PROVIDED("Original"),
-    RATIO_4_3("4:3"),
-    INTEGER_PIXEL("Entero (Pixel)"),
-    FULL_SCREEN("Pantalla completa"),
-}
+enum class OzFeedbackKind { SENDING, DONE, SENT, FAILED }
 
-enum class OzOverlayPillMode(val label: String) {
-    DISCREET("Discreta"),
-    HIDDEN("Oculta"),
-    PILL("Píldora OZ"),
-}
-
-enum class OzScreenScalePreset(val label: String) {
-    COMPACT_90("90%"),
-    STANDARD_100("100%"),
-    FULL_EDGE("Completa"),
-}
+/**
+ * Result shown on a button after pressing it. DONE only when OZ could confirm it (e.g. RetroArch
+ * still answered after SET_SHADER); SENT when the command left but RetroArch gives no receipt.
+ */
+@Immutable
+data class OzActionFeedback(val kind: OzFeedbackKind, val text: String)
 
 @Immutable
 data class OzSaveSlotUi(
@@ -125,6 +132,7 @@ data class OzSaveSlotUi(
     val label: String,
     val timestampLabel: String,
     val occupied: Boolean,
+    val thumbnailPath: String? = null,
 )
 
 @Immutable
@@ -134,604 +142,520 @@ data class OzInGameOverlayState(
     val systemId: String = "snes",
     val coreName: String = "snes9x",
     val activeSlot: Int = 1,
-    val activeTab: OzOverlayTab = OzOverlayTab.SAVE_STATES,
+    val openPanel: OzOverlayPanel? = null,
+    /** General message that doesn't belong to one button (e.g. RetroArch not answering). */
     val statusBanner: String? = null,
     val backdropOpacity: Float = 0.80f,
     val autoPauseOnMenu: Boolean = true,
     val fastForwardEnabled: Boolean = false,
     val audioMuted: Boolean = false,
-    val touchPillVisible: Boolean = true,
-    val pillMode: OzOverlayPillMode = OzOverlayPillMode.DISCREET,
-    val videoSignalPreset: OzVideoSignalPreset = OzVideoSignalPreset.RGB,
-    val shaderPreset: OzShaderPreset = OzShaderPreset.CRT_GEOM,
-    val aspectRatioPreset: OzAspectRatioPreset = OzAspectRatioPreset.RATIO_4_3,
+    /** The panel slides in from the side where the OZ button rests. */
+    val buttonOnLeft: Boolean = false,
+    val feedback: Map<OzOverlayAction, OzActionFeedback> = emptyMap(),
+    /** Shaders that can be switched live with SET_SHADER (built by the service from real paths). */
+    val liveShaders: List<LiveShaderOption> = emptyList(),
+    /** Id of the live shader OZ last loaded successfully this session; null = launch profile. */
+    val activeLiveShaderId: String? = null,
     val activeShaderLabel: String = "",
+    /** Honest result of sending the launch shader ("enviado", or why not). Empty = nothing to report. */
+    val shaderApplyMessage: String = "",
     val activeAspectLabel: String = "",
-    val screenScalePreset: OzScreenScalePreset = OzScreenScalePreset.STANDARD_100,
     val saveSlots: List<OzSaveSlotUi> = defaultSaveSlots(),
 ) {
     companion object {
-        fun defaultSaveSlots(): List<OzSaveSlotUi> = listOf(
-            OzSaveSlotUi(slot = 1, label = "Slot 1", timestampLabel = "Sin datos", occupied = false),
-            OzSaveSlotUi(slot = 2, label = "Slot 2", timestampLabel = "Sin datos", occupied = false),
-            OzSaveSlotUi(slot = 3, label = "Slot 3", timestampLabel = "Sin datos", occupied = false),
-            OzSaveSlotUi(slot = 4, label = "Slot 4", timestampLabel = "Sin datos", occupied = false),
-        )
-    }
-}
-
-/**
- * Discreet translucent Oz emblem edge-pill floating over RetroArch when the command deck is collapsed.
- */
-@Composable
-fun OzOverlayFloatingPill(
-    onExpand: () -> Unit,
-    pillMode: OzOverlayPillMode = OzOverlayPillMode.DISCREET,
-    minimalHandle: Boolean = false,
-    modifier: Modifier = Modifier,
-) {
-    val effectiveMode = if (minimalHandle) OzOverlayPillMode.DISCREET else pillMode
-    when (effectiveMode) {
-        OzOverlayPillMode.HIDDEN -> {
-            // Zero visual distraction over gameplay; still accessible via notification or shortcut
-            Spacer(modifier = modifier.size(1.dp))
-            return
-        }
-        OzOverlayPillMode.DISCREET -> {
-            // Ultra-slim translucent edge handle that never blocks game HUD
-            Box(
-                modifier = modifier
-                    .size(width = 10.dp, height = 42.dp)
-                    .clip(RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp))
-                    .background(OzColors.AccentPrimary.copy(alpha = 0.34f))
-                    .clickable(onClick = onExpand),
-            )
-            return
-        }
-        OzOverlayPillMode.PILL -> {
-            val pillShape = remember { RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp) }
-            Row(
-                modifier = modifier
-                    .clip(pillShape)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                OzColors.SurfaceElevated.copy(alpha = 0.82f),
-                                OzColors.Bg.copy(alpha = 0.72f),
-                            ),
-                        ),
-                    )
-                    .clickable(onClick = onExpand)
-                    .padding(start = 5.dp, end = 7.dp, top = 5.dp, bottom = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                OzBrandEmblem(
-                    size = 24.dp,
-                    circular = true,
-                    glow = false,
-                    contentDescription = "Abrir menú Oz",
-                )
-                Text(
-                    text = "OZ",
-                    style = OzTypography.hudTag.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
-                    color = OzColors.TextPrimary.copy(alpha = 0.90f),
-                )
-            }
+        fun defaultSaveSlots(): List<OzSaveSlotUi> = (1..4).map { slot ->
+            OzSaveSlotUi(slot = slot, label = "Slot $slot", timestampLabel = "Vacío", occupied = false)
         }
     }
 }
 
 /**
- * Interactive Oz In-Game Command Deck rendered over RetroArch.
- * Uses clean dark glassmorphic layering with specular 1dp hairline rim (works identically on API < 33 and headless Roborazzi).
+ * OZ's pause menu over RetroArch. Landscape: a panel that slides in from the side of the OZ
+ * button, leaving the game visible. Portrait: a sheet that rises from the bottom. The main view
+ * is "Reanudar" plus a grid of action tiles; each tile opens its sub-panel or acts directly and
+ * shows its own result. Gamepad: D-pad + A, B goes back one level and closes from the top.
  */
 @Composable
 fun OzInGameMenuContent(
     state: OzInGameOverlayState,
     onResume: () -> Unit,
-    onSelectSlot: (Int) -> Unit,
+    onOpenPanel: (OzOverlayPanel?) -> Unit,
     onQuickSave: (Int) -> Unit,
     onQuickLoad: (Int) -> Unit,
     onScreenshot: () -> Unit,
-    onSelectTab: (OzOverlayTab) -> Unit,
     onExitToOz: () -> Unit,
     onBackdropOpacityChange: (Float) -> Unit = {},
     onToggleAutoPause: (Boolean) -> Unit = {},
     onToggleFastForward: (Boolean) -> Unit = {},
     onToggleMute: (Boolean) -> Unit = {},
-    onToggleTouchPill: (Boolean) -> Unit = {},
-    onSelectVideoSignal: (OzVideoSignalPreset) -> Unit = {},
-    onSelectShader: (OzShaderPreset) -> Unit = {},
-    onSelectAspectRatio: (OzAspectRatioPreset) -> Unit = {},
-    onSelectScreenScale: (OzScreenScalePreset) -> Unit = {},
-    onPrevShader: () -> Unit = {},
-    onNextShader: () -> Unit = {},
+    onSelectLiveShader: (LiveShaderOption) -> Unit = {},
+    animateEntry: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val consoleVisual = remember(state.systemId) { ConsolePalette.forSystem(state.systemId) }
-    val scrimAlpha = state.backdropOpacity.coerceIn(0.55f, 0.96f)
+    val visibility = remember { MutableTransitionState(!animateEntry).apply { targetState = true } }
+    val currentOnResume by rememberUpdatedState(onResume)
+    var closing by remember { mutableStateOf(false) }
+    val requestClose = {
+        if (!closing) {
+            closing = true
+            visibility.targetState = false
+        }
+    }
+    // Let the slide-out finish before the service shrinks the window back to the OZ button.
+    LaunchedEffect(visibility.isIdle, visibility.currentState) {
+        if (closing && visibility.isIdle && !visibility.currentState) currentOnResume()
+    }
+
+    val scrimAlpha by animateFloatAsState(
+        targetValue = if (visibility.targetState) (state.backdropOpacity * 0.70f).coerceIn(0.35f, 0.70f) else 0f,
+        animationSpec = tween(200),
+        label = "oz-menu-scrim",
+    )
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0F131D).copy(alpha = (scrimAlpha * 0.82f).coerceIn(0.45f, 0.85f)))
+            .background(Color.Black.copy(alpha = scrimAlpha))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = requestClose,
+            )
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown) {
-                    when (event.key) {
-                        Key.Escape, Key.ButtonB, Key.Back, Key.ButtonMode -> {
-                            onResume()
-                            true
-                        }
-                        Key.ButtonL1 -> {
-                            val tabs = OzOverlayTab.entries
-                            val prev = (tabs.indexOf(state.activeTab) - 1 + tabs.size) % tabs.size
-                            onSelectTab(tabs[prev])
-                            true
-                        }
-                        Key.ButtonR1 -> {
-                            val tabs = OzOverlayTab.entries
-                            val next = (tabs.indexOf(state.activeTab) + 1) % tabs.size
-                            onSelectTab(tabs[next])
-                            true
-                        }
-                        else -> false
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.Escape, Key.ButtonB, Key.Back -> {
+                        if (state.openPanel != null) onOpenPanel(null) else requestClose()
+                        true
                     }
-                } else {
-                    false
+                    Key.ButtonMode -> {
+                        requestClose()
+                        true
+                    }
+                    else -> false
                 }
             },
-        contentAlignment = Alignment.Center,
     ) {
-        val isLandscape = maxWidth > maxHeight
-        val deckShape = remember { RoundedCornerShape(18.dp) }
-        val deckModifier = Modifier
-            .then(
-                if (isLandscape) {
-                    Modifier
-                        .fillMaxWidth(0.90f)
-                        .fillMaxHeight(0.88f)
-                } else {
-                    Modifier
-                        .fillMaxWidth(0.92f)
-                        .padding(vertical = 24.dp)
+        val landscape = maxWidth > maxHeight
+        val fromLeft = state.buttonOnLeft
+        val panelShape = when {
+            !landscape -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+            fromLeft -> RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
+            else -> RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
+        }
+        val panelWidth = if (landscape) (maxWidth * 0.46f).coerceIn(340.dp, 500.dp) else maxWidth
+        val columns = if (panelWidth >= 380.dp) 4 else 3
+
+        AnimatedVisibility(
+            visibleState = visibility,
+            enter = if (landscape) {
+                slideInHorizontally(spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)) { if (fromLeft) -it else it } + fadeIn(tween(140))
+            } else {
+                slideInVertically(spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(tween(140))
+            },
+            exit = if (landscape) {
+                slideOutHorizontally(tween(170)) { if (fromLeft) -it else it } + fadeOut(tween(170))
+            } else {
+                slideOutVertically(tween(170)) { it } + fadeOut(tween(170))
+            },
+            modifier = Modifier.align(
+                when {
+                    !landscape -> Alignment.BottomCenter
+                    fromLeft -> Alignment.CenterStart
+                    else -> Alignment.CenterEnd
                 },
-            )
-            .clip(deckShape)
-            .background(Color(0xFF0F131D).copy(alpha = 0.90f))
-            .border(
-                width = 1.dp,
-                color = Color.White.copy(alpha = 0.10f),
-                shape = deckShape,
-            )
-
-        if (isLandscape) {
-            Row(
-                modifier = deckModifier.padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                // Left column: Game identity + 5 primary console actions
-                Column(
-                    modifier = Modifier
-                        .weight(0.42f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    OzOverlayHeader(
-                        gameTitle = state.gameTitle,
-                        consoleLabel = consoleVisual.shortLabel,
-                        consoleAccent = consoleVisual.accent,
-                        coreName = state.coreName,
-                        onClose = onResume,
-                    )
-
-                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(Color(0xFF22D3EE), Color(0xFF0284C7)),
-                                    ),
-                                )
-                                .clickable(onClick = onResume)
-                                .padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    tint = Color(0xFF06101B),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = "REANUDAR JUEGO",
-                                    style = OzTypography.hudTag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
-                                    color = Color(0xFF06101B),
-                                )
-                            }
-                        }
-                        OzOverlayActionRow(
-                            icon = Icons.Rounded.Save,
-                            label = "Save States",
-                            subtitle = "Slot ${state.activeSlot} activo",
-                            selected = state.activeTab == OzOverlayTab.SAVE_STATES,
-                            onClick = { onSelectTab(OzOverlayTab.SAVE_STATES) },
-                        )
-                        OzOverlayActionRow(
-                            icon = Icons.Rounded.DisplaySettings,
-                            label = "Video y Shaders",
-                            subtitle = "Ciclo UDP en vivo",
-                            selected = state.activeTab == OzOverlayTab.VIDEO_DISPLAY,
-                            onClick = { onSelectTab(OzOverlayTab.VIDEO_DISPLAY) },
-                        )
-                        OzOverlayActionRow(
-                            icon = Icons.Rounded.Tune,
-                            label = "Sesión y HUD",
-                            subtitle = "Opacidad ${(scrimAlpha * 100).toInt()}% · Captura",
-                            selected = state.activeTab == OzOverlayTab.SESSION_TUNING,
-                            onClick = { onSelectTab(OzOverlayTab.SESSION_TUNING) },
-                        )
-                        OzOverlayActionRow(
-                            icon = Icons.Rounded.SportsEsports,
-                            label = "Controles y atajos",
-                            subtitle = "Píldora OZ · D-Pad / B",
-                            selected = state.activeTab == OzOverlayTab.CONTROLS,
-                            onClick = { onSelectTab(OzOverlayTab.CONTROLS) },
-                        )
-                        OzOverlayActionRow(
-                            icon = Icons.AutoMirrored.Rounded.ExitToApp,
-                            label = "Salir a Oz",
-                            subtitle = "Cerrar sesión actual",
-                            selected = false,
-                            accent = OzColors.Error,
-                            onClick = onExitToOz,
-                        )
-                    }
-                }
-
-                // Right column: Visual Save States, Video/Shaders, Session Tuning, or Controls Reference
-                Column(
-                    modifier = Modifier
-                        .weight(0.58f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(OzColors.Bg.copy(alpha = 0.56f))
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (!state.statusBanner.isNullOrBlank()) {
-                        OzOverlayStatusToast(text = state.statusBanner)
-                    }
-                    AnimatedContent(
-                        targetState = state.activeTab,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        label = "oz-overlay-panel",
-                        modifier = Modifier.weight(1f),
-                    ) { tab ->
-                        when (tab) {
-                            OzOverlayTab.SAVE_STATES -> OzSaveStatesDeck(
-                                slots = state.saveSlots,
-                                activeSlot = state.activeSlot,
-                                consoleAccent = consoleVisual.accent,
-                                onSelectSlot = onSelectSlot,
-                                onQuickSave = onQuickSave,
-                                onQuickLoad = onQuickLoad,
-                                compact = true,
-                            )
-                            OzOverlayTab.VIDEO_DISPLAY -> OzVideoShadersDeck(
-                                activeShaderLabel = state.activeShaderLabel,
-                                activeAspectLabel = state.activeAspectLabel,
-                                onPrevShader = onPrevShader,
-                                onNextShader = onNextShader,
-                                scrollable = true,
-                            )
-                            OzOverlayTab.SESSION_TUNING -> OzSessionTuningDeck(
-                                state = state,
-                                onBackdropOpacityChange = onBackdropOpacityChange,
-                                onToggleAutoPause = onToggleAutoPause,
-                                onToggleFastForward = onToggleFastForward,
-                                onToggleMute = onToggleMute,
-                                onToggleTouchPill = onToggleTouchPill,
-                                onScreenshot = onScreenshot,
-                            )
-                            OzOverlayTab.CONTROLS -> OzControlsReferenceDeck()
-                        }
-                    }
-                }
-            }
-        } else {
-            // Portrait Phone layout
+            ),
+        ) {
             Column(
-                modifier = deckModifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
+                modifier = Modifier
+                    .width(panelWidth)
+                    .then(if (landscape) Modifier.fillMaxHeight() else Modifier.heightIn(max = maxHeight * 0.88f))
+                    .clip(panelShape)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(OzColors.SurfaceElevated.copy(alpha = 0.98f), OzColors.Bg.copy(alpha = 0.98f)),
+                        ),
+                    )
+                    .border(1.dp, OzColors.AccentPrimary.copy(alpha = 0.28f), panelShape)
+                    // Swallow taps so only the dimmed game area closes the menu.
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OzOverlayHeader(
-                    gameTitle = state.gameTitle,
-                    consoleLabel = consoleVisual.shortLabel,
-                    consoleAccent = consoleVisual.accent,
-                    coreName = state.coreName,
-                    onClose = onResume,
-                )
-
-                if (!state.statusBanner.isNullOrBlank()) {
-                    OzOverlayStatusToast(text = state.statusBanner)
-                }
-
-                OzHudButton(
-                    text = "Reanudar juego",
-                    leadingVector = Icons.Rounded.PlayArrow,
-                    primary = true,
-                    onClick = onResume,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    OzOverlayQuickTile(
-                        icon = Icons.Rounded.Save,
-                        label = "States",
-                        selected = state.activeTab == OzOverlayTab.SAVE_STATES,
-                        onClick = { onSelectTab(OzOverlayTab.SAVE_STATES) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    OzOverlayQuickTile(
-                        icon = Icons.Rounded.DisplaySettings,
-                        label = "Video",
-                        selected = state.activeTab == OzOverlayTab.VIDEO_DISPLAY,
-                        onClick = { onSelectTab(OzOverlayTab.VIDEO_DISPLAY) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    OzOverlayQuickTile(
-                        icon = Icons.Rounded.Tune,
-                        label = "HUD",
-                        selected = state.activeTab == OzOverlayTab.SESSION_TUNING,
-                        onClick = { onSelectTab(OzOverlayTab.SESSION_TUNING) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    OzOverlayQuickTile(
-                        icon = Icons.Rounded.SportsEsports,
-                        label = "Mando",
-                        selected = state.activeTab == OzOverlayTab.CONTROLS,
-                        onClick = { onSelectTab(OzOverlayTab.CONTROLS) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(OzColors.Bg.copy(alpha = 0.54f))
-                        .padding(12.dp),
-                ) {
-                    when (state.activeTab) {
-                        OzOverlayTab.SAVE_STATES -> OzSaveStatesDeck(
-                            slots = state.saveSlots,
-                            activeSlot = state.activeSlot,
-                            consoleAccent = consoleVisual.accent,
-                            onSelectSlot = onSelectSlot,
-                            onQuickSave = onQuickSave,
-                            onQuickLoad = onQuickLoad,
-                            compact = false,
-                        )
-                        OzOverlayTab.VIDEO_DISPLAY -> OzVideoShadersDeck(
-                            activeShaderLabel = state.activeShaderLabel,
-                            activeAspectLabel = state.activeAspectLabel,
-                            onPrevShader = onPrevShader,
-                            onNextShader = onNextShader,
-                            scrollable = false,
-                        )
-                        OzOverlayTab.SESSION_TUNING -> OzSessionTuningDeck(
-                            state = state,
-                            onBackdropOpacityChange = onBackdropOpacityChange,
-                            onToggleAutoPause = onToggleAutoPause,
-                            onToggleFastForward = onToggleFastForward,
-                            onToggleMute = onToggleMute,
-                            onToggleTouchPill = onToggleTouchPill,
-                            onScreenshot = onScreenshot,
-                        )
-                        OzOverlayTab.CONTROLS -> OzControlsReferenceDeck()
+                OzMenuHeader(state = state, onClose = requestClose)
+                OzMenuBanner(state.statusBanner)
+                AnimatedContent(
+                    targetState = state.openPanel,
+                    transitionSpec = {
+                        val forward = targetState != null
+                        (slideInHorizontally(tween(200)) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(200))) togetherWith
+                            (slideOutHorizontally(tween(160)) { if (forward) -it / 3 else it / 3 } + fadeOut(tween(160)))
+                    },
+                    label = "oz-menu-panel",
+                    modifier = Modifier.weight(1f, fill = false),
+                ) { panel ->
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (panel == null) {
+                            OzMenuHome(
+                                state = state,
+                                columns = columns,
+                                onResume = requestClose,
+                                onOpenPanel = onOpenPanel,
+                                onScreenshot = onScreenshot,
+                                onToggleFastForward = onToggleFastForward,
+                                onToggleMute = onToggleMute,
+                                onExitToOz = onExitToOz,
+                            )
+                        } else {
+                            OzPanelHeader(panel = panel, onBack = { onOpenPanel(null) })
+                            when (panel) {
+                                OzOverlayPanel.SAVE -> OzSlotsPanel(state, saving = true, onPick = onQuickSave)
+                                OzOverlayPanel.LOAD -> OzSlotsPanel(state, saving = false, onPick = onQuickLoad)
+                                OzOverlayPanel.SHADERS -> OzShadersPanel(state, onSelectLiveShader)
+                                OzOverlayPanel.SESSION -> OzSessionPanel(state, onToggleAutoPause, onBackdropOpacityChange)
+                                OzOverlayPanel.CONTROLS -> OzControlsPanel()
+                            }
+                        }
                     }
                 }
-
-                OzOverlayActionRow(
-                    icon = Icons.AutoMirrored.Rounded.ExitToApp,
-                    label = "Cerrar sesión y volver a Oz",
-                    subtitle = "Guarda antes si deseas conservar progreso",
-                    selected = false,
-                    accent = OzColors.Error,
-                    onClick = onExitToOz,
-                )
             }
         }
     }
 }
 
 @Composable
-private fun OzOverlayHeader(
-    gameTitle: String,
-    consoleLabel: String,
-    consoleAccent: Color,
-    coreName: String,
-    onClose: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        OzBrandEmblem(size = 36.dp, circular = true, glow = true)
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OzHudTag(text = "OZ HUD", accent = OzColors.AccentPrimary)
-                OzHudTag(text = consoleLabel, accent = consoleAccent)
-            }
+private fun OzMenuHeader(state: OzInGameOverlayState, onClose: () -> Unit) {
+    val console = remember(state.systemId) { ConsolePalette.forSystem(state.systemId) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
             Text(
-                text = gameTitle.uppercase(),
-                style = OzTypography.cardTitle.copy(fontSize = 13.5.sp),
-                color = OzColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                text = console.shortLabel.uppercase(),
+                style = OzTypography.hudTag.copy(fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold),
+                color = console.accent,
             )
             Text(
-                text = "Core: $coreName · D-Pad / B",
-                style = OzTypography.meta.copy(fontSize = 10.sp),
-                color = OzColors.TextSecondary,
-                maxLines = 1,
+                text = state.gameTitle,
+                style = OzTypography.cardTitle.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold, lineHeight = 21.sp),
+                color = OzColors.TextPrimary,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         Box(
             modifier = Modifier
-                .size(32.dp)
+                .size(44.dp)
                 .clip(CircleShape)
-                .background(OzColors.SurfaceElevated)
-                .clickable(onClick = onClose),
+                .background(OzColors.Surface.copy(alpha = 0.7f))
+                .clickable(onClickLabel = "Cerrar menú", onClick = onClose),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "Cerrar menú",
-                tint = OzColors.TextSecondary,
-                modifier = Modifier.size(18.dp),
+            Icon(Icons.Rounded.Close, contentDescription = "Cerrar menú", tint = OzColors.TextSecondary)
+        }
+    }
+}
+
+@Composable
+private fun OzMenuBanner(text: String?) {
+    AnimatedVisibility(visible = !text.isNullOrBlank(), enter = fadeIn() + slideInVertically { -it / 2 }, exit = fadeOut()) {
+        Text(
+            text = text.orEmpty(),
+            style = OzTypography.meta.copy(fontSize = 12.sp, lineHeight = 16.sp),
+            color = OzColors.TextPrimary,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(OzColors.AccentPrimary.copy(alpha = 0.14f))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun OzMenuHome(
+    state: OzInGameOverlayState,
+    columns: Int,
+    onResume: () -> Unit,
+    onOpenPanel: (OzOverlayPanel?) -> Unit,
+    onScreenshot: () -> Unit,
+    onToggleFastForward: (Boolean) -> Unit,
+    onToggleMute: (Boolean) -> Unit,
+    onExitToOz: () -> Unit,
+) {
+    val resumeFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { resumeFocus.requestFocus() } }
+
+    OzResumeButton(onClick = onResume, modifier = Modifier.focusRequester(resumeFocus))
+
+    val activeShader = state.liveShaders.firstOrNull { it.id == state.activeLiveShaderId }?.label
+        ?: state.activeShaderLabel.ifBlank { null }
+    val lastSaved = state.saveSlots.firstOrNull { it.slot == state.activeSlot && it.occupied }
+    val tiles = listOf(
+        OzTileSpec("Guardar", Icons.Rounded.Save, "Slot ${state.activeSlot}", feedback = state.feedback[OzOverlayAction.SAVE]) {
+            onOpenPanel(OzOverlayPanel.SAVE)
+        },
+        OzTileSpec("Cargar", Icons.Rounded.Restore, lastSaved?.timestampLabel ?: "Elegir slot", feedback = state.feedback[OzOverlayAction.LOAD]) {
+            onOpenPanel(OzOverlayPanel.LOAD)
+        },
+        OzTileSpec("Shaders", Icons.Rounded.AutoAwesome, activeShader ?: "Sin datos", feedback = state.feedback[OzOverlayAction.SHADER]) {
+            onOpenPanel(OzOverlayPanel.SHADERS)
+        },
+        OzTileSpec("Captura", Icons.Rounded.CameraAlt, "Foto del juego", feedback = state.feedback[OzOverlayAction.SCREENSHOT], onClick = onScreenshot),
+        OzTileSpec(
+            "Rápido",
+            Icons.Rounded.FastForward,
+            if (state.fastForwardEnabled) "Activado" else "Normal",
+            lit = state.fastForwardEnabled,
+            feedback = state.feedback[OzOverlayAction.FAST_FORWARD],
+        ) { onToggleFastForward(!state.fastForwardEnabled) },
+        OzTileSpec(
+            "Audio",
+            if (state.audioMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+            if (state.audioMuted) "Silenciado" else "Sonando",
+            lit = state.audioMuted,
+            feedback = state.feedback[OzOverlayAction.MUTE],
+        ) { onToggleMute(!state.audioMuted) },
+        OzTileSpec("Menú", Icons.Rounded.Tune, if (state.autoPauseOnMenu) "Pausa al abrir" else "Sin pausa") {
+            onOpenPanel(OzOverlayPanel.SESSION)
+        },
+        OzTileSpec("Mando", Icons.Rounded.SportsEsports, "Controles") { onOpenPanel(OzOverlayPanel.CONTROLS) },
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        tiles.chunked(columns).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { spec -> OzOverlayTile(spec, Modifier.weight(1f)) }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+
+    OzExitRow(onClick = onExitToOz)
+}
+
+@Immutable
+private data class OzTileSpec(
+    val label: String,
+    val icon: ImageVector,
+    val detail: String,
+    val lit: Boolean = false,
+    val feedback: OzActionFeedback? = null,
+    val onClick: () -> Unit,
+)
+
+private class TileMotion(
+    val interaction: MutableInteractionSource,
+    val focused: Boolean,
+    val scale: Float,
+    val setFocused: (Boolean) -> Unit,
+)
+
+/** Shared focus/press motion for every menu control: spring grow on focus, squash on press. */
+@Composable
+private fun rememberTileMotion(): TileMotion {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = when {
+            pressed -> 0.94f
+            focused -> 1.05f
+            else -> 1f
+        },
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "oz-tile-scale",
+    )
+    return TileMotion(interaction, focused, scale) { focused = it }
+}
+
+private fun Modifier.tileMotion(motion: TileMotion): Modifier = this
+    .graphicsLayer {
+        scaleX = motion.scale
+        scaleY = motion.scale
+    }
+
+@Composable
+private fun OzOverlayTile(spec: OzTileSpec, modifier: Modifier = Modifier) {
+    val motion = rememberTileMotion()
+    val haptics = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(16.dp)
+    val iconLift by animateDpAsState(if (motion.focused) (-3).dp else 0.dp, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "oz-tile-lift")
+    val bg by animateColorAsState(
+        when {
+            spec.lit -> OzColors.AccentPrimary.copy(alpha = 0.26f)
+            motion.focused -> OzColors.AccentPrimary.copy(alpha = 0.16f)
+            else -> OzColors.Surface.copy(alpha = 0.78f)
+        },
+        label = "oz-tile-bg",
+    )
+    Column(
+        modifier = modifier
+            .tileMotion(motion)
+            .then(if (motion.focused) Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 14.dp, alpha = 0.45f) else Modifier)
+            .clip(shape)
+            .background(bg)
+            .border(
+                width = if (motion.focused) 2.dp else 1.dp,
+                color = if (motion.focused || spec.lit) OzColors.AccentPrimary else OzColors.TextSecondary.copy(alpha = 0.16f),
+                shape = shape,
+            )
+            .onFocusChanged { motion.setFocused(it.isFocused) }
+            .clickable(interactionSource = motion.interaction, indication = null, role = Role.Button) {
+                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                spec.onClick()
+            }
+            .heightIn(min = 92.dp)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+    ) {
+        Icon(
+            imageVector = spec.icon,
+            contentDescription = null,
+            tint = if (spec.lit || motion.focused) OzColors.AccentPrimary else OzColors.TextPrimary,
+            modifier = Modifier.size(28.dp).offset(y = iconLift),
+        )
+        Text(
+            text = spec.label,
+            style = OzTypography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+            color = OzColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+        OzTileDetail(detail = spec.detail, feedback = spec.feedback)
+    }
+}
+
+/** Second line of a tile: its normal detail, or the live result of the last press. */
+@Composable
+private fun OzTileDetail(detail: String, feedback: OzActionFeedback?) {
+    AnimatedContent(
+        targetState = feedback,
+        transitionSpec = { (fadeIn(tween(150)) + scaleIn(initialScale = 0.8f)) togetherWith fadeOut(tween(100)) },
+        label = "oz-tile-feedback",
+    ) { fb ->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            when (fb?.kind) {
+                OzFeedbackKind.SENDING -> CircularProgressIndicator(
+                    strokeWidth = 1.5.dp,
+                    color = OzColors.AccentPrimary,
+                    modifier = Modifier.size(11.dp),
+                )
+                OzFeedbackKind.DONE -> Icon(Icons.Rounded.CheckCircle, null, tint = OzColors.Positive, modifier = Modifier.size(12.dp))
+                OzFeedbackKind.FAILED -> Icon(Icons.Rounded.WarningAmber, null, tint = OzColors.Warning, modifier = Modifier.size(12.dp))
+                else -> Unit
+            }
+            Text(
+                text = fb?.text ?: detail,
+                style = OzTypography.meta.copy(fontSize = 10.5.sp),
+                color = when (fb?.kind) {
+                    OzFeedbackKind.DONE -> OzColors.Positive
+                    OzFeedbackKind.FAILED -> OzColors.Warning
+                    else -> OzColors.TextSecondary
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
 @Composable
-private fun OzOverlayStatusToast(text: String) {
-    val shape = remember { RoundedCornerShape(10.dp) }
+private fun OzResumeButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val motion = rememberTileMotion()
+    val haptics = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(18.dp)
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .tileMotion(motion)
+            .then(if (motion.focused) Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 18.dp, alpha = 0.5f) else Modifier)
             .clip(shape)
-            .background(OzColors.AccentPrimary.copy(alpha = 0.16f))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .background(Brush.horizontalGradient(listOf(OzColors.AccentPrimary, OzColors.AccentSecondary)))
+            .border(if (motion.focused) 2.dp else 0.dp, OzColors.TextPrimary.copy(alpha = 0.9f), shape)
+            .onFocusChanged { motion.setFocused(it.isFocused) }
+            .clickable(interactionSource = motion.interaction, indication = null, role = Role.Button) {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                onClick()
+            }
+            .height(58.dp)
+            .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
     ) {
+        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = OzColors.Bg, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.width(8.dp))
         Text(
-            text = text,
-            style = OzTypography.meta.copy(fontSize = 11.sp),
-            color = OzColors.AccentPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            text = "Reanudar",
+            style = OzTypography.cardTitle.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold),
+            color = OzColors.Bg,
         )
     }
 }
 
 @Composable
-private fun OzOverlayActionRow(
-    icon: ImageVector,
-    label: String,
-    subtitle: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    accent: Color = OzColors.AccentPrimary,
-) {
-    val shape = remember { RoundedCornerShape(10.dp) }
-    var focused by remember { mutableStateOf(false) }
-    val active = selected || focused
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.02f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-        label = "oz-overlay-row-scale",
-    )
-    val bgColor by animateColorAsState(
-        targetValue = when {
-            selected -> accent.copy(alpha = 0.16f)
-            focused -> Color(0xFF212838)
-            else -> Color(0xFF171D2A)
-        },
-        label = "oz-overlay-row-bg",
-    )
-
+private fun OzExitRow(onClick: () -> Unit) {
+    val motion = rememberTileMotion()
+    val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .then(if (active) Modifier.ozNeonGlow(accent, radius = 8.dp, alpha = 0.22f) else Modifier)
+            .tileMotion(motion)
             .clip(shape)
-            .background(bgColor)
-            .then(if (active) Modifier.border(1.2.dp, accent.copy(alpha = 0.85f), shape) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .background(OzColors.Warning.copy(alpha = if (motion.focused) 0.22f else 0.10f))
+            .border(if (motion.focused) 2.dp else 1.dp, OzColors.Warning.copy(alpha = if (motion.focused) 1f else 0.35f), shape)
+            .onFocusChanged { motion.setFocused(it.isFocused) }
+            .clickable(interactionSource = motion.interaction, indication = null, role = Role.Button, onClick = onClick)
+            .height(50.dp)
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (active || accent == OzColors.Error) accent else OzColors.TextSecondary,
-            modifier = Modifier.size(18.dp),
+        Icon(Icons.AutoMirrored.Rounded.ExitToApp, contentDescription = null, tint = OzColors.Warning)
+        Text(
+            text = "Salir a OZ",
+            style = OzTypography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+            color = OzColors.TextPrimary,
+            modifier = Modifier.weight(1f),
         )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = label,
-                style = OzTypography.cardTitle.copy(fontSize = 12.sp),
-                color = if (accent == OzColors.Error) OzColors.Error else OzColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = OzTypography.body.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
-                color = OzColors.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            text = "Cierra RetroArch",
+            style = OzTypography.meta.copy(fontSize = 11.sp),
+            color = OzColors.TextSecondary,
+        )
     }
 }
 
 @Composable
-private fun OzOverlayQuickTile(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shape = remember { RoundedCornerShape(10.dp) }
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(if (selected) OzColors.AccentPrimary.copy(alpha = 0.20f) else OzColors.SurfaceElevated.copy(alpha = 0.65f))
-            .then(if (selected) Modifier.border(1.2.dp, ozHudBorderBrush(0.95f), shape) else Modifier)
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (selected) OzColors.AccentPrimary else OzColors.TextPrimary,
-            modifier = Modifier.size(18.dp),
-        )
+private fun OzPanelHeader(panel: OzOverlayPanel, onBack: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(panel) { runCatching { focus.requestFocus() } }
+    val motion = rememberTileMotion()
+    val pill = RoundedCornerShape(999.dp)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier
+                .focusRequester(focus)
+                .tileMotion(motion)
+                .clip(pill)
+                .background(if (motion.focused) OzColors.AccentPrimary.copy(alpha = 0.22f) else OzColors.Surface.copy(alpha = 0.8f))
+                .border(if (motion.focused) 2.dp else 0.dp, OzColors.AccentPrimary, pill)
+                .onFocusChanged { motion.setFocused(it.isFocused) }
+                .clickable(interactionSource = motion.interaction, indication = null, role = Role.Button, onClick = onBack)
+                .height(40.dp)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = OzColors.TextPrimary, modifier = Modifier.size(18.dp))
+            Text("Volver", style = OzTypography.meta.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = OzColors.TextPrimary)
+        }
         Text(
-            text = label.uppercase(),
-            style = OzTypography.meta.copy(fontSize = 9.5.sp),
-            color = if (selected) OzColors.TextPrimary else OzColors.TextSecondary,
+            text = panel.title,
+            style = OzTypography.section.copy(fontSize = 15.sp),
+            color = OzColors.TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -739,456 +663,274 @@ private fun OzOverlayQuickTile(
 }
 
 @Composable
-private fun OzSaveStatesDeck(
-    slots: List<OzSaveSlotUi>,
-    activeSlot: Int,
-    consoleAccent: Color,
-    onSelectSlot: (Int) -> Unit,
-    onQuickSave: (Int) -> Unit,
-    onQuickLoad: (Int) -> Unit,
-    compact: Boolean,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 10.dp)) {
+private fun OzSlotsPanel(state: OzInGameOverlayState, saving: Boolean, onPick: (Int) -> Unit) {
+    var confirmOverwriteSlot by remember(saving) { mutableStateOf<OzSaveSlotUi?>(null) }
+    Text(
+        text = if (saving) {
+            "Elige dónde guardar. Si el slot ya tiene una partida, te pediremos confirmación."
+        } else {
+            "Elige qué partida cargar. El juego sigue solo después de cargar."
+        },
+        style = OzTypography.meta.copy(fontSize = 12.sp, lineHeight = 16.sp),
+        color = OzColors.TextSecondary,
+    )
+    confirmOverwriteSlot?.let { pending ->
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(OzColors.Warning.copy(alpha = 0.14f))
+                .border(1.dp, OzColors.Warning.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "SAVE STATES VISUALES",
-                style = OzTypography.section.copy(fontSize = 12.sp),
-                color = OzColors.TextPrimary,
-            )
-            OzHudTag(text = "SLOT $activeSlot", accent = OzColors.AccentPrimary)
-        }
-
-        // 2x2 slot grid
-        val rows = slots.chunked(2)
-        rows.forEach { rowSlots ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                rowSlots.forEach { slot ->
-                    val isSelected = slot.slot == activeSlot
-                    val slotShape = remember { RoundedCornerShape(10.dp) }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(slotShape)
-                            .background(
-                                if (isSelected) OzColors.SurfaceElevated else OzColors.Surface.copy(alpha = 0.85f),
-                            )
-                            .then(
-                                if (isSelected) Modifier.border(1.4.dp, ozHudBorderBrush(0.95f), slotShape) else Modifier,
-                            )
-                            .clickable { onSelectSlot(slot.slot) }
-                            .padding(if (compact) 6.dp else 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(if (compact) Modifier.height(54.dp) else Modifier.aspectRatio(1.65f))
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(
-                                            if (slot.occupied) consoleAccent.copy(alpha = 0.30f) else OzColors.Bg.copy(alpha = 0.6f),
-                                            OzColors.Bg.copy(alpha = 0.90f),
-                                        ),
-                                    ),
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = if (slot.occupied) "STATE ${slot.slot}" else "VACÍO",
-                                style = OzTypography.meta.copy(fontSize = 10.sp),
-                                color = if (slot.occupied) OzColors.TextPrimary else OzColors.TextSecondary.copy(alpha = 0.65f),
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = slot.label.uppercase(),
-                                style = OzTypography.meta.copy(fontSize = 9.5.sp),
-                                color = if (isSelected) OzColors.AccentPrimary else OzColors.TextPrimary,
-                            )
-                            Text(
-                                text = slot.timestampLabel,
-                                style = OzTypography.body.copy(fontSize = 9.5.sp),
-                                color = OzColors.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OzHudButton(
-                text = "Guardar Slot $activeSlot",
-                leadingVector = Icons.Rounded.Save,
-                primary = true,
-                compact = true,
-                onClick = { onQuickSave(activeSlot) },
+            Text(
+                text = "¿Sobrescribir ${pending.label} (${pending.timestampLabel})?",
+                style = OzTypography.meta.copy(fontSize = 12.sp),
+                color = OzColors.TextPrimary,
                 modifier = Modifier.weight(1f),
             )
-            OzHudButton(
-                text = "Cargar",
-                leadingVector = Icons.Rounded.Restore,
-                primary = false,
-                compact = true,
-                onClick = { onQuickLoad(activeSlot) },
-                modifier = Modifier.weight(0.75f),
+            OzOverlaySmallButton(
+                label = "Sobrescribir",
+                primary = true,
+                onClick = {
+                    confirmOverwriteSlot = null
+                    onPick(pending.slot)
+                },
             )
+            OzOverlaySmallButton(
+                label = "Cancelar",
+                primary = false,
+                onClick = { confirmOverwriteSlot = null },
+            )
+        }
+    }
+    val action = if (saving) OzOverlayAction.SAVE else OzOverlayAction.LOAD
+    state.saveSlots.chunked(2).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            row.forEach { slot ->
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val thumbBitmap by produceState<ImageBitmap?>(initialValue = null, slot.thumbnailPath) {
+                        value = slot.thumbnailPath?.let { path ->
+                            withContext(Dispatchers.IO) {
+                                runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
+                            }
+                        }
+                    }
+                    if (thumbBitmap != null) {
+                        Image(
+                            bitmap = thumbBitmap!!,
+                            contentDescription = slot.label,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(62.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, OzColors.AccentPrimary.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                        )
+                    }
+                    OzOverlayTile(
+                        OzTileSpec(
+                            label = slot.label,
+                            icon = if (saving) Icons.Rounded.Save else Icons.Rounded.Restore,
+                            detail = if (slot.occupied) slot.timestampLabel else if (saving) "Vacío" else "Sin estado",
+                            lit = slot.slot == state.activeSlot,
+                            feedback = state.feedback[action]?.takeIf { slot.slot == state.activeSlot },
+                            onClick = {
+                                if (saving && slot.occupied) {
+                                    confirmOverwriteSlot = slot
+                                } else {
+                                    confirmOverwriteSlot = null
+                                    onPick(slot.slot)
+                                }
+                            },
+                        ),
+                        Modifier.fillMaxWidth(),
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun OzVideoShadersDeck(
-    activeShaderLabel: String,
-    activeAspectLabel: String,
-    onPrevShader: () -> Unit,
-    onNextShader: () -> Unit,
-    scrollable: Boolean = true,
-) {
-    var lastFeedback by remember { mutableStateOf<String?>(null) }
-
-    Column(
-        modifier = if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+private fun OzOverlaySmallButton(label: String, primary: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (primary) OzColors.Warning else OzColors.SurfaceElevated)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Text(
-            text = "VIDEO Y SHADERS (RETROARCH)",
-            style = OzTypography.section.copy(fontSize = 11.5.sp),
-            color = Color(0xFFF4F6FF),
+            text = label,
+            style = OzTypography.meta.copy(fontSize = 11.sp),
+            color = if (primary) androidx.compose.ui.graphics.Color(0xFF0A0B14) else OzColors.TextPrimary,
         )
+    }
+}
 
+@Composable
+private fun OzShadersPanel(state: OzInGameOverlayState, onSelect: (LiveShaderOption) -> Unit) {
+    Text(
+        text = "Al iniciar: ${state.activeShaderLabel.ifBlank { "Sin datos" }} · Aspecto ${state.activeAspectLabel.ifBlank { "Original del núcleo" }}",
+        style = OzTypography.meta.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+        color = OzColors.TextSecondary,
+    )
+    if (state.shaderApplyMessage.isNotBlank()) {
+        Text(state.shaderApplyMessage, style = OzTypography.meta.copy(fontSize = 11.5.sp, lineHeight = 15.sp), color = OzColors.TextSecondary)
+    }
+    state.feedback[OzOverlayAction.SHADER]?.let { fb -> OzTileDetail(detail = "", feedback = fb) }
+    if (state.liveShaders.isEmpty()) {
+        Text("Sin datos de shaders para esta sesión.", style = OzTypography.bodyMedium.copy(fontSize = 13.sp), color = OzColors.TextSecondary)
+    }
+    state.liveShaders.forEach { option ->
+        OzChoiceRow(
+            label = option.label,
+            selected = option.id == state.activeLiveShaderId,
+            onClick = { onSelect(option) },
+        )
+    }
+    Text(
+        text = "El cambio dura esta partida. Para dejarlo fijo, elígelo en Ajustes de OZ.",
+        style = OzTypography.meta.copy(fontSize = 11.sp, lineHeight = 14.sp),
+        color = OzColors.TextSecondary,
+    )
+}
+
+@Composable
+private fun OzChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    val motion = rememberTileMotion()
+    val haptics = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(12.dp)
+    val dot by animateDpAsState(if (selected) 10.dp else 0.dp, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "oz-choice-dot")
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .tileMotion(motion)
+            .clip(shape)
+            .background(
+                when {
+                    selected -> OzColors.AccentPrimary.copy(alpha = 0.20f)
+                    motion.focused -> OzColors.AccentPrimary.copy(alpha = 0.12f)
+                    else -> OzColors.Surface.copy(alpha = 0.72f)
+                },
+            )
+            .border(
+                if (motion.focused) 2.dp else 1.dp,
+                if (motion.focused || selected) OzColors.AccentPrimary else OzColors.TextSecondary.copy(alpha = 0.14f),
+                shape,
+            )
+            .onFocusChanged { motion.setFocused(it.isFocused) }
+            .clickable(interactionSource = motion.interaction, indication = null, role = Role.RadioButton) {
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                onClick()
+            }
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .border(2.dp, if (selected) OzColors.AccentPrimary else OzColors.TextSecondary.copy(alpha = 0.6f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(dot).clip(CircleShape).background(OzColors.AccentPrimary))
+        }
+        Text(
+            text = label,
+            style = OzTypography.bodyMedium.copy(fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+            color = OzColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun OzSessionPanel(
+    state: OzInGameOverlayState,
+    onToggleAutoPause: (Boolean) -> Unit,
+    onBackdropOpacityChange: (Float) -> Unit,
+) {
+    OzSwitchRow(
+        label = "Pausar el juego al abrir este menú",
+        checked = state.autoPauseOnMenu,
+        onToggle = { onToggleAutoPause(!state.autoPauseOnMenu) },
+    )
+    Text("Oscurecer el juego detrás del menú", style = OzTypography.meta.copy(fontSize = 12.sp), color = OzColors.TextSecondary)
+    listOf(0.65f to "Poco", 0.80f to "Medio", 0.92f to "Mucho").forEach { (alpha, label) ->
+        OzChoiceRow(
+            label = label,
+            selected = kotlin.math.abs(state.backdropOpacity - alpha) < 0.04f,
+            onClick = { onBackdropOpacityChange(alpha) },
+        )
+    }
+}
+
+@Composable
+private fun OzSwitchRow(label: String, checked: Boolean, onToggle: () -> Unit) {
+    val motion = rememberTileMotion()
+    val haptics = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(12.dp)
+    val knob by animateDpAsState(if (checked) 20.dp else 0.dp, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "oz-switch-knob")
+    val track by animateColorAsState(if (checked) OzColors.AccentPrimary else OzColors.TextSecondary.copy(alpha = 0.35f), label = "oz-switch-track")
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .tileMotion(motion)
+            .clip(shape)
+            .background(if (motion.focused) OzColors.AccentPrimary.copy(alpha = 0.12f) else OzColors.Surface.copy(alpha = 0.72f))
+            .border(if (motion.focused) 2.dp else 1.dp, if (motion.focused) OzColors.AccentPrimary else OzColors.TextSecondary.copy(alpha = 0.14f), shape)
+            .onFocusChanged { motion.setFocused(it.isFocused) }
+            .clickable(interactionSource = motion.interaction, indication = null, role = Role.Switch) {
+                haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                onToggle()
+            }
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = OzTypography.bodyMedium.copy(fontSize = 14.sp), color = OzColors.TextPrimary, modifier = Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .size(width = 44.dp, height = 24.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(track)
+                .padding(2.dp),
+        ) {
+            Box(Modifier.offset(x = knob).size(20.dp).clip(CircleShape).background(Color.White))
+        }
+    }
+}
+
+@Composable
+private fun OzControlsPanel() {
+    val rows = listOf(
+        "Botón OZ" to "Tócalo para abrir este menú. Arrástralo a cualquier lado de la pantalla.",
+        "Notificación" to "Si no ves el botón, baja la cortina de Android y toca \"Menú Oz\".",
+        "D-pad + A" to "Moverse por el menú y elegir.",
+        "B" to "Volver un paso; desde el inicio del menú, seguir jugando.",
+        "Atajos de RetroArch" to "Los atajos propios de RetroArch se configuran dentro de RetroArch.",
+    )
+    rows.forEach { (title, body) ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF171D2B))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = "Perfil activo al lanzar",
-                style = OzTypography.meta.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
-                color = Color(0xFF9AA3C7),
-            )
-            Text(
-                text = "Shader: ${activeShaderLabel.ifBlank { "Sin shader (Nítido / Pixel)" }}",
-                style = OzTypography.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                color = Color(0xFFF4F6FF),
-            )
-            Text(
-                text = "Aspecto: ${activeAspectLabel.ifBlank { "Original del núcleo" }}",
-                style = OzTypography.bodyMedium.copy(fontSize = 12.sp),
-                color = Color(0xFFCBD5E1),
-            )
-        }
-
-        Text(
-            text = "RetroArch UDP cicla los shaders activos en vivo (`SHADER_PREV` / `SHADER_NEXT`).",
-            style = OzTypography.bodyMedium.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
-            color = Color(0xFF9AA3C7),
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OzHudButton(
-                text = "Shader anterior",
-                primary = false,
-                compact = true,
-                onClick = {
-                    lastFeedback = "Enviado: Shader anterior (UDP en vivo)"
-                    onPrevShader()
-                },
-                modifier = Modifier.weight(1f),
-            )
-            OzHudButton(
-                text = "Siguiente shader",
-                primary = true,
-                compact = true,
-                onClick = {
-                    lastFeedback = "Enviado: Siguiente shader (UDP en vivo)"
-                    onNextShader()
-                },
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        lastFeedback?.let { msg ->
-            Text(
-                text = msg,
-                style = OzTypography.meta.copy(fontSize = 11.sp),
-                color = Color(0xFF22D3EE),
-            )
-        }
-    }
-}
-
-@Composable
-private fun OzSessionTuningDeck(
-    state: OzInGameOverlayState,
-    onBackdropOpacityChange: (Float) -> Unit,
-    onToggleAutoPause: (Boolean) -> Unit,
-    onToggleFastForward: (Boolean) -> Unit,
-    onToggleMute: (Boolean) -> Unit,
-    onToggleTouchPill: (Boolean) -> Unit,
-    onScreenshot: () -> Unit,
-) {
-    val opacityPresets = remember {
-        listOf(
-            0.65f to "Sutil 65%",
-            0.80f to "Equilibrado 80%",
-            0.92f to "Sólido 92%",
-        )
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "SESIÓN Y HUD",
-                style = OzTypography.section.copy(fontSize = 12.sp),
-                color = OzColors.TextPrimary,
-            )
-            OzHudButton(
-                text = "Capturar",
-                leadingVector = Icons.Rounded.CameraAlt,
-                primary = false,
-                compact = true,
-                onClick = onScreenshot,
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            opacityPresets.forEach { (alphaVal, label) ->
-                OzHudChip(
-                    label = label,
-                    selected = kotlin.math.abs(state.backdropOpacity - alphaVal) < 0.04f,
-                    compact = true,
-                    onClick = { onBackdropOpacityChange(alphaVal) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-        OzOverlayToggleLine("Pausa automática al abrir menú", state.autoPauseOnMenu, onToggleAutoPause)
-        OzOverlayToggleLine("Avance rápido (Fast-Forward)", state.fastForwardEnabled, onToggleFastForward)
-        OzOverlayToggleLine("Silenciar audio del emulador", state.audioMuted, onToggleMute)
-        OzOverlayToggleLine("Mostrar píldora táctil en pantalla", state.touchPillVisible, onToggleTouchPill)
-    }
-}
-
-@Composable
-private fun OzOverlayToggleLine(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(OzColors.Surface.copy(alpha = 0.82f))
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = OzTypography.body.copy(fontSize = 11.5.sp),
-            color = OzColors.TextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(end = 8.dp),
-        )
-        OzHudToggle(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}
-
-@Composable
-private fun OzControlsReferenceDeck() {
-    val shortcuts = remember {
-        listOf(
-            "PÍLDORA OZ / NOTIF." to "Abrir Oz HUD (sin chocar con RetroArch)",
-            "D-PAD + A (MANDO)" to "Navegar y confirmar dentro del HUD",
-            "B / BACK / ESC" to "Reanudar juego y devolver foco al mando",
-            "SELECT + R1 / L1" to "Guardado / carga rápida (Quick State)",
-            "L3 + R3 (NATIVO)" to "Menú avanzado propio de RetroArch",
-        )
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "ATAJOS DE MANDO",
-            style = OzTypography.section.copy(fontSize = 12.5.sp),
-            color = OzColors.TextPrimary,
-        )
-        shortcuts.forEach { (combo, action) ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(OzColors.Surface.copy(alpha = 0.85f))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OzHudTag(text = combo, accent = OzColors.AccentPrimary)
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = action,
-                    style = OzTypography.body.copy(fontSize = 11.5.sp),
-                    color = OzColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-/**
- * Console-style floating RetroAchievements Trophy Toast displayed over gameplay when an achievement unlocks:
- * - Left: Glowing Trophy emblem
- * - Center: "LOGRO DESBLOQUEADO", title, and points
- * - Right: Real achievement badge artwork thumbnail
- */
-@Composable
-fun OzAchievementToast(
-    title: String,
-    points: Int,
-    gameTitle: String,
-    badgeUrl: String? = null,
-    hardcore: Boolean = true,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    val toastShape = remember { RoundedCornerShape(16.dp) }
-    val goldAccent = Color(0xFFF5B700)
-    val iceCyan = Color(0xFF22D3EE)
-
-    Row(
-        modifier = modifier
-            .clip(toastShape)
-            .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        Color(0xFF161D29).copy(alpha = 0.96f),
-                        Color(0xFF0E131D).copy(alpha = 0.98f),
-                    ),
-                ),
-            )
-            .border(
-                width = 1.2.dp,
-                brush = Brush.horizontalGradient(
-                    listOf(
-                        goldAccent.copy(alpha = 0.85f),
-                        iceCyan.copy(alpha = 0.55f),
-                    ),
-                ),
-                shape = toastShape,
-            )
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        // Trophy icon on the left
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(goldAccent, Color(0xFFD97706)),
-                    ),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.EmojiEvents,
-                contentDescription = "Trofeo desbloqueado",
-                tint = Color(0xFF0B101B),
-                modifier = Modifier.size(24.dp),
-            )
-        }
-
-        Column(
-            modifier = Modifier.weight(1f),
+                .background(OzColors.Surface.copy(alpha = 0.72f))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = "LOGRO DESBLOQUEADO",
-                    style = OzTypography.hudTag.copy(fontSize = 11.sp, letterSpacing = 0.6.sp),
-                    color = goldAccent,
-                )
-                if (hardcore) {
-                    OzHudTag(text = "+$points PTS", accent = iceCyan)
-                }
-            }
-            Text(
-                text = title,
-                style = OzTypography.cardTitle.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Bold),
-                color = Color(0xFFF8FAFC),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = gameTitle,
-                style = OzTypography.meta.copy(fontSize = 11.sp),
-                color = Color(0xFF94A3B8),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        // Achievement photo/badge on the right
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF1E293B))
-                .border(1.dp, iceCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (!badgeUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(badgeUrl).crossfade(120).build(),
-                    contentDescription = title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.EmojiEvents,
-                    contentDescription = null,
-                    tint = goldAccent,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
+            Text(title, style = OzTypography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = OzColors.AccentPrimary)
+            Text(body, style = OzTypography.meta.copy(fontSize = 12.sp, lineHeight = 16.sp), color = OzColors.TextPrimary)
         }
     }
 }

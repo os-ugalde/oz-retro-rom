@@ -191,9 +191,17 @@ fun HylianSettingsScreen(
     var sgdbTesting by remember { mutableStateOf(false) }
     val settingsScope = rememberCoroutineScope()
     var geminiDraft by remember(geminiKeyFlow) { mutableStateOf(geminiKeyFlow) }
-    var overlayEnabled by remember { mutableStateOf(viewModel.preferences.inGameOverlayEnabled) }
-
-    val hasOverlayPermission = remember(prefsRev) {
+    var overlayEnabled = remember { mutableStateOf(viewModel.preferences.inGameOverlayEnabled) }
+    var overlayPermissionRev by remember { mutableStateOf(0) }
+    val settingsLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(settingsLifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) overlayPermissionRev += 1
+        }
+        settingsLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { settingsLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val hasOverlayPermission = remember(prefsRev, overlayPermissionRev) {
         runCatching { OzInGameOverlayService.canDrawOverlays(context) }.getOrDefault(false)
     }
     val currentEngine = remember(prefsRev) { viewModel.preferences.engineMode("snes") }
@@ -673,7 +681,7 @@ fun HylianSettingsScreen(
                         }
                     }
                     item {
-                        var pillModeKey by remember(prefsRev) { mutableStateOf(viewModel.preferences.overlayPillMode) }
+                        var buttonIdleAlpha by remember(prefsRev) { mutableStateOf(viewModel.preferences.overlayButtonIdleAlpha) }
                         SettingsSectionBlock(
                             title = "Oz In-Game Overlay",
                             subtitle = "Menú flotante interactivo sobre RetroArch sin estorbar al jugar",
@@ -681,30 +689,34 @@ fun HylianSettingsScreen(
                         ) {
                             SettingsToggleRow(
                                 title = "Activar capa visual Oz al jugar en RetroArch",
-                                checked = overlayEnabled,
+                                checked = overlayEnabled.value,
                                 onCheckedChange = { enabled ->
-                                    overlayEnabled = enabled
+                                    overlayEnabled.value = enabled
                                     viewModel.preferences.inGameOverlayEnabled = enabled
                                 },
                             )
-                            SettingsFieldLabel("PÍLDORA EN PANTALLA AL JUGAR")
+                            SettingsFieldLabel("Botón OZ al jugar: arrástralo donde quieras; tócalo para abrir el menú")
+                            Text(
+                                text = "Cuando no lo tocas se vuelve transparente:",
+                                style = OzTypography.meta.copy(fontSize = 11.sp),
+                                color = OzColors.TextSecondary,
+                            )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 listOf(
-                                    "DISCREET" to "Discreta",
-                                    "HIDDEN" to "Oculta",
-                                    "PILL" to "Píldora OZ",
-                                ).forEach { (key, label) ->
+                                    0.30f to "Muy suave",
+                                    0.45f to "Suave",
+                                    0.75f to "Visible",
+                                ).forEach { (alpha, label) ->
                                     OzHudChip(
                                         label = label,
-                                        selected = pillModeKey == key,
+                                        selected = kotlin.math.abs(buttonIdleAlpha - alpha) < 0.01f,
                                         compact = true,
                                         onClick = {
-                                            pillModeKey = key
-                                            viewModel.preferences.overlayPillMode = key
-                                            viewModel.preferences.overlayTouchPillVisible = key != "HIDDEN"
+                                            buttonIdleAlpha = alpha
+                                            viewModel.preferences.overlayButtonIdleAlpha = alpha
                                             prefsRev += 1
                                         },
                                         modifier = Modifier.weight(1f),

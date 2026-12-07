@@ -11,7 +11,7 @@ import java.net.InetAddress
 /**
  * Official RetroArch UDP network command helpers and clean `GET_STATUS` parser.
  * Uses only verified RetroArch UDP commands (`GET_STATUS`, `PAUSE_TOGGLE`,
- * `SAVE_STATE_SLOT <n>`, `LOAD_STATE_SLOT <n>`, `SHADER_NEXT`, `SHADER_PREV`,
+ * `SAVE_STATE_SLOT <n>`, `LOAD_STATE_SLOT <n>`, `SET_SHADER [path]`,
  * `FAST_FORWARD`, `MUTE`, `SCREENSHOT`, `QUIT`).
  */
 object RetroArchNetworkCommands {
@@ -20,12 +20,27 @@ object RetroArchNetworkCommands {
 
     const val GET_STATUS = "GET_STATUS"
     const val PAUSE_TOGGLE = "PAUSE_TOGGLE"
-    const val SHADER_NEXT = "SHADER_NEXT"
-    const val SHADER_PREV = "SHADER_PREV"
     const val FAST_FORWARD = "FAST_FORWARD"
     const val MUTE = "MUTE"
     const val SCREENSHOT = "SCREENSHOT"
     const val QUIT = "QUIT"
+
+    /**
+     * `SET_SHADER <path>`: loads a shader preset by absolute path (official RetroArch network
+     * control interface). Needs a driver that supports the preset type (Vulkan/glcore for .slangp).
+     */
+    fun setShader(absolutePath: String): String = "SET_SHADER ${absolutePath.trim()}"
+
+    /** Bare `SET_SHADER` turns shaders off (verified on the nightly, 2026-12-04). */
+    const val CLEAR_SHADER = "SET_SHADER"
+
+    /** RetroArch only answers SET_SHADER when it fails: `SET_SHADER ERROR <reason>`. */
+    fun shaderErrorFrom(reply: String?): String? {
+        val text = reply?.trim().orEmpty()
+        if (!text.startsWith("SET_SHADER", ignoreCase = true)) return null
+        val idx = text.indexOf("ERROR", ignoreCase = true)
+        return if (idx < 0) null else text.substring(idx + "ERROR".length).trim().ifBlank { "error" }
+    }
 
     /**
      * Builds the RetroArch UDP command for saving to [slot].
@@ -125,7 +140,13 @@ object RetroArchNetworkCommands {
 interface RetroArchUdpClient {
     suspend fun sendCommand(command: String): Boolean
     suspend fun queryStatus(timeoutMs: Int = 250): RetroArchNetworkCommands.RetroArchStatus?
+
+    /** Sends [command] and waits up to [timeoutMs] for a reply. Null = sent, no reply (or send failed: see [sent]). */
+    suspend fun sendAndListen(command: String, timeoutMs: Int = 700): UdpExchange =
+        UdpExchange(sent = sendCommand(command), reply = null)
 }
+
+data class UdpExchange(val sent: Boolean, val reply: String?)
 
 class DefaultRetroArchUdpClient(
     private val host: String = RetroArchNetworkCommands.DEFAULT_HOST,
@@ -141,6 +162,23 @@ class DefaultRetroArchUdpClient(
             }
             true
         }.getOrDefault(false)
+    }
+
+    override suspend fun sendAndListen(command: String, timeoutMs: Int): UdpExchange = withContext(Dispatchers.IO) {
+        runCatching {
+            DatagramSocket().use { socket ->
+                socket.soTimeout = timeoutMs.coerceAtLeast(50)
+                val payload = "$command\n".toByteArray(Charsets.UTF_8)
+                socket.send(DatagramPacket(payload, payload.size, InetAddress.getByName(host), port))
+                val reply = runCatching {
+                    val buffer = ByteArray(1024)
+                    val response = DatagramPacket(buffer, buffer.size)
+                    socket.receive(response)
+                    String(response.data, 0, response.length, Charsets.UTF_8)
+                }.getOrNull()
+                UdpExchange(sent = true, reply = reply)
+            }
+        }.getOrDefault(UdpExchange(sent = false, reply = null))
     }
 
     override suspend fun queryStatus(timeoutMs: Int): RetroArchNetworkCommands.RetroArchStatus? =
@@ -221,5 +259,78 @@ class OverlayCommandCoordinator(
 
     suspend fun sendAction(command: String): Boolean = mutex.withLock {
         udpClient.sendCommand(command)
+    }
+
+    /**
+     * Switches the shader live. [path] null turns shaders off. Silence after SET_SHADER means
+     * RetroArch accepted it (it only replies on error); we still require a running game first.
+     */
+    suspend fun applyShader(path: String?): LiveShaderResult = mutex.withLock {
+        val status = udpClient.queryStatus(timeoutMs = 400)
+        val running = status?.state == RetroArchNetworkCommands.PlaybackState.PLAYING ||
+            status?.state == RetroArchNetworkCommands.PlaybackState.PAUSED
+        if (!running) return@withLock LiveShaderResult.NotListening
+        val command = path?.let { RetroArchNetworkCommands.setShader(it) } ?: RetroArchNetworkCommands.CLEAR_SHADER
+        val exchange = udpClient.sendAndListen(command)
+        if (!exchange.sent) return@withLock LiveShaderResult.SendFailed
+        RetroArchNetworkCommands.shaderErrorFrom(exchange.reply)?.let { LiveShaderResult.Rejected(it) }
+            ?: LiveShaderResult.Loaded
+    }
+}
+
+sealed interface LiveShaderResult {
+    data object Loaded : LiveShaderResult
+    data class Rejected(val reason: String) : LiveShaderResult
+    data object NotListening : LiveShaderResult
+    data object SendFailed : LiveShaderResult
+}
+
+/** What OZ can honestly say about the launch shader. "Sent" is not "applied": RetroArch does not ack SET_SHADER. */
+enum class ShaderApplyResult {
+    /** RetroArch answered GET_STATUS with a running game and SET_SHADER was sent. */
+    SENT,
+    /** RetroArch never answered GET_STATUS: network commands are off or RetroArch is not running. */
+    NOT_LISTENING,
+    /** RetroArch answered but the UDP send failed. */
+    SEND_FAILED,
+    /** The chosen preset has no shader file (Pixel nítido / Bilinear): nothing to send. */
+    NOTHING_TO_SEND,
+}
+
+/**
+ * Applies the launch shader once RetroArch is really running a game: polls `GET_STATUS`
+ * (RetroArch needs a few seconds to boot the core) and only then sends `SET_SHADER`.
+ */
+object LaunchShaderApplier {
+    suspend fun applyWhenReady(
+        client: RetroArchUdpClient,
+        shaderPath: String?,
+        attempts: Int = 30,
+        delayMs: Long = 1_000L,
+        sleep: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+    ): ShaderApplyResult {
+        if (shaderPath.isNullOrBlank()) return ShaderApplyResult.NOTHING_TO_SEND
+        repeat(attempts.coerceAtLeast(1)) { index ->
+            val status = client.queryStatus(timeoutMs = 400)
+            val running = status?.state == RetroArchNetworkCommands.PlaybackState.PLAYING ||
+                status?.state == RetroArchNetworkCommands.PlaybackState.PAUSED
+            if (running) {
+                return if (client.sendCommand(RetroArchNetworkCommands.setShader(shaderPath))) {
+                    ShaderApplyResult.SENT
+                } else {
+                    ShaderApplyResult.SEND_FAILED
+                }
+            }
+            if (index < attempts - 1) sleep(delayMs)
+        }
+        return ShaderApplyResult.NOT_LISTENING
+    }
+
+    fun userMessage(result: ShaderApplyResult): String = when (result) {
+        ShaderApplyResult.SENT -> "Shader enviado a RetroArch"
+        ShaderApplyResult.NOT_LISTENING ->
+            "RetroArch no responde a OZ. La versión estable 1.22.2 no trae comandos; instala la nightly (OZ › Ajustes › Emuladores › Preparar RetroArch)"
+        ShaderApplyResult.SEND_FAILED -> "No se pudo enviar el shader a RetroArch"
+        ShaderApplyResult.NOTHING_TO_SEND -> ""
     }
 }

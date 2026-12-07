@@ -93,7 +93,7 @@ class RetroArchVideoConfigTest {
             RetroArchConfigBuilder.resolveShaderPath(dataDir, RetroShaderPreset.CRT_GEOM),
         )
         assertEquals(
-            "/data/user/0/com.retroarch.aarch64/shaders/shaders_slang/crt/zfast_crt.slangp",
+            "/data/user/0/com.retroarch.aarch64/shaders/shaders_slang/crt/zfast-crt.slangp",
             RetroArchConfigBuilder.resolveShaderPath(dataDir, RetroShaderPreset.ZFAST_CRT),
         )
     }
@@ -163,5 +163,21 @@ class RetroArchVideoConfigTest {
         assertEquals("true", overrides["network_cmd_enable"])
         val profile = ResolvedRetroVideoProfile(RetroShaderPreset.NONE, RetroAspectPreset.CORE_PROVIDED, "RetroArch", "Global", shaderFromOz = false)
         assertEquals("Preset de RetroArch (núcleo)", profile.shaderLabel)
+    }
+
+    @Test
+    fun liveShaderListStartsWithCorePresetAndSkipsBilinear() {
+        val core = RetroArchConfigBuilder.corePresetPath("/storage/emulated/0/", "swanstation_libretro_android.so")
+        assertEquals("/storage/emulated/0/RetroArch/config/SwanStation/SwanStation.slangp", core)
+        val options = RetroArchConfigBuilder.liveShaderOptions("/data/user/0/com.retroarch", core)
+        assertEquals(LiveShaderOption.CORE_PRESET_ID, options.first().id)
+        assertEquals(core, options.first().path)
+        assertEquals(null, options.first { it.id == "NONE" }.path)
+        assertFalse(options.any { it.id == "BILINEAR" })
+        assertEquals(
+            "/data/user/0/com.retroarch/shaders/shaders_slang/crt/zfast-crt.slangp",
+            options.first { it.id == "ZFAST_CRT" }.path,
+        )
+        assertFalse(RetroArchConfigBuilder.liveShaderOptions("/d", null).any { it.id == LiveShaderOption.CORE_PRESET_ID })
     }
 }

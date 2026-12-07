@@ -23,12 +23,8 @@ import cl.gakuto.kizuna.data.OzDatabase
 import cl.gakuto.kizuna.hub.HubSyncRepository
 import cl.gakuto.kizuna.ui.compose.components.OzOnboardingTutorial
 import cl.gakuto.kizuna.ui.compose.overlay.OzAchievementToast
-import cl.gakuto.kizuna.ui.compose.overlay.OzAspectRatioPreset
 import cl.gakuto.kizuna.ui.compose.overlay.OzInGameMenuContent
 import cl.gakuto.kizuna.ui.compose.overlay.OzInGameOverlayState
-import cl.gakuto.kizuna.ui.compose.overlay.OzOverlayTab
-import cl.gakuto.kizuna.ui.compose.overlay.OzShaderPreset
-import cl.gakuto.kizuna.ui.compose.overlay.OzVideoSignalPreset
 import cl.gakuto.kizuna.ui.compose.screens.GameDetailScreen
 import cl.gakuto.kizuna.ui.compose.screens.HylianSettingsScreen
 import cl.gakuto.kizuna.ui.compose.screens.OzHomeScreen
@@ -306,7 +302,22 @@ class OzUiCaptureTest {
         composeRule.onRoot().captureRoboImage(captureFile(captureName))
     }
 
-    private fun renderInGameOverlay(shellLayout: OzShellLayout, captureName: String) {
+    private fun renderInGameOverlay(
+        shellLayout: OzShellLayout,
+        captureName: String,
+        state: OzInGameOverlayState = OzInGameOverlayState(
+            gameId = "snes-chrono-trigger",
+            gameTitle = "Chrono Trigger",
+            systemId = "snes",
+            coreName = "snes9x",
+            activeSlot = 2,
+            saveSlots = OzInGameOverlayState.defaultSaveSlots().map {
+                if (it.slot == 2) it.copy(occupied = true, timestampLabel = "Hoy 21:04") else it
+            },
+            activeShaderLabel = "CRT Royale",
+        ),
+        launcherOnly: Boolean = false,
+    ) {
         composeRule.setContent {
             OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
                 CompositionLocalProvider(LocalOzShellLayout provides shellLayout) {
@@ -324,23 +335,26 @@ class OzUiCaptureTest {
                                 ),
                             ),
                     ) {
-                        OzInGameMenuContent(
-                            state = OzInGameOverlayState(
-                                gameId = "snes-chrono-trigger",
-                                gameTitle = "Chrono Trigger",
-                                systemId = "snes",
-                                coreName = "snes9x",
-                                activeSlot = 2,
-                                statusBanner = "Quick Resume sincronizado · Slot 2",
-                            ),
-                            onResume = {},
-                            onSelectSlot = {},
-                            onQuickSave = {},
-                            onQuickLoad = {},
-                            onScreenshot = {},
-                            onSelectTab = {},
-                            onExitToOz = {},
-                        )
+                        if (launcherOnly) {
+                            cl.gakuto.kizuna.ui.compose.overlay.OzOverlayLauncherButton(
+                                onOpen = {},
+                                idleAlpha = 0.45f,
+                                touchTick = 0L,
+                                dragging = false,
+                                modifier = Modifier.align(androidx.compose.ui.Alignment.CenterEnd).padding(end = 20.dp),
+                            )
+                        } else {
+                            OzInGameMenuContent(
+                                state = state,
+                                onResume = {},
+                                onOpenPanel = {},
+                                onQuickSave = {},
+                                onQuickLoad = {},
+                                onScreenshot = {},
+                                onExitToOz = {},
+                                animateEntry = false,
+                            )
+                        }
                     }
                 }
             }
@@ -578,103 +592,56 @@ class OzUiCaptureTest {
     @Test
     @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
     fun capture_ingame_overlay_tuning_landscape() {
-        composeRule.setContent {
-            OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
-                CompositionLocalProvider(LocalOzShellLayout provides OzShellLayout.LANDSCAPE_HANDHELD) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        Color(0xFF1A3A5F),
-                                        Color(0xFF2D1B4E),
-                                        Color(0xFF0E2A38),
-                                    ),
-                                ),
-                            ),
-                    ) {
-                        OzInGameMenuContent(
-                            state = OzInGameOverlayState(
-                                gameId = "snes-chrono-trigger",
-                                gameTitle = "Chrono Trigger",
-                                systemId = "snes",
-                                coreName = "snes9x",
-                                activeSlot = 2,
-                                activeTab = OzOverlayTab.SESSION_TUNING,
-                                backdropOpacity = 0.80f,
-                                autoPauseOnMenu = true,
-                                fastForwardEnabled = false,
-                                audioMuted = false,
-                                touchPillVisible = true,
-                                statusBanner = "Opacidad HUD: 80% · Sesión activa",
-                            ),
-                            onResume = {},
-                            onSelectSlot = {},
-                            onQuickSave = {},
-                            onQuickLoad = {},
-                            onScreenshot = {},
-                            onSelectTab = {},
-                            onExitToOz = {},
-                        )
-                    }
-                }
-            }
-        }
-        composeRule.waitForIdle()
-        composeRule.mainClock.advanceTimeBy(400)
-        composeRule.waitForIdle()
-        composeRule.onRoot().captureRoboImage(captureFile("ingame_overlay_tuning_landscape"))
+        renderInGameOverlay(
+            OzShellLayout.LANDSCAPE_HANDHELD,
+            "ingame_overlay_tuning_landscape",
+            state = OzInGameOverlayState(
+                gameId = "snes-chrono-trigger",
+                gameTitle = "Chrono Trigger",
+                systemId = "snes",
+                coreName = "snes9x",
+                activeSlot = 2,
+                openPanel = cl.gakuto.kizuna.ui.compose.overlay.OzOverlayPanel.SESSION,
+                backdropOpacity = 0.80f,
+                autoPauseOnMenu = true,
+                saveSlots = OzInGameOverlayState.defaultSaveSlots().map {
+                    if (it.slot == 2) it.copy(occupied = true, timestampLabel = "Hoy 21:04") else it
+                },
+                feedback = mapOf(
+                    cl.gakuto.kizuna.ui.compose.overlay.OzOverlayAction.SAVE to
+                        cl.gakuto.kizuna.ui.compose.overlay.OzActionFeedback(cl.gakuto.kizuna.ui.compose.overlay.OzFeedbackKind.SENT, "Enviado 21:04"),
+                ),
+            ),
+        )
     }
 
     @Test
     @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
     fun capture_ingame_overlay_video_landscape() {
-        composeRule.setContent {
-            OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
-                CompositionLocalProvider(LocalOzShellLayout provides OzShellLayout.LANDSCAPE_HANDHELD) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        Color(0xFF1A3A5F),
-                                        Color(0xFF2D1B4E),
-                                        Color(0xFF0E2A38),
-                                    ),
-                                ),
-                            ),
-                    ) {
-                        OzInGameMenuContent(
-                            state = OzInGameOverlayState(
-                                gameId = "snes-chrono-trigger",
-                                gameTitle = "Chrono Trigger",
-                                systemId = "snes",
-                                coreName = "snes9x",
-                                activeSlot = 2,
-                                activeTab = OzOverlayTab.VIDEO_DISPLAY,
-                                videoSignalPreset = OzVideoSignalPreset.S_VIDEO,
-                                shaderPreset = OzShaderPreset.CRT_GEOM,
-                                aspectRatioPreset = OzAspectRatioPreset.RATIO_4_3,
-                                statusBanner = "Señal: S-Video · Shader: CRT-Geom · 4:3",
-                            ),
-                            onResume = {},
-                            onSelectSlot = {},
-                            onQuickSave = {},
-                            onQuickLoad = {},
-                            onScreenshot = {},
-                            onSelectTab = {},
-                            onExitToOz = {},
-                        )
-                    }
-                }
-            }
-        }
-        composeRule.waitForIdle()
-        composeRule.mainClock.advanceTimeBy(400)
-        composeRule.waitForIdle()
-        composeRule.onRoot().captureRoboImage(captureFile("ingame_overlay_video_landscape"))
+        renderInGameOverlay(
+            OzShellLayout.LANDSCAPE_HANDHELD,
+            "ingame_overlay_video_landscape",
+            state = OzInGameOverlayState(
+                gameId = "snes-chrono-trigger",
+                gameTitle = "Chrono Trigger",
+                systemId = "snes",
+                coreName = "snes9x",
+                activeSlot = 2,
+                buttonOnLeft = true,
+                openPanel = cl.gakuto.kizuna.ui.compose.overlay.OzOverlayPanel.SHADERS,
+                activeShaderLabel = "Preset de RetroArch (núcleo)",
+                activeAspectLabel = "Original del núcleo",
+                liveShaders = cl.gakuto.kizuna.launch.RetroArchConfigBuilder.liveShaderOptions(
+                    dataDir = "/data/user/0/com.retroarch",
+                    corePresetPath = "/storage/emulated/0/RetroArch/config/Snes9x/Snes9x.slangp",
+                ),
+                activeLiveShaderId = "CRT_GEOM",
+                feedback = mapOf(
+                    cl.gakuto.kizuna.ui.compose.overlay.OzOverlayAction.SHADER to
+                        cl.gakuto.kizuna.ui.compose.overlay.OzActionFeedback(cl.gakuto.kizuna.ui.compose.overlay.OzFeedbackKind.DONE, "CRT Geom"),
+                ),
+            ),
+        )
     }
 
     @Test
