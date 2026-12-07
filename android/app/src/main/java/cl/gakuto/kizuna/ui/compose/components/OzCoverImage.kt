@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -184,6 +185,8 @@ fun OzCoverImage(
     contentScale: ContentScale = ContentScale.Fit,
     showTitleOnFallback: Boolean = true,
     showConsoleBadgeOnFallback: Boolean = true,
+    /** Without art: a designed console card (accent band + console name) instead of a bare tag. */
+    consoleCardOnFallback: Boolean = false,
     adaptiveBlur: Boolean = true,
     onLoadedUrl: (String) -> Unit = {},
 ) {
@@ -211,8 +214,8 @@ fun OzCoverImage(
             runCatching {
                 val query = cl.gakuto.kizuna.launch.SteamGridDbClient.searchableTitle(cleanTitle)
                 val matches = cl.gakuto.kizuna.launch.SteamGridDbClient.searchGames(query, apiKey)
+                // Only a title match counts: "first verified result" once put Mega Man X on Dance Dance Revolution.
                 val match = cl.gakuto.kizuna.launch.SteamGridDbClient.pickTrustedSagaMatch(query, matches)
-                    ?: matches.firstOrNull { it.verified }
                     ?: return@runCatching null
                 cl.gakuto.kizuna.launch.SteamGridDbClient.fetchAssets(match.id, "grids", apiKey)
                     .firstOrNull()?.url
@@ -254,7 +257,9 @@ fun OzCoverImage(
                     ),
             )
 
-            if (showConsoleBadgeOnFallback || showTitleOnFallback) {
+            if (consoleCardOnFallback) {
+                OzConsoleFallbackCard(consoleVisual)
+            } else if (showConsoleBadgeOnFallback || showTitleOnFallback) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -452,6 +457,8 @@ fun HylianGameCard(
     artworkSyncVersion: Int = 0,
     onToggleFavorite: (() -> Unit)? = null,
     onFocused: (String?) -> Unit = {},
+    dimmed: Boolean = false,
+    showFocusHint: Boolean = false,
     onOpen: () -> Unit,
     onStart: () -> Unit = onOpen,
 ) {
@@ -740,6 +747,49 @@ fun OzFourCoverMosaic(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Card shown when a game has no cover yet: the console's accent as a diagonal band and its full
+ * name, so a grid of missing covers still reads as "which console" instead of repeated titles.
+ * Uses only data OZ already has (console palette); no artwork is invented.
+ */
+@Composable
+private fun OzConsoleFallbackCard(visual: cl.gakuto.kizuna.ui.compose.theme.ConsoleVisual) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawBehind {
+                val band = size.height * 0.22f
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(0f, size.height * 0.62f)
+                    lineTo(size.width, size.height * 0.62f - band)
+                    lineTo(size.width, size.height * 0.62f)
+                    lineTo(0f, size.height * 0.62f + band)
+                    close()
+                }
+                drawPath(path, visual.accent.copy(alpha = 0.22f))
+            },
+    ) {
+        Column(
+            modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = visual.shortLabel,
+                style = OzTypography.section.copy(fontSize = 18.sp, letterSpacing = 0.6.sp),
+                color = visual.accent,
+                maxLines = 1,
+            )
+            Text(
+                text = visual.fullName,
+                style = OzTypography.meta.copy(fontSize = 10.sp),
+                color = OzColors.TextSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

@@ -1,5 +1,7 @@
 package cl.gakuto.kizuna.ui.compose.screens
 
+import cl.gakuto.kizuna.ui.compose.components.ozFocusProgress
+import cl.gakuto.kizuna.ui.compose.components.ozFocusHalo
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -75,6 +77,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -125,7 +134,6 @@ import kotlin.math.abs
  * - Official game logo via SteamGridDB when available (clean typographic fallback)
  * - Natural artwork framing (zero artificial blurred top/bottom bars)
  * - Player-first info strip: Release year, ROM size, Player count + engaging short hook
- * - Dedicated, visually striking RetroAchievements showcase
  * - Full-screen rotating panoramic fanart/snaps backdrop with moderate blur
  */
 private object GameDetailBackdropVisitTracker {
@@ -366,6 +374,8 @@ fun GameDetailScreen(
     val displayTitle = remember(currentGame.title) { CatalogFilters.displayTitle(currentGame.title).ifBlank { currentGame.title } }
     val isFavorite = remember(currentGame.id, favorites) { favorites.any { it.id == currentGame.id } }
     val sagaRef = remember(currentGame.id, currentGame.title) { viewModel.sagaForGame(currentGame) }
+    val allSagas by viewModel.sagas.collectAsState()
+    val sagaSnapshot = remember(allSagas, sagaRef?.id) { sagaRef?.let { ref -> allSagas.firstOrNull { it.id == ref.id } } }
     val localArtVersion by ArtworkResolver.localIndexVersion.collectAsState()
     val artworkCandidates = remember(currentGame.id, currentGame.title, currentGame.thumbnailRepo, localArtVersion) {
         ArtworkResolver.candidates(context, viewModel.preferences, currentGame)
@@ -375,28 +385,13 @@ fun GameDetailScreen(
     }
     val naturalCoverRatio = remember(currentGame.systemId) { naturalCoverAspectRatio(currentGame.systemId) }
     var romSizeLabel by remember(currentGame.id, currentGame.contentUri, currentGame.systemId) {
-        mutableStateOf(estimateRomSizeLabel(currentGame))
+        mutableStateOf(romFormatLabel(currentGame))
     }
     LaunchedEffect(currentGame.id, currentGame.contentUri, currentGame.systemId) {
         val resolved = withContext(Dispatchers.IO) {
             resolveRomSizeLabel(context, currentGame)
         }
         romSizeLabel = resolved
-    }
-    val playersLabel = remember(currentGame.id, currentGame.genre, currentGame.systemId, currentGame.title) {
-        resolvePlayersLabel(currentGame)
-    }
-    val achievementsUi = remember(displayTitle) {
-        RetroAchievementsUi(
-            gameTitle = displayTitle,
-            unlockedCount = 0,
-            totalCount = 0,
-            earnedPoints = 0,
-            totalPoints = 0,
-            masteryPercent = 0,
-            featured = emptyList(),
-            allAchievements = emptyList(),
-        )
     }
 
     // Logo resolution pipeline (SteamGridDB-focused, session-cached):
@@ -552,7 +547,8 @@ fun GameDetailScreen(
                             systemId = currentGame.systemId,
                             contentScale = ContentScale.Crop,
                             adaptiveBlur = false,
-                            showTitleOnFallback = true,
+                            showTitleOnFallback = false,
+                            consoleCardOnFallback = true,
                             onLoadedUrl = { url ->
                                 loadedCoverUrl = url
                                 ArtworkResolver.recordLoadedUrl(currentGame.id, url)
@@ -581,93 +577,129 @@ fun GameDetailScreen(
                     }
                 }
 
-                // Right column (68%): Single-window compact console flow — Title -> CTA -> Actions -> Synopsis
-                LazyColumn(
+                // Right column (68%): header + tabs (Jugar · Info · Opciones). One window per tab;
+                // L2/R2 switch tabs because L1/R1 are the app-wide section switches.
+                var detailTab by androidx.compose.runtime.saveable.rememberSaveable(currentGame.id) { mutableStateOf(0) }
+                val detailTabs = listOf("Jugar", "Info", "Opciones")
+                Column(
                     modifier = Modifier
                         .weight(0.68f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                    contentPadding = PaddingValues(bottom = 12.dp),
+                        .fillMaxHeight()
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (event.key) {
+                                Key.ButtonL2 -> { detailTab = (detailTab - 1 + detailTabs.size) % detailTabs.size; true }
+                                Key.ButtonR2 -> { detailTab = (detailTab + 1) % detailTabs.size; true }
+                                else -> false
+                            }
+                        },
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item {
-                        GameHeaderMetaBlock(
-                            displayTitle = displayTitle,
-                            logoCandidates = logoCandidates,
-                            game = currentGame,
-                            accent = consoleVisual.accent,
-                            patchedRom = patchedRom,
-                            romSizeLabel = romSizeLabel,
-                            playersLabel = playersLabel,
-                        )
-                    }
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (patchedRom != null) {
-                                OzHudButton(
-                                    text = "Jugar versión [ES]",
-                                    leadingVector = Icons.Rounded.PlayArrow,
-                                    primary = true,
-                                    compact = true,
-                                    onClick = { launchGame(false, patchedRom?.path) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                            if (activeDownload != null && (activeDownload.active || activeDownload.error != null)) {
-                                InlineDownloadProgressCard(
-                                    state = activeDownload,
-                                    onRetry = { triggerDownloadOrPlay(false) },
-                                    onCancel = { viewModel.cancelInlineDownload(currentGame.id) },
-                                    onSwitchSource = { viewModel.switchInlineDownloadSource(currentGame.id) },
-                                )
-                            } else {
-                                SourceAvailabilityBadge(
-                                    systemId = currentGame.systemId,
-                                    hasLocalRom = hasLocal,
-                                    torrentsEnabled = viewModel.preferences.romgiTorrentsEnabled,
-                                    autoDownloadEnabled = viewModel.preferences.romgiAutoEnabled,
-                                )
-                                OzHudButton(
-                                    text = if (hasLocal) "Jugar ahora" else "Descargar y jugar",
-                                    leadingVector = if (hasLocal) Icons.Rounded.PlayArrow else Icons.Rounded.Download,
-                                    primary = patchedRom == null,
-                                    compact = true,
-                                    onClick = { triggerDownloadOrPlay(false) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                            GameSecondaryActionsRow(
-                                hasLocal = hasLocal,
-                                isFavorite = isFavorite,
-                                activeShaderShortLabel = remember(currentGame.id, currentGame.systemId, videoProfileRev) {
-                                    viewModel.preferences.resolveVideoProfile(currentGame.id, currentGame.systemId).shaderShortLabel
-                                },
-                                onOpenVideoPreset = { showVideoPresetDialog = true },
-                                onDownloadOnly = { triggerDownloadOrPlay(true) },
-                                onSearchTranslation = { showTranslateDialog = true },
-                                onOpenFtp = {
-                                    usePatchedForFtp = patchedRom != null
-                                    showFtpDialog = true
-                                },
-                                onToggleFavorite = { viewModel.toggleFavorite(currentGame.id) },
-                                onDeleteLocal = { showDeleteConfirmDialog = true },
+                    GameHeaderMetaBlock(
+                        displayTitle = displayTitle,
+                        logoCandidates = logoCandidates,
+                        game = currentGame,
+                        accent = consoleVisual.accent,
+                        patchedRom = patchedRom,
+                        romSizeLabel = romSizeLabel,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        detailTabs.forEachIndexed { idx, label ->
+                            OzHudChip(
+                                label = label,
+                                selected = detailTab == idx,
+                                compact = true,
+                                onClick = { detailTab = idx },
                             )
                         }
+                        Spacer(Modifier.weight(1f))
+                        Text("L2 · R2", style = OzTypography.meta.copy(fontSize = 10.sp), color = OzColors.TextSecondary)
                     }
-                    item {
-                        GameHookSynopsisSection(
-                            game = currentGame,
-                            displayTitle = displayTitle,
-                            synopsis = synopsis,
-                        )
-                    }
-                    item {
-                        RetroAchievementsShowcase(
-                            data = achievementsUi,
-                            compact = true,
-                        )
-                    }
-                    if (sagaRef != null) {
-                        item { SagaLinkBanner(sagaRef = sagaRef, onClick = { onOpenSaga(sagaRef.id) }) }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    ) {
+                        when (detailTab) {
+                            0 -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (patchedRom != null) {
+                                    OzHudButton(
+                                        text = "Jugar versión [ES]",
+                                        leadingVector = Icons.Rounded.PlayArrow,
+                                        primary = true,
+                                        onClick = { launchGame(false, patchedRom?.path) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                if (activeDownload != null && (activeDownload.active || activeDownload.error != null)) {
+                                    InlineDownloadProgressCard(
+                                        state = activeDownload,
+                                        onRetry = { triggerDownloadOrPlay(false) },
+                                        onCancel = { viewModel.cancelInlineDownload(currentGame.id) },
+                                    )
+                                } else {
+                                    OzHudButton(
+                                        text = if (hasLocal) "Jugar ahora" else "Descargar y jugar",
+                                        leadingVector = if (hasLocal) Icons.Rounded.PlayArrow else Icons.Rounded.Download,
+                                        primary = patchedRom == null,
+                                        onClick = { triggerDownloadOrPlay(false) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                GameSecondaryActionsRow(
+                                    hasLocal = hasLocal,
+                                    isFavorite = isFavorite,
+                                    group = DetailActionGroup.PLAY,
+                                    activeShaderShortLabel = remember(currentGame.id, currentGame.systemId, videoProfileRev) {
+                                        viewModel.preferences.resolveVideoProfile(currentGame.id, currentGame.systemId).shaderShortLabel
+                                    },
+                                    onOpenVideoPreset = { showVideoPresetDialog = true },
+                                    onDownloadOnly = { triggerDownloadOrPlay(true) },
+                                    onSearchTranslation = { showTranslateDialog = true },
+                                    onOpenFtp = {
+                                        usePatchedForFtp = patchedRom != null
+                                        showFtpDialog = true
+                                    },
+                                    onToggleFavorite = { viewModel.toggleFavorite(currentGame.id) },
+                                    onDeleteLocal = { showDeleteConfirmDialog = true },
+                                )
+                                if (sagaRef != null) {
+                                    SagaLinkBanner(sagaRef = sagaRef, saga = sagaSnapshot, gameId = currentGame.id, onClick = { onOpenSaga(sagaRef.id) })
+                                }
+                            }
+                            // Long text may exceed one screen: this tab scrolls inside itself, never the whole screen.
+                            1 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                                GameHookSynopsisSection(
+                                    game = currentGame,
+                                    displayTitle = displayTitle,
+                                    synopsis = synopsis,
+                                )
+                            }
+                            else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = if (hasLocal) "ROM en tu bóveda${if (romSizeLabel.isNotBlank()) " · $romSizeLabel" else ""}" else "Este juego aún no está descargado.",
+                                    style = OzTypography.bodyMedium.copy(fontSize = 12.sp),
+                                    color = OzColors.TextSecondary,
+                                )
+                                GameSecondaryActionsRow(
+                                    hasLocal = hasLocal,
+                                    isFavorite = isFavorite,
+                                    group = DetailActionGroup.MANAGE,
+                                    onDownloadOnly = { triggerDownloadOrPlay(true) },
+                                    onSearchTranslation = { showTranslateDialog = true },
+                                    onOpenFtp = {
+                                        usePatchedForFtp = patchedRom != null
+                                        showFtpDialog = true
+                                    },
+                                    onToggleFavorite = { viewModel.toggleFavorite(currentGame.id) },
+                                    onDeleteLocal = { showDeleteConfirmDialog = true },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -722,8 +754,7 @@ fun GameDetailScreen(
                                 accent = consoleVisual.accent,
                                 patchedRom = patchedRom,
                                 romSizeLabel = romSizeLabel,
-                                playersLabel = playersLabel,
-                            )
+                                )
                         }
                     }
                 }
@@ -744,24 +775,15 @@ fun GameDetailScreen(
                             state = activeDownload,
                             onRetry = { triggerDownloadOrPlay(false) },
                             onCancel = { viewModel.cancelInlineDownload(currentGame.id) },
-                            onSwitchSource = { viewModel.switchInlineDownloadSource(currentGame.id) },
                         )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SourceAvailabilityBadge(
-                                systemId = currentGame.systemId,
-                                hasLocalRom = hasLocal,
-                                torrentsEnabled = viewModel.preferences.romgiTorrentsEnabled,
-                                autoDownloadEnabled = viewModel.preferences.romgiAutoEnabled,
-                            )
-                            OzHudButton(
-                                text = if (hasLocal) "Jugar ahora en RetroArch" else "Descargar y jugar",
-                                leadingVector = if (hasLocal) Icons.Rounded.PlayArrow else Icons.Rounded.Download,
-                                primary = patchedRom == null,
-                                onClick = { triggerDownloadOrPlay(false) },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                        OzHudButton(
+                            text = if (hasLocal) "Jugar ahora en RetroArch" else "Descargar y jugar",
+                            leadingVector = if (hasLocal) Icons.Rounded.PlayArrow else Icons.Rounded.Download,
+                            primary = patchedRom == null,
+                            onClick = { triggerDownloadOrPlay(false) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
                 item {
@@ -789,14 +811,8 @@ fun GameDetailScreen(
                         synopsis = synopsis,
                     )
                 }
-                item {
-                    RetroAchievementsShowcase(
-                        data = achievementsUi,
-                        compact = false,
-                    )
-                }
                 if (sagaRef != null) {
-                    item { SagaLinkBanner(sagaRef = sagaRef, onClick = { onOpenSaga(sagaRef.id) }) }
+                    item { SagaLinkBanner(sagaRef = sagaRef, saga = sagaSnapshot, gameId = currentGame.id, onClick = { onOpenSaga(sagaRef.id) }) }
                 }
                 item { Spacer(Modifier.height(16.dp)) }
             }
@@ -814,7 +830,6 @@ private fun OzBackPill(onClick: () -> Unit) {
             .background(OzColors.SurfaceElevated.copy(alpha = 0.86f))
             .then(if (focused) Modifier.border(1.2.dp, ozHudBorderBrush(0.95f), shape) else Modifier)
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -827,7 +842,7 @@ private fun OzBackPill(onClick: () -> Unit) {
             modifier = Modifier.size(15.dp),
         )
         Text(
-            text = "VOLVER",
+            text = "Volver",
             style = OzTypography.meta.copy(fontSize = 10.5.sp),
             color = OzColors.TextPrimary,
         )
@@ -843,7 +858,6 @@ private fun GameHeaderMetaBlock(
     accent: Color,
     patchedRom: AppPreferences.PatchedRomMeta?,
     romSizeLabel: String,
-    playersLabel: String,
 ) {
     val context = LocalContext.current
     var logoIndex by remember(logoCandidates) { mutableStateOf(0) }
@@ -854,7 +868,7 @@ private fun GameHeaderMetaBlock(
         Box(modifier = Modifier.fillMaxWidth()) {
             if (!logoLoaded) {
                 Text(
-                    text = displayTitle.uppercase(),
+                    text = displayTitle,
                     style = OzTypography.hero.copy(fontSize = 21.sp, lineHeight = 26.sp),
                     color = OzColors.TextPrimary,
                 )
@@ -877,23 +891,19 @@ private fun GameHeaderMetaBlock(
             }
         }
 
-        // Player-facing facts: Release Year · ROM Size · Player Count
+        // Only facts OZ actually knows: release year (if catalogued) and the real file size/format.
+        // No guessed player count and no per-console size estimates.
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            PlayerFactItem(
-                icon = Icons.Rounded.CalendarToday,
-                text = game.year?.toString() ?: "Clásico",
-            )
-            PlayerFactItem(
-                icon = Icons.Rounded.Storage,
-                text = romSizeLabel,
-            )
-            PlayerFactItem(
-                icon = Icons.Rounded.Group,
-                text = playersLabel,
-            )
+            game.year?.let { year ->
+                PlayerFactItem(icon = Icons.Rounded.CalendarToday, text = year.toString())
+            }
+            PlayerFactItem(icon = Icons.Rounded.Storage, text = romSizeLabel)
+            cl.gakuto.kizuna.ui.compose.components.formatPlaytimeShort(game.playtimeSeconds, game.sessionCount)?.let { played ->
+                PlayerFactItem(icon = Icons.Rounded.PlayArrow, text = played)
+            }
         }
 
         FlowRow(
@@ -905,7 +915,7 @@ private fun GameHeaderMetaBlock(
                 OzHudTag(text = game.genre, accent = OzColors.AccentSecondary)
             }
             OzHudTag(
-                text = if (!game.contentUri.isNullOrBlank()) "LISTA PARA JUGAR" else "EN CATÁLOGO",
+                text = if (!game.contentUri.isNullOrBlank()) "Lista para jugar" else "En catálogo",
                 accent = if (!game.contentUri.isNullOrBlank()) OzColors.Positive else OzColors.AccentPrimary,
             )
             if (patchedRom != null) {
@@ -946,8 +956,8 @@ private fun GameHookSynopsisSection(
         if (raw.isNotBlank()) {
             raw
         } else {
-            val genreHint = game.genre.takeIf { it.isNotBlank() && !it.equals("Sin clasificar", true) } ?: "clásico"
-            "Sumérgete en $displayTitle, un imprescindible $genreHint de ${game.platform} listo para revivir al instante en tu pantalla."
+            // No invented marketing blurb: say plainly that there is no synopsis yet.
+            "Sin sinopsis todavía para este juego."
         }
     }
     var expanded by remember(game.id, hookText) { mutableStateOf(false) }
@@ -1001,796 +1011,17 @@ private fun GameHookSynopsisSection(
     }
 }
 
-@Immutable
-private data class FeaturedAchievementUi(
-    val title: String,
-    val description: String = "",
-    val points: Int,
-    val unlocked: Boolean,
-    val badgeUrl: String? = null,
-)
-
-@Immutable
-private data class RetroAchievementsUi(
-    val gameTitle: String,
-    val unlockedCount: Int,
-    val totalCount: Int,
-    val earnedPoints: Int,
-    val totalPoints: Int,
-    val masteryPercent: Int,
-    val featured: List<FeaturedAchievementUi>,
-    val allAchievements: List<FeaturedAchievementUi> = featured,
-)
-
-/**
- * OZ-styled `?` placeholder icon in grayscale and reduced opacity for locked
- * or unavailable RetroAchievements without any third-party game assets.
- */
-@Composable
-private fun OzLockedAchievementIcon(
-    modifier: Modifier = Modifier,
-    grayscaleLocked: Boolean = true,
-) {
-    val bgFill = if (grayscaleLocked) Color(0xFF2B2F3A) else Color(0xFF3E355C)
-    val rimColor = if (grayscaleLocked) Color(0xFF5A6170) else Color(0xFF8B72D6)
-    val glyphColor = if (grayscaleLocked) Color(0xFFD5DAE4) else Color.White
-
-    Canvas(
-        modifier = modifier.alpha(if (grayscaleLocked) 0.58f else 1f),
-    ) {
-        val w = size.width
-        val h = size.height
-        val corner = w * 0.24f
-        val strokeW = (w * 0.065f).coerceAtLeast(1.5f)
-
-        drawRoundRect(
-            color = bgFill,
-            topLeft = Offset.Zero,
-            size = Size(w, h),
-            cornerRadius = CornerRadius(corner, corner),
-        )
-        drawRoundRect(
-            color = rimColor,
-            topLeft = Offset(strokeW * 0.5f, strokeW * 0.5f),
-            size = Size(w - strokeW, h - strokeW),
-            cornerRadius = CornerRadius(corner, corner),
-            style = Stroke(width = strokeW),
-        )
-
-        val qStroke = (w * 0.11f).coerceAtLeast(2f)
-        val path = androidx.compose.ui.graphics.Path().apply {
-            moveTo(w * 0.36f, h * 0.36f)
-            lineTo(w * 0.36f, h * 0.28f)
-            lineTo(w * 0.64f, h * 0.28f)
-            lineTo(w * 0.64f, h * 0.47f)
-            lineTo(w * 0.50f, h * 0.47f)
-            lineTo(w * 0.50f, h * 0.57f)
-        }
-        drawPath(
-            path = path,
-            color = glyphColor,
-            style = Stroke(width = qStroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-        drawCircle(
-            color = glyphColor,
-            radius = qStroke * 0.58f,
-            center = Offset(w * 0.50f, h * 0.72f),
-        )
-    }
-}
-
-@Composable
-private fun RetroAchievementsShowcase(
-    data: RetroAchievementsUi,
-    compact: Boolean,
-) {
-    val context = LocalContext.current
-    val isLight = OzColors.isLightTheme
-    var showHowToDialog by remember { mutableStateOf(false) }
-    var showListDialog by remember { mutableStateOf(false) }
-    var listFilter by remember { mutableStateOf(0) } // 0=Todos, 1=Desbloqueados, 2=Bloqueados
-    val showcaseShape = remember { RoundedCornerShape(16.dp) }
-    val bgBrush = if (isLight) {
-        Brush.linearGradient(
-            listOf(
-                OzColors.LightLilacWash.copy(alpha = 0.72f),
-                OzColors.SurfaceElevated.copy(alpha = 0.92f),
-            ),
-        )
-    } else {
-        Brush.linearGradient(
-            listOf(
-                OzColors.AccentSecondary.copy(alpha = 0.22f),
-                OzColors.Surface.copy(alpha = 0.88f),
-            ),
-        )
-    }
-    val progressRatio = (data.masteryPercent / 100f).coerceIn(0f, 1f)
-    val goldAccent = if (isLight) Color(0xFFB45309) else Color(0xFFF5B700)
-
-    if (showListDialog) {
-        val filteredList = remember(data.allAchievements, listFilter) {
-            when (listFilter) {
-                1 -> data.allAchievements.filter { it.unlocked }
-                2 -> data.allAchievements.filterNot { it.unlocked }
-                else -> data.allAchievements.sortedByDescending { it.unlocked }
-            }
-        }
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showListDialog = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 560.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(OzColors.Surface)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(OzColors.AccentPrimary, if (isLight) OzColors.LightOrchid else OzColors.AccentSecondary),
-                                    ),
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.EmojiEvents,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(21.dp),
-                            )
-                        }
-                        Column {
-                            Text("RETROACHIEVEMENTS", style = OzTypography.section.copy(fontSize = 13.sp), color = OzColors.TextPrimary)
-                            Text(
-                                text = data.gameTitle,
-                                style = OzTypography.meta,
-                                color = OzColors.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    Text(
-                        text = "${data.masteryPercent}%",
-                        style = OzTypography.hero.copy(fontSize = 20.sp),
-                        color = OzColors.AccentPrimary,
-                    )
-                }
-
-                // Progress bar + totals
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "${data.unlockedCount} de ${data.totalCount} logros obtenidos",
-                            style = OzTypography.bodyMedium.copy(fontSize = 11.5.sp),
-                            color = OzColors.TextPrimary,
-                        )
-                        Text(
-                            text = "${data.earnedPoints} / ${data.totalPoints} PTS",
-                            style = OzTypography.hudTag.copy(fontSize = 10.sp),
-                            color = goldAccent,
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(OzColors.SurfaceElevated),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(progressRatio)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(OzColors.AccentPrimary, if (isLight) OzColors.LightOrchid else OzColors.AccentSecondary),
-                                    ),
-                                ),
-                        )
-                    }
-                }
-
-                // Filter pills
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    listOf(
-                        0 to "Todos (${data.allAchievements.size})",
-                        1 to "Obtenidos (${data.allAchievements.count { it.unlocked }})",
-                        2 to "Bloqueados (${data.allAchievements.count { !it.unlocked }})",
-                    ).forEach { (idx, label) ->
-                        OzHudChip(
-                            label = label,
-                            selected = listFilter == idx,
-                            compact = true,
-                            onClick = { listFilter = idx },
-                        )
-                    }
-                }
-
-                // Scrollable achievements list
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (filteredList.isEmpty()) {
-                        item {
-                            Text(
-                                text = "Aún no hay logros en esta categoría. Inicia el juego con tu cuenta de RetroAchievements para empezar a coleccionarlos.",
-                                style = OzTypography.body.copy(fontSize = 12.5.sp),
-                                color = OzColors.TextSecondary,
-                                modifier = Modifier.padding(vertical = 16.dp),
-                            )
-                        }
-                    } else {
-                        items(filteredList) { ach ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        if (ach.unlocked) {
-                                            if (isLight) OzColors.LightLilacWash.copy(alpha = 0.65f)
-                                            else OzColors.SurfaceElevated.copy(alpha = 0.92f)
-                                        } else {
-                                            OzColors.SurfaceElevated.copy(alpha = 0.45f)
-                                        },
-                                    )
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(
-                                            if (ach.unlocked) goldAccent.copy(alpha = 0.22f)
-                                            else Color.Transparent,
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (ach.unlocked) {
-                                        if (!ach.badgeUrl.isNullOrBlank()) {
-                                            AsyncImage(
-                                                model = ImageRequest.Builder(context)
-                                                    .data(ach.badgeUrl)
-                                                    .crossfade(120)
-                                                    .build(),
-                                                contentDescription = ach.title,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = Icons.Rounded.EmojiEvents,
-                                                contentDescription = null,
-                                                tint = goldAccent,
-                                                modifier = Modifier.size(22.dp),
-                                            )
-                                        }
-                                    } else {
-                                        OzLockedAchievementIcon(
-                                            modifier = Modifier.fillMaxSize(),
-                                            grayscaleLocked = true,
-                                        )
-                                    }
-                                }
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .alpha(if (ach.unlocked) 1f else 0.58f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = ach.title,
-                                        style = OzTypography.cardTitle.copy(fontSize = 12.5.sp),
-                                        color = if (ach.unlocked) OzColors.TextPrimary else OzColors.TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (ach.description.isNotBlank()) {
-                                        Text(
-                                            text = ach.description,
-                                            style = OzTypography.meta.copy(fontSize = 11.sp),
-                                            color = OzColors.TextSecondary,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                                Column(
-                                    horizontalAlignment = Alignment.End,
-                                    modifier = Modifier.alpha(if (ach.unlocked) 1f else 0.55f),
-                                ) {
-                                    Text(
-                                        text = "${ach.points} PTS",
-                                        style = OzTypography.hudTag.copy(fontSize = 10.sp),
-                                        color = if (ach.unlocked) OzColors.AccentPrimary else OzColors.TextSecondary,
-                                    )
-                                    Text(
-                                        text = if (ach.unlocked) "OBTENIDO" else "BLOQUEADO",
-                                        style = OzTypography.hudTag.copy(fontSize = 8.5.sp),
-                                        color = if (ach.unlocked) OzColors.Positive else OzColors.TextSecondary,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Footer actions
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OzHudButton(
-                        text = "¿Cómo conectar?",
-                        primary = false,
-                        compact = true,
-                        onClick = {
-                            showListDialog = false
-                            showHowToDialog = true
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    OzHudButton(
-                        text = "Cerrar",
-                        primary = true,
-                        compact = true,
-                        onClick = { showListDialog = false },
-                        modifier = Modifier.weight(0.8f),
-                    )
-                }
-            }
-        }
-    }
-
-    if (showHowToDialog) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showHowToDialog = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(OzColors.Surface)
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(OzColors.AccentPrimary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.EmojiEvents,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    Column {
-                        Text("¿Cómo gano logros?", style = OzTypography.section, color = OzColors.TextPrimary)
-                        Text("Guía rápida de RetroAchievements", style = OzTypography.meta, color = OzColors.TextSecondary)
-                    }
-                }
-                listOf(
-                    "1. Crea tu cuenta gratis" to "Entra a retroachievements.org y regístrate en 1 minuto.",
-                    "2. Inicia sesión en RetroArch" to "Abre RetroArch → Ajustes → Logros → inicia sesión con tu usuario y clave.",
-                    "3. ¡Juega y desbloquea!" to "Al iniciar cualquier clásico desde OZ, tus trofeos saltarán en pantalla automáticamente.",
-                ).forEach { (stepTitle, stepBody) ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(OzColors.SurfaceElevated)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Text(stepTitle, style = OzTypography.cardTitle, color = OzColors.AccentPrimary)
-                        Text(stepBody, style = OzTypography.body.copy(fontSize = 12.5.sp), color = OzColors.TextPrimary)
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OzHudButton(
-                        text = "Abrir RetroAchievements",
-                        primary = true,
-                        compact = true,
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://retroachievements.org/createaccount.php"))
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    OzHudButton(
-                        text = "Entendido",
-                        primary = false,
-                        compact = true,
-                        onClick = { showHowToDialog = false },
-                    )
-                }
-            }
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(showcaseShape)
-            .background(bgBrush)
-            .clickable { showListDialog = true }
-            .padding(if (compact) 14.dp else 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(OzColors.AccentPrimary, if (isLight) OzColors.LightOrchid else OzColors.AccentSecondary),
-                            ),
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.EmojiEvents,
-                        contentDescription = "RetroAchievements",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "RETROACHIEVEMENTS",
-                        style = OzTypography.section.copy(fontSize = 13.sp),
-                        color = OzColors.TextPrimary,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = if (data.totalCount > 0) {
-                            "${data.unlockedCount} de ${data.totalCount} logros · ${data.earnedPoints} / ${data.totalPoints} pts"
-                        } else {
-                            "Sin datos de logros"
-                        },
-                        style = OzTypography.bodyMedium.copy(fontSize = 11.5.sp),
-                        color = OzColors.TextSecondary,
-                        maxLines = 1,
-                    )
-                }
-            }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = if (data.totalCount > 0) "${data.masteryPercent}%" else "—",
-                    style = OzTypography.hero.copy(fontSize = 20.sp),
-                    color = if (data.totalCount > 0) OzColors.AccentPrimary else OzColors.TextSecondary,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (data.allAchievements.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(OzColors.AccentPrimary.copy(alpha = if (isLight) 0.14f else 0.18f))
-                                .clickable { showListDialog = true }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                text = "Ver logros ›",
-                                style = OzTypography.hudTag.copy(fontSize = 9.5.sp),
-                                color = OzColors.AccentPrimary,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(OzColors.SurfaceElevated.copy(alpha = if (isLight) 0.9f else 0.7f))
-                            .clickable { showHowToDialog = true }
-                            .padding(horizontal = 7.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = "?",
-                            style = OzTypography.hudTag.copy(fontSize = 9.5.sp),
-                            color = OzColors.TextSecondary,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
-            }
-        }
-
-        if (data.featured.isEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (isLight) Color.White.copy(alpha = 0.65f)
-                        else OzColors.Bg.copy(alpha = 0.42f),
-                    )
-                    .padding(11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OzLockedAchievementIcon(
-                    modifier = Modifier.size(34.dp),
-                    grayscaleLocked = true,
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Sin datos de logros",
-                        style = OzTypography.cardTitle.copy(fontSize = 12.sp),
-                        color = OzColors.TextPrimary,
-                    )
-                    Text(
-                        text = "RetroAchievements disponible próximamente.",
-                        style = OzTypography.bodyMedium.copy(fontSize = 11.sp),
-                        color = OzColors.TextSecondary,
-                    )
-                }
-            }
-        } else {
-            // Mastery progress bar
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (isLight) Color.White.copy(alpha = 0.72f) else OzColors.Bg.copy(alpha = 0.65f)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progressRatio)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(OzColors.AccentPrimary, if (isLight) OzColors.LightOrchid else OzColors.AccentSecondary),
-                            ),
-                        ),
-                )
-            }
-
-            // Featured achievements row: unlocked show badge artwork; locked show OZ grayscale '?' icon
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                data.featured.forEach { ach ->
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isLight) Color.White.copy(alpha = if (ach.unlocked) 0.92f else 0.48f)
-                                else OzColors.Bg.copy(alpha = if (ach.unlocked) 0.56f else 0.28f),
-                            )
-                            .clickable { showListDialog = true }
-                            .padding(9.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        if (ach.unlocked) goldAccent.copy(alpha = 0.22f)
-                                        else Color.Transparent,
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (ach.unlocked) {
-                                    if (!ach.badgeUrl.isNullOrBlank()) {
-                                        AsyncImage(
-                                            model = ImageRequest.Builder(context)
-                                                .data(ach.badgeUrl)
-                                                .crossfade(120)
-                                                .build(),
-                                            contentDescription = ach.title,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.EmojiEvents,
-                                            contentDescription = null,
-                                            tint = goldAccent,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                } else {
-                                    OzLockedAchievementIcon(
-                                        modifier = Modifier.fillMaxSize(),
-                                        grayscaleLocked = true,
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "${ach.points} PTS",
-                                style = OzTypography.hudTag.copy(fontSize = 9.5.sp),
-                                color = if (ach.unlocked) OzColors.AccentPrimary else OzColors.TextSecondary.copy(alpha = 0.6f),
-                            )
-                        }
-                        Text(
-                            text = ach.title,
-                            style = OzTypography.cardTitle.copy(fontSize = 11.sp, lineHeight = 14.sp),
-                            color = if (ach.unlocked) OzColors.TextPrimary else OzColors.TextSecondary.copy(alpha = 0.62f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SourceAvailabilityBadge(
-    systemId: String,
-    hasLocalRom: Boolean,
-    torrentsEnabled: Boolean,
-    autoDownloadEnabled: Boolean,
-) {
-    val availability = remember(systemId, hasLocalRom, torrentsEnabled, autoDownloadEnabled) {
-        cl.gakuto.kizuna.catalog.SourceAvailabilityPolicy.evaluate(
-            systemId = systemId,
-            hasLocalRom = hasLocalRom,
-            torrentsEnabled = torrentsEnabled,
-            autoDownloadEnabled = autoDownloadEnabled,
-        )
-    }
-    if (availability.tier == cl.gakuto.kizuna.catalog.SourceAvailabilityTier.LOCAL_READY) return
-    val accent = when (availability.tier) {
-        cl.gakuto.kizuna.catalog.SourceAvailabilityTier.DIRECT_HTTPS,
-        cl.gakuto.kizuna.catalog.SourceAvailabilityTier.DIRECT_AND_TORRENT,
-        -> OzColors.AccentPrimary
-        cl.gakuto.kizuna.catalog.SourceAvailabilityTier.TORRENT_ONLY -> OzColors.Warning
-        cl.gakuto.kizuna.catalog.SourceAvailabilityTier.TORRENT_REQUIRED_OFF,
-        cl.gakuto.kizuna.catalog.SourceAvailabilityTier.AUTO_DISABLED,
-        -> OzColors.Warning
-        cl.gakuto.kizuna.catalog.SourceAvailabilityTier.LOCAL_ROM_ONLY -> OzColors.TextSecondary
-        cl.gakuto.kizuna.catalog.SourceAvailabilityTier.LOCAL_READY -> OzColors.AccentPrimary
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(accent.copy(alpha = 0.10f))
-            .border(1.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        OzHudTag(text = availability.badgeLabel, accent = accent)
-        Text(
-            text = availability.detailHint,
-            style = OzTypography.meta.copy(fontSize = 11.sp),
-            color = OzColors.TextSecondary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-private fun DownloadSpeedSparkline(
-    samples: List<Long>,
-    accent: Color,
-    modifier: Modifier = Modifier,
-) {
-    if (samples.size < 2) return
-    val maxVal = samples.maxOrNull()?.coerceAtLeast(1L) ?: 1L
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        if (w <= 0f || h <= 0f) return@Canvas
-        val stepX = w / (samples.size - 1).coerceAtLeast(1)
-        val linePath = androidx.compose.ui.graphics.Path()
-        val fillPath = androidx.compose.ui.graphics.Path()
-        samples.forEachIndexed { idx, value ->
-            val x = idx * stepX
-            val normalized = (value.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f)
-            val y = h - (normalized * (h - 4f)) - 2f
-            if (idx == 0) {
-                linePath.moveTo(x, y)
-                fillPath.moveTo(x, h)
-                fillPath.lineTo(x, y)
-            } else {
-                linePath.lineTo(x, y)
-                fillPath.lineTo(x, y)
-            }
-        }
-        fillPath.lineTo(w, h)
-        fillPath.close()
-        drawPath(
-            path = fillPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(accent.copy(alpha = 0.26f), accent.copy(alpha = 0.02f)),
-            ),
-        )
-        drawPath(
-            path = linePath,
-            color = accent,
-            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-    }
-}
-
-private fun formatEtaLabel(seconds: Long): String = when {
-    seconds < 60L -> "~${seconds}s"
-    seconds < 3600L -> "~${seconds / 60L}m ${seconds % 60L}s"
-    else -> "~${seconds / 3600L}h ${(seconds % 3600L) / 60L}m"
-}
-
 @Composable
 private fun InlineDownloadProgressCard(
     state: cl.gakuto.kizuna.ui.compose.InlineDownloadUi,
     onRetry: () -> Unit,
     onCancel: () -> Unit,
-    onSwitchSource: (() -> Unit)? = null,
 ) {
     val pct = if (state.total > 0L) ((state.downloaded * 100L) / state.total).toInt().coerceIn(0, 100) else null
     val speedLabel = if (state.bytesPerSecond > 0L) {
         val kb = state.bytesPerSecond / 1024.0
         if (kb >= 1024.0) String.format(Locale.US, "%.1f MB/s", kb / 1024.0) else "${kb.toInt()} KB/s"
     } else ""
-    val sparkAccent = if (state.isTorrent) OzColors.Warning else OzColors.AccentPrimary
 
     Column(
         modifier = Modifier
@@ -1814,8 +1045,8 @@ private fun InlineDownloadProgressCard(
                 modifier = Modifier.weight(1f),
             ) {
                 OzHudTag(
-                    text = state.sourceLabel.ifBlank { if (state.isTorrent) "TORRENT" else "DIRECTA" },
-                    accent = sparkAccent,
+                    text = if (state.isTorrent) "Torrent" else "Directa",
+                    accent = if (state.isTorrent) OzColors.Warning else OzColors.AccentPrimary,
                 )
                 Text(
                     text = state.error ?: state.stage.ifBlank { if (state.isTorrent) "Obteniendo metadatos del torrent…" else "Descargando ROM…" },
@@ -1853,26 +1084,14 @@ private fun InlineDownloadProgressCard(
                 LinearProgressIndicator(
                     progress = { pct / 100f },
                     modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
-                    color = sparkAccent,
+                    color = OzColors.AccentPrimary,
                     trackColor = OzColors.Surface,
                 )
             } else {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
-                    color = sparkAccent,
+                    color = OzColors.AccentPrimary,
                     trackColor = OzColors.Surface,
-                )
-            }
-            if (state.speedHistory.size >= 2 && state.speedHistory.any { it > 0L }) {
-                DownloadSpeedSparkline(
-                    samples = state.speedHistory,
-                    accent = sparkAccent,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(26.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(OzColors.Surface.copy(alpha = 0.55f))
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
                 )
             }
             val metaLine = buildList {
@@ -1882,13 +1101,10 @@ private fun InlineDownloadProgressCard(
                     add("${state.peers} pares")
                     if (speedLabel.isNotBlank()) add(speedLabel) else add("0 KB/s")
                 } else {
-                    add(state.sourceLabel.ifBlank { "Descarga Directa HTTPS" })
+                    add("Descarga Directa HTTPS")
                     if (speedLabel.isNotBlank()) add(speedLabel)
                 }
-                state.etaSeconds?.let { add(formatEtaLabel(it)) }
-                if (state.candidateCount > 1) {
-                    add("Fuente ${state.candidateIndex + 1}/${state.candidateCount}")
-                }
+                add("Notificación activa")
             }.joinToString(" · ")
             Text(
                 text = metaLine,
@@ -1908,14 +1124,6 @@ private fun InlineDownloadProgressCard(
                     onClick = onRetry,
                     modifier = Modifier.weight(1f),
                 )
-            } else if (state.canSwitchSource && onSwitchSource != null) {
-                OzHudButton(
-                    text = "Cambiar fuente",
-                    primary = false,
-                    compact = true,
-                    onClick = onSwitchSource,
-                    modifier = Modifier.weight(1f),
-                )
             }
             OzHudButton(
                 text = if (state.error != null) "Cerrar" else "Cancelar descarga",
@@ -1933,6 +1141,7 @@ private fun InlineDownloadProgressCard(
 private fun GameSecondaryActionsRow(
     hasLocal: Boolean,
     isFavorite: Boolean,
+    group: DetailActionGroup = DetailActionGroup.ALL,
     activeShaderShortLabel: String = "Pixel nítido",
     onOpenVideoPreset: () -> Unit = {},
     onDownloadOnly: () -> Unit,
@@ -1945,13 +1154,15 @@ private fun GameSecondaryActionsRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        DetailActionChip(
+        val showPlay = group != DetailActionGroup.MANAGE
+        val showManage = group != DetailActionGroup.PLAY
+        if (showPlay) DetailActionChip(
             icon = androidx.compose.material.icons.Icons.Rounded.Tune,
             label = "Shader: $activeShaderShortLabel",
             tint = OzColors.AccentPrimary,
             onClick = onOpenVideoPreset,
         )
-        if (!hasLocal) {
+        if (showManage && !hasLocal) {
             DetailActionChip(
                 icon = Icons.Rounded.Download,
                 label = "Solo descargar",
@@ -1959,25 +1170,25 @@ private fun GameSecondaryActionsRow(
                 onClick = onDownloadOnly,
             )
         }
-        DetailActionChip(
+        if (showPlay) DetailActionChip(
             icon = Icons.Rounded.Translate,
             label = LocalOzStrings.current.playInYourLanguage,
             tint = OzColors.AccentPrimary,
             onClick = onSearchTranslation,
         )
-        DetailActionChip(
+        if (showPlay) DetailActionChip(
             icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
             label = if (isFavorite) "Favorito" else "Añadir a fav",
             tint = if (isFavorite) OzColors.AccentSecondary else OzColors.TextSecondary,
             onClick = onToggleFavorite,
         )
-        DetailActionChip(
+        if (showManage) DetailActionChip(
             icon = Icons.Rounded.CloudUpload,
             label = "Enviar FTP",
             tint = OzColors.AccentPrimary,
             onClick = onOpenFtp,
         )
-        if (hasLocal) {
+        if (showManage && hasLocal) {
             DetailActionChip(
                 icon = Icons.Rounded.DeleteOutline,
                 label = "Borrar ROM",
@@ -1987,6 +1198,9 @@ private fun GameSecondaryActionsRow(
         }
     }
 }
+
+/** Which detail actions a row shows: everything (portrait), play-time choices, or file management. */
+private enum class DetailActionGroup { ALL, PLAY, MANAGE }
 
 @Composable
 private fun DetailActionChip(
@@ -2003,7 +1217,6 @@ private fun DetailActionChip(
             .background(OzColors.SurfaceElevated.copy(alpha = 0.86f))
             .then(if (focused) Modifier.border(1.2.dp, ozHudBorderBrush(0.95f), shape) else Modifier)
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2016,7 +1229,7 @@ private fun DetailActionChip(
             modifier = Modifier.size(15.dp),
         )
         Text(
-            text = label.uppercase(),
+            text = label,
             style = OzTypography.meta.copy(fontSize = 10.sp),
             color = if (tint == OzColors.Error) OzColors.Error else OzColors.TextPrimary,
             maxLines = 1,
@@ -2026,34 +1239,71 @@ private fun DetailActionChip(
 }
 
 @Composable
-private fun SagaLinkBanner(sagaRef: SagaSummaryRef, onClick: () -> Unit) {
-    val accent = if (OzColors.isLightTheme) OzColors.AccentPrimary else ConsolePalette.parseHexColor(sagaRef.accentHex, OzColors.AccentPrimary)
-    Row(
+private fun SagaLinkBanner(
+    sagaRef: SagaSummaryRef,
+    saga: cl.gakuto.kizuna.sagas.SagaSnapshot?,
+    gameId: String,
+    onClick: () -> Unit,
+) {
+    val sagaAccent = ConsolePalette.parseHexColor(sagaRef.accentHex, OzColors.AccentPrimary)
+    val accent = if (OzColors.isLightTheme) OzColors.AccentPrimary else sagaAccent
+    val chronology = remember(saga) { saga?.let { SagaChronology.of(it.entries) } }
+    // Only when the catalog links this exact game to an entry: never guessed from the title.
+    val entry = remember(saga, gameId) { saga?.entries?.firstOrNull { it.gameId == gameId } }
+    val position = remember(chronology, entry) {
+        if (chronology == null || entry == null || entry.isExtra) null
+        else chronology.dots.indexOfFirst { it.order == entry.order }.takeIf { it >= 0 }?.plus(1)
+    }
+    var focused by remember { mutableStateOf(false) }
+    val focusProgress = ozFocusProgress(focused, "saga-link-focus")
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .ozFocusHalo(focusProgress, corner = 10.dp, accent = sagaAccent, scale = 1.02f, lift = 2.dp, glow = 12.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(OzColors.SurfaceElevated.copy(alpha = if (OzColors.isLightTheme) 0.78f else 0.52f))
+            .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("PARTE DE LA SAGA", style = OzTypography.hudTag, color = accent)
-            Text(sagaRef.name, style = OzTypography.cardTitle, color = OzColors.TextPrimary)
-            Text(
-                "${sagaRef.localOwnedCount} de ${sagaRef.totalCount} entregas en tu bóveda",
-                style = OzTypography.body.copy(fontSize = 12.sp),
-                color = OzColors.TextSecondary,
-            )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Parte de la saga", style = OzTypography.hudTag, color = accent)
+                Text(sagaRef.name, style = OzTypography.cardTitle, color = OzColors.TextPrimary)
+                val countLine = buildList {
+                    if (position != null && chronology != null) add("${position}.º de ${chronology.dots.size} en la cronología")
+                    add("${sagaRef.localOwnedCount} de ${sagaRef.totalCount} en tu bóveda")
+                }.joinToString(" · ")
+                Text(
+                    countLine,
+                    style = OzTypography.body.copy(fontSize = 12.sp),
+                    color = OzColors.TextSecondary,
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Cronología", style = OzTypography.meta.copy(fontSize = 10.sp), color = accent)
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("CRONOLOGÍA", style = OzTypography.meta.copy(fontSize = 10.sp), color = accent)
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(18.dp),
+        if (chronology != null && chronology.dots.isNotEmpty()) {
+            SagaChronologyStrip(
+                chronology = chronology,
+                accent = accent,
+                maxDots = 30,
+                markerOrder = entry?.takeIf { !it.isExtra }?.order,
+                markerColor = OzColors.TextPrimary,
+                labelColor = OzColors.TextSecondary,
+                hollowFill = OzColors.SurfaceElevated,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
@@ -2305,7 +1555,7 @@ private fun TranslationPatcherStrip(
                 modifier = Modifier.size(16.dp),
             )
             Text(
-                "TRADUCCIÓN AL ESPAÑOL",
+                "Traducción al español",
                 style = OzTypography.meta.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
                 color = OzColors.AccentPrimary,
             )
@@ -2475,21 +1725,9 @@ private object GameDetailSteamGridCache {
     }
 }
 
-private fun estimateRomSizeLabel(game: GameEntity): String {
-    val ext = game.virtualExtension.uppercase(Locale.ROOT).takeIf { it.isNotBlank() } ?: "ROM"
-    val estimate = when (game.systemId.lowercase(Locale.ROOT)) {
-        "nes", "gb", "gbc" -> "512 KB"
-        "snes", "genesis" -> "4.0 MB"
-        "gba" -> "8.0 MB"
-        "n64" -> "32 MB"
-        "nds" -> "64 MB"
-        "psx", "ps1", "saturn" -> "420 MB"
-        "dreamcast", "psp", "gc" -> "780 MB"
-        "ps2", "wii" -> "1.8 GB"
-        else -> "16 MB"
-    }
-    return "$estimate · $ext"
-}
+/** Format only (e.g. "SFC"): what OZ knows before it can read the real file size. */
+private fun romFormatLabel(game: GameEntity): String =
+    game.virtualExtension.uppercase(Locale.ROOT).takeIf { it.isNotBlank() } ?: "Tamaño sin datos"
 
 private fun resolveRomSizeLabel(context: Context, game: GameEntity): String {
     val uriStr = game.contentUri
@@ -2503,20 +1741,12 @@ private fun resolveRomSizeLabel(context: Context, game: GameEntity): String {
         }.getOrDefault(-1L)
         if (bytes > 0L) {
             val mb = bytes / (1024.0 * 1024.0)
-            return if (mb >= 1.0) String.format(Locale.US, "%.1f MB", mb) else "${bytes / 1024L} KB"
+            val size = if (mb >= 1.0) String.format(Locale.US, "%.1f MB", mb) else "${bytes / 1024L} KB"
+            val ext = game.virtualExtension.uppercase(Locale.ROOT)
+            return if (ext.isBlank()) size else "$size · $ext"
         }
     }
-    return estimateRomSizeLabel(game)
-}
-
-private fun resolvePlayersLabel(game: GameEntity): String {
-    val g = game.genre.lowercase(Locale.ROOT)
-    val t = game.title.lowercase(Locale.ROOT)
-    return when {
-        g.contains("fighting") || g.contains("sports") || g.contains("racing") || t.contains("kart") || t.contains("smash") -> "1–4 jugadores"
-        g.contains("beat") || g.contains("arcade") || g.contains("platform") || g.contains("shoot") -> "1–2 jugadores"
-        else -> "1 jugador"
-    }
+    return romFormatLabel(game)
 }
 
 private fun resolveDisplayName(resolver: android.content.ContentResolver, uri: Uri): String {

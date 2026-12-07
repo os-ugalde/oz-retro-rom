@@ -245,6 +245,7 @@ private fun OzGameMenuHeader(
                 contentScale = ContentScale.Crop,
                 adaptiveBlur = false,
                 showTitleOnFallback = false,
+                consoleCardOnFallback = true,
                 modifier = Modifier.fillMaxSize(),
             )
         }

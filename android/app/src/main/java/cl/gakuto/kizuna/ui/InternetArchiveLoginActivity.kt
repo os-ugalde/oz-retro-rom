@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import cl.gakuto.kizuna.auth.InternetArchiveAuthManager
 import cl.gakuto.kizuna.auth.InternetArchivePasswordLogin
@@ -76,6 +78,15 @@ class InternetArchiveLoginActivity : ComponentActivity() {
         auth = InternetArchiveAuthManager(this)
         setContent {
             OzTheme {
+                // Bar icons follow OZ's theme, not the phone's: a dark OZ screen on a phone in light
+                // mode would otherwise get dark clock and icons on a dark background.
+                val lightBars = OzColors.isLightTheme
+                SideEffect {
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = lightBars
+                        isAppearanceLightNavigationBars = lightBars
+                    }
+                }
                 var mode by remember { mutableStateOf(Mode.PASSWORD) }
                 var busy by remember { mutableStateOf(false) }
                 var message by remember { mutableStateOf<IaLoginMessage?>(null) }

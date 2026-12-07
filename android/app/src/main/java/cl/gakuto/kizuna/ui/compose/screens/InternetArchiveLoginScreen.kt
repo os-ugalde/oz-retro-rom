@@ -1,5 +1,6 @@
 package cl.gakuto.kizuna.ui.compose.screens
 
+import android.view.InputDevice
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -50,6 +51,8 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -106,13 +109,14 @@ fun InternetArchiveLoginForm(
     initiallyShowOtherWays: Boolean = false,
     connectedMessage: String? = null,
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    focusOnOpen: Boolean = rememberFocusOnOpen(),
 ) {
     var showPassword by remember { mutableStateOf(false) }
     var otherWays by remember { mutableStateOf(initiallyShowOtherWays) }
     val canLogin = !busy && email.contains('@') && password.isNotEmpty()
     val emailFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    LaunchedEffect(Unit) { requestFocusSoon(emailFocus) }
+    LaunchedEffect(focusOnOpen) { if (focusOnOpen) requestFocusSoon(emailFocus) }
     IaLoginScaffold(
         title = "Conecta tu cuenta",
         lead = IA_LEAD,
@@ -236,9 +240,10 @@ fun InternetArchiveKeysForm(
     modifier: Modifier = Modifier,
     connectedMessage: String? = null,
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
+    focusOnOpen: Boolean = rememberFocusOnOpen(),
 ) {
     val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { requestFocusSoon(firstFocus) }
+    LaunchedEffect(focusOnOpen) { if (focusOnOpen) requestFocusSoon(firstFocus) }
     IaLoginScaffold(
         title = "Pegar claves IA-S3",
         lead = "Para quien ya tiene sus claves. Están en archive.org, en la página de claves IA-S3 de tu cuenta.",
@@ -288,6 +293,29 @@ fun InternetArchiveKeysForm(
         )
     }
 }
+
+/**
+ * Focus the first field on open only when the user drives OZ with a gamepad or a hardware keyboard:
+ * on a touch phone, focusing a text field pops the soft keyboard over half the form before the user
+ * asked for it. Touch users tap the field instead.
+ */
+@Composable
+private fun rememberFocusOnOpen(): Boolean {
+    val inputMode = LocalInputModeManager.current.inputMode
+    return remember(inputMode) { inputMode == InputMode.Keyboard || hasHardwareNavigation() }
+}
+
+/** A real (non-virtual) gamepad, joystick or full hardware keyboard is attached. */
+internal fun hasHardwareNavigation(): Boolean = runCatching {
+    InputDevice.getDeviceIds().any { id ->
+        val dev = InputDevice.getDevice(id) ?: return@any false
+        !dev.isVirtual && (
+            (dev.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                (dev.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+                dev.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+            )
+    }
+}.getOrDefault(false)
 
 /** Retries focus for a few frames: the field only exists after the first layout pass. */
 private suspend fun requestFocusSoon(requester: FocusRequester) {

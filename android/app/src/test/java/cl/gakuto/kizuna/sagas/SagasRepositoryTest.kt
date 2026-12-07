@@ -164,4 +164,31 @@ class SagasRepositoryTest {
         assertEquals(92, parsed!!.score)
         assertEquals("Secuencia coherente", parsed.summary)
     }
+
+    @Test
+    fun `dance dance revolution places owned games on their own console milestone`() {
+        val games = listOf(
+            fakeGame("ps1-ddr", "Dance Dance Revolution (USA)", "ps1", year = 1999, localUri = "content://rom/ddr"),
+            fakeGame("ps1-ddr-jp", "Dance Dance Revolution (Japan)", "ps1", year = 1999),
+            fakeGame("wii-ddr", "Dance Dance Revolution (USA) (En,Fr,Es)", "wii", year = 2010),
+            fakeGame("ps1-disney-mix", "Dance Dance Revolution - Disney Mix (USA)", "ps1", year = 2000, localUri = "content://rom/mix"),
+            fakeGame("ps1-disney-rave", "Dance Dance Revolution - Disney's Rave (Japan)", "ps1", year = 2000),
+            fakeGame("n64-museum", "Dance Dance Revolution - Disney Dancing Museum (Japan)", "n64", year = 2000),
+        )
+
+        val ddr = SagasRepository.buildSagas(games).first { it.id == "dance-dance-revolution" }
+        val arcade = ddr.entries.first { it.title == "Dance Dance Revolution (Arcade)" }
+        val ps1 = ddr.entries.first { it.title == "Dance Dance Revolution" }
+        val museum = ddr.entries.first { it.title == "Dance Dance Revolution Disney Dancing Museum" }
+
+        assertFalse("A PS1 port must not stand in for the arcade original", arcade.localOwned)
+        assertEquals(null, arcade.game)
+        assertEquals("ps1-ddr", ps1.gameId)
+        assertTrue(ps1.localOwned)
+        assertEquals("n64-museum", museum.gameId)
+        assertFalse("PS1 Disney Mix is not N64 Disney Dancing Museum", museum.localOwned)
+        val mix = ddr.entries.firstOrNull { it.gameId == "ps1-disney-mix" }
+        assertNotNull("Owned Disney Mix must still show up in the saga", mix)
+        assertTrue(mix!!.localOwned)
+    }
 }

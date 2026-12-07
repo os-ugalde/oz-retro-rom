@@ -105,6 +105,8 @@ class SessionActivity : AppCompatActivity() {
     private var activityVisible = false
     private var lastBackgroundTaskHandled: String? = null
     private var returnToExternalLauncher = false
+    private var emulationStartedAtMs: Long = 0L
+    private var activePlayedGameId: String? = null
     private lateinit var sessionId: String
 
     private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -385,6 +387,7 @@ class SessionActivity : AppCompatActivity() {
             finishingSession = true
             OzInGameOverlayService.stop(this)
             lifecycleScope.launch {
+                recordSessionPlaytimeIfNeeded()
                 if (preferences.deleteAfterPlay) withContext(Dispatchers.IO) { store.deleteAll(); publicStore.deleteAll() }
                 finishSessionToOrigin()
             }
@@ -1999,17 +2002,15 @@ class SessionActivity : AppCompatActivity() {
         } else {
             selectedRoot.findFile(platformFolder)?.takeIf { it.isDirectory } ?: selectedRoot
         }
-        val cueSubfolderName = safeCueFolderName(cueDisplayName.substringBeforeLast('.'))
-        val candidateDirs = listOfNotNull(
-            baseDestination.findFile(cueSubfolderName)?.takeIf { it.isDirectory },
-            baseDestination,
-            if (baseDestination.uri != selectedRoot.uri) {
-                selectedRoot.findFile(cueSubfolderName)?.takeIf { it.isDirectory }
-            } else {
-                null
-            },
-            if (baseDestination.uri != selectedRoot.uri) selectedRoot else null,
-        ).distinctBy { it.uri }
+        // The cue's real folder first: a cue saved as "Game (Oz 2).cue" keeps its tracks in "Game/".
+        val candidateDirs = CueBundleLocator.bundleFolders(
+            context = this,
+            treeUri = treeUri,
+            cueUri = sourceUri,
+            cueDisplayName = cueDisplayName,
+            gameTitle = currentGame.title,
+            baseDirs = listOfNotNull(baseDestination, selectedRoot.takeIf { it.uri != baseDestination.uri }),
+        )
 
         var mirroredCount = 0
         referencedTracks.forEach { binName ->
@@ -2412,6 +2413,8 @@ class SessionActivity : AppCompatActivity() {
     }
 
     private fun markPlayed(gameId: String) {
+        emulationStartedAtMs = System.currentTimeMillis()
+        activePlayedGameId = gameId
         lifecycleScope.launch(Dispatchers.IO) {
             val playedAt = System.currentTimeMillis()
             runCatching { (application as OzApplication).database.gameDao().markPlayed(gameId, playedAt) }
@@ -2420,6 +2423,19 @@ class SessionActivity : AppCompatActivity() {
                 cl.gakuto.kizuna.hub.HubSyncRepository((application as OzApplication).database, preferences)
                     .recordLocalPlayed(gameId, playedAt)
             }.onFailure { diagnostics.error("PLAY_SYNC_RECORD_FAILED", it) }
+        }
+    }
+
+    private suspend fun recordSessionPlaytimeIfNeeded() {
+        val startedAt = emulationStartedAtMs
+        val gameId = activePlayedGameId ?: return
+        if (startedAt <= 0L) return
+        emulationStartedAtMs = 0L
+        val elapsedSeconds = ((System.currentTimeMillis() - startedAt) / 1000L).coerceIn(1L, 12L * 3600L)
+        withContext(Dispatchers.IO) {
+            runCatching {
+                (application as OzApplication).database.gameDao().addPlaytime(gameId, elapsedSeconds)
+            }.onFailure { diagnostics.error("PLAYTIME_WRITE_FAILED", it) }
         }
     }
 

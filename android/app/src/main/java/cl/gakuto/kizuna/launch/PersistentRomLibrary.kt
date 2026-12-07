@@ -602,15 +602,22 @@ class PersistentRomLibrary(
         val root = DocumentFile.fromTreeUri(appContext, stored.treeUri) ?: return@withContext emptyList()
         val base = if (preferences.systemRomTreeUri(game.systemId) == stored.treeUri) root else
             root.findFile(safeFolderName(game.platform.ifBlank { game.systemId }))?.takeIf { it.isDirectory } ?: root
-        val bundle = listOf(stored.displayName.substringBeforeLast('.'), game.title)
-            .map(::safeFolderName)
-            .firstNotNullOfOrNull { name -> base.findFile(name)?.takeIf { it.isDirectory } }
-            ?: return@withContext emptyList()
-        val tracks = refs.map { ref ->
-            val doc = bundle.findFile(safeFileName(ref))?.takeIf { it.isFile } ?: return@withContext emptyList()
-            CueTrack(displayName = doc.name ?: ref, uri = doc.uri, bytes = doc.length())
-        }
-        tracks
+        val folders = CueBundleLocator.bundleFolders(
+            context = appContext,
+            treeUri = stored.treeUri,
+            cueUri = stored.uri,
+            cueDisplayName = stored.displayName,
+            gameTitle = game.title,
+            baseDirs = emptyList(),
+        ) + CueBundleLocator.folderNameCandidates(stored.displayName, game.title)
+            .mapNotNull { name -> base.findFile(name)?.takeIf { it.isDirectory } }
+        // The folder that holds every referenced track wins; a partial match is not a disc.
+        folders.distinctBy { it.uri }.firstNotNullOfOrNull { bundle ->
+            refs.map { ref ->
+                val doc = bundle.findFile(safeFileName(ref))?.takeIf { it.isFile } ?: return@firstNotNullOfOrNull null
+                CueTrack(displayName = doc.name ?: ref, uri = doc.uri, bytes = doc.length())
+            }
+        } ?: emptyList()
     }
 
     private fun canRead(uri: Uri): Boolean = runCatching {

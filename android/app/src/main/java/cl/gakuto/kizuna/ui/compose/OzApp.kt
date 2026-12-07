@@ -116,6 +116,8 @@ import cl.gakuto.kizuna.ui.compose.components.OzArtworkPicker
 import cl.gakuto.kizuna.ui.compose.components.OzBrandEmblem
 import cl.gakuto.kizuna.ui.compose.components.OzChamferShape
 import cl.gakuto.kizuna.ui.compose.components.OzCollectionPicker
+import cl.gakuto.kizuna.ui.compose.components.OzQuickLauncherModal
+import cl.gakuto.kizuna.ui.compose.screens.OzCollectionScreen
 import cl.gakuto.kizuna.ui.compose.components.OzOnboardingTutorial
 import cl.gakuto.kizuna.ui.compose.components.ozHudBorderBrush
 import cl.gakuto.kizuna.ui.compose.components.ozNeonGlow
@@ -192,6 +194,7 @@ fun OzApp(viewModel: OzViewModel) {
     var showMoodPicker by remember { mutableStateOf(false) }
     var showFtpConfig by remember { mutableStateOf(false) }
     var showPcHub by remember { mutableStateOf(false) }
+    var showQuickLauncher by remember { mutableStateOf(false) }
 
     val ftpJobs by viewModel.ftpJobs.collectAsStateWithLifecycle()
     val downloadUi by viewModel.downloadUi.collectAsStateWithLifecycle()
@@ -299,6 +302,10 @@ fun OzApp(viewModel: OzViewModel) {
                     }
                     return@onPreviewKeyEvent true
                 }
+                if (event.key == Key.ButtonSelect) {
+                    showQuickLauncher = !showQuickLauncher
+                    return@onPreviewKeyEvent true
+                }
                 if (OzLandscapeHudPolicy.isHudToggleKey(event.key)) {
                     if (isLandscapeHandheld) {
                         val next = !handheldHudVisible
@@ -306,9 +313,6 @@ fun OzApp(viewModel: OzViewModel) {
                         hudTriggerCount += 1
                         handheldHudVisible = next
                         if (!next) handheldSearchExpanded = false
-                        return@onPreviewKeyEvent true
-                    } else if (event.key == Key.ButtonSelect) {
-                        navController.navigateTop("settings")
                         return@onPreviewKeyEvent true
                     }
                 }
@@ -356,6 +360,7 @@ fun OzApp(viewModel: OzViewModel) {
                             showMoodPicker -> { showMoodPicker = false; true }
                             showFtpConfig -> { showFtpConfig = false; true }
                             showPcHub -> { showPcHub = false; true }
+                            showQuickLauncher -> { showQuickLauncher = false; true }
                             activitySheetExpanded -> { activitySheetExpanded = false; true }
                             else -> navController.popBackStack()
                         }
@@ -646,6 +651,18 @@ fun OzApp(viewModel: OzViewModel) {
                     },
                 )
             }
+            OzQuickLauncherModal(
+                visible = showQuickLauncher,
+                viewModel = viewModel,
+                onDismiss = { showQuickLauncher = false },
+                onPlayGame = { g ->
+                    context.startActivity(Intent(context, SessionActivity::class.java).putExtra(SessionActivity.EXTRA_GAME_ID, g.id))
+                },
+                onOpenGameDetail = { id ->
+                    viewModel.openGame(id)
+                    navController.navigate("game/$id")
+                },
+            )
 
             if (!showSplash && showOnboarding) {
                 OzOnboardingTutorial(
@@ -794,12 +811,11 @@ private fun OzNavHost(
         composable("collection/{id}") { entry ->
             val id = entry.arguments?.getString("id").orEmpty()
             LaunchedEffect(id) { viewModel.openCollection(id) }
-            val games by viewModel.favorites.collectAsStateWithLifecycle()
-            OzLibraryScreen(
+            OzCollectionScreen(
                 viewModel = viewModel,
+                onBack = navController::popBackStack,
                 onOpenGame = { gid -> viewModel.openGame(gid); navController.navigate("game/$gid") },
                 onStartGameMenu = onStartGame,
-                onOpenSettings = { navController.navigateTop("settings") },
             )
         }
         composable("game/{id}") { entry ->

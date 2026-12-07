@@ -204,6 +204,8 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
     val recent: StateFlow<List<GameEntity>> = homeDomain.recent
     val favorites: StateFlow<List<GameEntity>> = homeDomain.favorites
     val local: StateFlow<List<GameEntity>> = homeDomain.local
+    val localSystemCounts: StateFlow<List<cl.gakuto.kizuna.data.SystemGameCount>> = homeDomain.localSystemCounts
+    val librarySystemCounts: StateFlow<List<cl.gakuto.kizuna.data.SystemGameCount>> = homeDomain.librarySystemCounts
     val continuePlaying: StateFlow<List<GameEntity>> = homeDomain.continuePlaying
     val quickResumeHero = homeDomain.quickResumeHero
     val collectionSummaries: StateFlow<List<CollectionSummary>> = homeDomain.collectionSummaries

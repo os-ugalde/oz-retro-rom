@@ -272,13 +272,40 @@ object SagasRepository {
         return parsed.size
     }
 
+    /**
+     * Which pattern hits may fill [ms]. Hits on the milestone's own consoles win. Without one, a
+     * version from another console counts only if no other milestone of the saga claims it by
+     * title — so Dance Dance Revolution (Arcade) stays "Descargar" instead of borrowing the PS1
+     * game that has its own PS1 milestone.
+     */
+    internal fun milestoneCandidates(
+        ms: SagaMilestoneDef,
+        hits: List<GameEntity>,
+        timeline: List<SagaMilestoneDef>,
+    ): List<GameEntity> {
+        if (hits.isEmpty()) return hits
+        val preferred = ms.preferConsoles.map(::normalizeConsoleKey).toSet()
+        if (preferred.isEmpty()) return hits
+        val own = hits.filter { normalizeConsoleKey(it.systemId) in preferred }
+        if (own.isNotEmpty()) return own
+        return hits.filter { game ->
+            val (nc, nr) = cleanMatchPair(game)
+            timeline.none { other -> other !== ms && matchesAny(other.matchPatterns, nc, nr) }
+        }
+    }
+
     private fun pickBestMatch(
         candidates: List<GameEntity>,
         preferConsoles: List<String> = emptyList(),
         allowCombo: Boolean = false,
     ): GameEntity {
+        // The milestone's own console comes before "you own it".
         return candidates.sortedWith(
-            compareByDescending<GameEntity> { !it.contentUri.isNullOrBlank() }
+            compareByDescending<GameEntity> {
+                val idx = preferConsoles.indexOf(normalizeConsoleKey(it.systemId))
+                if (idx >= 0) preferConsoles.size - idx else 0
+            }
+                .thenByDescending { !it.contentUri.isNullOrBlank() }
                 .thenByDescending {
                     val raw = it.title.lowercase(Locale.ROOT)
                     !listOf("(beta", "(proto", "(pirate", "(unl", "(aftermarket", "[b").any { noise -> noise in raw }
@@ -289,10 +316,6 @@ object SagasRepository {
                         val raw = it.title.lowercase(Locale.ROOT)
                         " + " !in raw && " ~ " !in raw && "compilation" !in raw && "collection" !in raw
                     }
-                }
-                .thenByDescending {
-                    val idx = preferConsoles.indexOf(normalizeConsoleKey(it.systemId))
-                    if (idx >= 0) preferConsoles.size - idx else 0
                 }
                 .thenByDescending { "usa" in it.region.lowercase(Locale.ROOT) }
                 .thenByDescending { (it.lastPlayedAt ?: 0L) > 0L },
@@ -341,9 +364,12 @@ object SagasRepository {
                     ok
                 }
 
-                if (hits.isNotEmpty()) {
-                    val best = pickBestMatch(hits, ms.preferConsoles, ms.allowCombo)
-                    for (h in hits) {
+                val candidates = milestoneCandidates(ms, hits, sortedTimeline)
+                if (candidates.isNotEmpty()) {
+                    val best = pickBestMatch(candidates, ms.preferConsoles, ms.allowCombo)
+                    val bestConsole = normalizeConsoleKey(best.systemId)
+                    val claimed = candidates.filter { normalizeConsoleKey(it.systemId) == bestConsole }
+                    for (h in claimed) {
                         usedIds += h.id
                         val (nc, _) = cleanMatchPair(h)
                         if (nc.isNotBlank()) usedNorms += nc
@@ -361,7 +387,7 @@ object SagasRepository {
                         era = canonicalEraFor(saga.id, ms.era, resolvedConsole, ms.year),
                         consoleKey = resolvedConsole,
                         isExtra = false,
-                        variantCount = hits.size,
+                        variantCount = claimed.size,
                         localOwned = !best.contentUri.isNullOrBlank(),
                         inCatalog = true,
                         gameId = best.id,

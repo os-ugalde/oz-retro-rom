@@ -102,6 +102,13 @@ interface GameDao {
     @Query("SELECT * FROM games WHERE COALESCE(contentUri,'')!='' ORDER BY COALESCE(lastPlayedAt, addedAt) DESC LIMIT :limit")
     fun localLimited(limit: Int): Flow<List<GameEntity>>
 
+    @Query("SELECT systemId AS systemId, COUNT(*) AS count FROM games WHERE COALESCE(contentUri,'')!='' GROUP BY systemId ORDER BY count DESC, systemId")
+    fun observeLocalCountsBySystem(): Flow<List<SystemGameCount>>
+
+    /** Every game in the library (downloaded or not), per console — feeds the Library console chips. */
+    @Query("SELECT systemId AS systemId, COUNT(*) AS count FROM games GROUP BY systemId ORDER BY count DESC, systemId")
+    fun observeCountsBySystem(): Flow<List<SystemGameCount>>
+
     @Query("SELECT g.* FROM games g INNER JOIN collection_memberships m ON m.gameId=g.id WHERE m.collectionId=:collectionId AND g.normalizedTitle LIKE '%' || :query || '%' ORDER BY g.title")
     fun inCollection(collectionId: String, query: String): Flow<List<GameEntity>>
 
@@ -148,8 +155,11 @@ interface GameDao {
     @Query("SELECT DISTINCT region FROM games WHERE systemId=:systemId AND region != '' ORDER BY region")
     suspend fun regionsForSystem(systemId: String): List<String>
 
-    @Query("UPDATE games SET lastPlayedAt=:playedAt WHERE id=:id")
+    @Query("UPDATE games SET lastPlayedAt=:playedAt, sessionCount=sessionCount+1 WHERE id=:id")
     suspend fun markPlayed(id: String, playedAt: Long)
+
+    @Query("UPDATE games SET playtimeSeconds=playtimeSeconds+:addedSeconds WHERE id=:id")
+    suspend fun addPlaytime(id: String, addedSeconds: Long)
 
     @Query("UPDATE games SET romgiAvailable=:available WHERE id=:id")
     suspend fun markRomgiAvailability(id: String, available: Boolean)
@@ -230,3 +240,6 @@ interface SyncMetadataDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSyncState(state: SyncStateEntity)
 }
+
+/** Downloaded games per console, counted in SQL (not from a capped Home list). */
+data class SystemGameCount(val systemId: String, val count: Int)

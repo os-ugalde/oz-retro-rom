@@ -105,8 +105,8 @@ private val LIBRARY_SECTIONS = listOf(
     LibrarySection.PLATFORM,
 )
 
-private val LIBRARY_SECTION_SHORT_LABELS = listOf("TODOS", "FAV", "RECIENTES", "LOCAL", "CONSOLAS")
-private val LIBRARY_SECTION_PORTRAIT_LABELS = listOf("TODOS", "FAV", "RECIENTES", "LOCAL", "CONSOLAS")
+private val LIBRARY_SECTION_SHORT_LABELS = listOf("Todos", "Favoritos", "Recientes", "En bóveda", "Consolas")
+private val LIBRARY_SECTION_PORTRAIT_LABELS = listOf("Todos", "Favoritos", "Recientes", "En bóveda", "Consolas")
 
 private val LIBRARY_SORT_OPTIONS = listOf(
     CatalogSort.NAME_ASC,
@@ -225,7 +225,9 @@ fun OzLibraryScreen(
     var showSortMenu by remember { mutableStateOf(false) }
 
     val selectedSectionIndex = LIBRARY_SECTIONS.indexOf(section).coerceAtLeast(0)
-    val consoleChips = remember(viewModel.systems) { viewModel.systems.take(14) }
+    // Only consoles that really have games in the vault, with their count.
+    val librarySystemCounts by viewModel.librarySystemCounts.collectAsStateWithLifecycle()
+    val consoleChips = remember(librarySystemCounts) { librarySystemCounts.filter { it.count > 0 } }
     val isLandscape = shellLayout == OzShellLayout.LANDSCAPE_HANDHELD
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
@@ -360,27 +362,27 @@ fun OzLibraryScreen(
                 ) {
                     item(key = "all") {
                         OzHudChip(
-                            label = "ALL",
+                            label = "Todas",
                             selected = activePlatform.isNullOrBlank(),
                             compact = true,
                             onClick = { viewModel.setLibraryPlatform(null) },
                         )
                     }
-                    items(consoleChips, key = { it.id }) { sys ->
-                        val meta = ConsolePalette.forSystem(sys.id)
+                    items(consoleChips, key = { it.systemId }) { sys ->
+                        val meta = ConsolePalette.forSystem(sys.systemId)
                         OzHudChip(
-                            label = cleanConsoleChipLabel(sys.id),
-                            selected = activePlatform == sys.id,
+                            label = "${cleanConsoleChipLabel(sys.systemId)} · ${sys.count}",
+                            selected = activePlatform == sys.systemId,
                             compact = true,
                             accent = meta.accent,
                             onClick = {
-                                viewModel.setLibraryPlatform(if (activePlatform == sys.id) null else sys.id)
+                                viewModel.setLibraryPlatform(if (activePlatform == sys.systemId) null else sys.systemId)
                             },
                         )
                     }
                 }
                 Text(
-                    text = "${games.itemCount} ROMS",
+                    text = if (games.itemCount == 1) "1 juego" else "${games.itemCount} juegos",
                     style = OzTypography.meta.copy(fontSize = 10.sp),
                     color = OzColors.AccentPrimary,
                     maxLines = 1,
@@ -414,7 +416,7 @@ fun OzLibraryScreen(
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
-                        text = "BÓVEDA",
+                        text = "Bóveda",
                         style = OzTypography.section,
                         color = OzColors.TextPrimary,
                         maxLines = 1,
@@ -464,21 +466,21 @@ fun OzLibraryScreen(
             ) {
                 item(key = "all") {
                     OzHudChip(
-                        label = "ALL",
+                        label = "Todas",
                         selected = activePlatform.isNullOrBlank(),
                         compact = true,
                         onClick = { viewModel.setLibraryPlatform(null) },
                     )
                 }
-                items(consoleChips, key = { it.id }) { sys ->
-                    val meta = ConsolePalette.forSystem(sys.id)
+                items(consoleChips, key = { it.systemId }) { sys ->
+                    val meta = ConsolePalette.forSystem(sys.systemId)
                     OzHudChip(
-                        label = cleanConsoleChipLabel(sys.id),
-                        selected = activePlatform == sys.id,
+                        label = "${cleanConsoleChipLabel(sys.systemId)} · ${sys.count}",
+                        selected = activePlatform == sys.systemId,
                         compact = true,
                         accent = meta.accent,
                         onClick = {
-                            viewModel.setLibraryPlatform(if (activePlatform == sys.id) null else sys.id)
+                            viewModel.setLibraryPlatform(if (activePlatform == sys.systemId) null else sys.systemId)
                         },
                     )
                 }
@@ -515,7 +517,7 @@ fun OzLibraryScreen(
                             modifier = Modifier.size(15.dp),
                         )
                         Text(
-                            text = sort.label.uppercase(),
+                            text = sort.label,
                             style = OzTypography.meta.copy(fontSize = 10.5.sp),
                             color = OzColors.TextPrimary,
                             maxLines = 1,

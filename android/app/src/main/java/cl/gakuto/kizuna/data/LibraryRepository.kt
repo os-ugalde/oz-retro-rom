@@ -190,6 +190,9 @@ class LibraryRepository(private val db: OzDatabase) {
         .map { games -> games.map { game -> artworkVariantFor(game) } }
     fun localHome(limit: Int = 12): Flow<List<GameEntity>> = db.gameDao().localLimited(limit)
 
+    fun localCountsBySystem(): Flow<List<SystemGameCount>> = db.gameDao().observeLocalCountsBySystem()
+    fun countsBySystem(): Flow<List<SystemGameCount>> = db.gameDao().observeCountsBySystem()
+
     suspend fun game(id: String) = db.gameDao().byId(id)
 
     suspend fun markPlayed(id: String, playedAt: Long = System.currentTimeMillis()) = db.gameDao().markPlayed(id, playedAt)

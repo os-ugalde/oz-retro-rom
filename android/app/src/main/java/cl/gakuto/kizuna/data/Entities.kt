@@ -57,6 +57,8 @@ data class GameEntity(
     @ColumnInfo(defaultValue = "0") val addedAt: Long = 0L,
     @ColumnInfo(defaultValue = "0") val romgiAvailable: Boolean = false,
     @ColumnInfo(defaultValue = "'NONE'") val libraryOrigin: String = LibraryOrigin.NONE.name,
+    @ColumnInfo(defaultValue = "0") val playtimeSeconds: Long = 0L,
+    @ColumnInfo(defaultValue = "0") val sessionCount: Int = 0,
 ) {
     val catalogOrigin: GameCatalogOrigin
         get() = GameCatalogOrigin.fromPersisted(source)
