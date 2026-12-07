@@ -1,39 +1,38 @@
 package cl.gakuto.kizuna.ui.compose.components
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -57,6 +57,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.gakuto.kizuna.data.AppThemePreset
 import cl.gakuto.kizuna.data.GameEntity
@@ -64,15 +66,13 @@ import cl.gakuto.kizuna.launch.RetroShaderPreset
 import cl.gakuto.kizuna.ui.compose.OzViewModel
 import cl.gakuto.kizuna.ui.compose.theme.ConsolePalette
 import cl.gakuto.kizuna.ui.compose.theme.OzColors
-import cl.gakuto.kizuna.ui.compose.theme.OzShapes
 import cl.gakuto.kizuna.ui.compose.theme.OzTypography
 import cl.gakuto.kizuna.util.ArtworkResolver
 import cl.gakuto.kizuna.util.CatalogFilters
 
 /**
- * Antigravity Signature: Global Quick-Launcher (`SELECT` on gamepad).
- * Instant access from any screen to the last 5 played/local games with real playtime,
- * instant search, one-tap theme/shader cycling, and active download telemetry.
+ * Global Quick-Launcher (`SELECT` on gamepad).
+ * Styled with OZ's native rounded sheet/panel language matching [OzGameMenu] — no sharp octagonal dialog.
  */
 @Composable
 fun OzQuickLauncherModal(
@@ -82,74 +82,79 @@ fun OzQuickLauncherModal(
     onPlayGame: (GameEntity) -> Unit,
     onOpenGameDetail: (String) -> Unit,
 ) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn() + scaleIn(initialScale = 0.96f),
-        exit = fadeOut() + scaleOut(targetScale = 0.96f),
+    if (!visible) return
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val isLight = OzColors.isLightTheme
+    val recent by viewModel.recent.collectAsStateWithLifecycle()
+    val local by viewModel.local.collectAsStateWithLifecycle()
+    val inlineDownloads by viewModel.inlineDownloads.collectAsStateWithLifecycle()
+    val activeDownload = inlineDownloads.values.firstOrNull { it.active }
+    val themePreset by viewModel.appThemePreset.collectAsStateWithLifecycle()
+    var shaderPreset by remember(visible) { mutableStateOf(viewModel.preferences.retroShaderPreset) }
+    var query by remember { mutableStateOf("") }
+
+    val gamesPool = remember(recent, local, query) {
+        val base = (recent + local).distinctBy { it.id }
+        val needle = query.trim().lowercase()
+        if (needle.isBlank()) base.take(5)
+        else {
+            base.filter {
+                CatalogFilters.displayTitle(it.title).lowercase().contains(needle) ||
+                    it.platform.lowercase().contains(needle)
+            }.take(8)
+        }
+    }
+
+    val appear = remember { MutableTransitionState(false).apply { targetState = true } }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        BackHandler(onBack = onDismiss)
-        val context = LocalContext.current
-        val haptic = LocalHapticFeedback.current
-        val recent by viewModel.recent.collectAsStateWithLifecycle()
-        val local by viewModel.local.collectAsStateWithLifecycle()
-        val inlineDownloads by viewModel.inlineDownloads.collectAsStateWithLifecycle()
-        val activeDownload = inlineDownloads.values.firstOrNull { it.active }
-        val themePreset by viewModel.appThemePreset.collectAsStateWithLifecycle()
-        var shaderPreset by remember(visible) {
-            mutableStateOf(viewModel.preferences.retroShaderPreset)
-        }
-        var query by remember { mutableStateOf("") }
-
-        val gamesPool = remember(recent, local, query) {
-            val base = (recent + local).distinctBy { it.id }
-            val needle = query.trim().lowercase()
-            if (needle.isBlank()) {
-                base.take(5)
-            } else {
-                base.filter {
-                    CatalogFilters.displayTitle(it.title).lowercase().contains(needle) ||
-                        it.platform.lowercase().contains(needle)
-                }.take(8)
-            }
-        }
-
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.66f))
+                .background(Color.Black.copy(alpha = if (isLight) 0.38f else 0.64f))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
                 .onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown &&
-                        (event.key == Key.ButtonB || event.key == Key.Escape || event.key == Key.ButtonSelect)
+                        (event.key == Key.ButtonB || event.key == Key.Back || event.key == Key.Escape || event.key == Key.ButtonSelect)
                     ) {
                         onDismiss()
                         true
                     } else {
                         false
                     }
-                }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                ),
-            contentAlignment = Alignment.Center,
+                },
         ) {
-            Surface(
-                shape = OzShapes.large,
-                color = OzColors.PanelRaised,
-                modifier = Modifier
-                    .widthIn(max = 560.dp)
-                    .fillMaxWidth(0.92f)
-                    .heightIn(max = 540.dp)
-                    .border(1.dp, ozHudBorderBrush(0.75f), OzShapes.large)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    ),
+            val sidePanel = maxWidth > maxHeight && maxWidth >= 600.dp
+            val panelShape = if (sidePanel) RoundedCornerShape(22.dp) else RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+            AnimatedVisibility(
+                visibleState = appear,
+                enter = fadeIn(tween(160)) + if (sidePanel) slideInHorizontally(tween(220)) { it / 3 } else slideInVertically(tween(240)) { it / 2 },
+                modifier = if (sidePanel) {
+                    Modifier.align(Alignment.CenterEnd).padding(16.dp).width(420.dp)
+                } else {
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                },
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier
+                        .clip(panelShape)
+                        .background(OzColors.PanelRaised)
+                        .border(
+                            1.dp,
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (isLight) 0.45f else 0.16f),
+                                    OzColors.AccentPrimary.copy(alpha = 0.24f),
+                                ),
+                            ),
+                            panelShape,
+                        )
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(
@@ -163,7 +168,7 @@ fun OzQuickLauncherModal(
                                 color = OzColors.TextPrimary,
                             )
                             Text(
-                                text = "SELECT o B para cerrar · Salto directo",
+                                text = "SELECT o B para cerrar",
                                 style = OzTypography.meta.copy(fontSize = 11.sp),
                                 color = OzColors.TextSecondary,
                             )
@@ -203,26 +208,21 @@ fun OzQuickLauncherModal(
                     }
 
                     if (activeDownload != null) {
+                        val pctLabel = if (activeDownload.total > 0L) {
+                            "${((activeDownload.downloaded * 100L) / activeDownload.total).toInt().coerceIn(0, 100)}% · "
+                        } else {
+                            ""
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(OzColors.AccentPrimary.copy(alpha = 0.14f))
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(
-                                Icons.Rounded.Downloading,
-                                contentDescription = null,
-                                tint = OzColors.AccentPrimary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            val pctLabel = if (activeDownload.total > 0L) {
-                                "${((activeDownload.downloaded * 100L) / activeDownload.total).toInt().coerceIn(0, 100)}% · "
-                            } else {
-                                ""
-                            }
+                            Icon(Icons.Rounded.Downloading, contentDescription = null, tint = OzColors.AccentPrimary, modifier = Modifier.size(16.dp))
                             Text(
                                 text = "${activeDownload.gameTitle}: $pctLabel${activeDownload.stage}",
                                 style = OzTypography.meta.copy(fontSize = 11.sp),
@@ -233,25 +233,17 @@ fun OzQuickLauncherModal(
                         }
                     }
 
-                    OutlinedTextField(
+                    OzHudSearchField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("Buscar en tu bóveda o recientes…", style = OzTypography.body) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = OzColors.TextSecondary) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = OzColors.AccentPrimary,
-                            unfocusedBorderColor = OzColors.TextSecondary.copy(alpha = 0.28f),
-                            focusedTextColor = OzColors.TextPrimary,
-                            unfocusedTextColor = OzColors.TextPrimary,
-                        ),
+                        placeholder = "Buscar en tu bóveda o recientes…",
+                        onClear = if (query.isNotBlank()) ({ query = "" }) else null,
                         modifier = Modifier.fillMaxWidth(),
                     )
 
                     if (gamesPool.isEmpty()) {
                         Box(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -264,7 +256,7 @@ fun OzQuickLauncherModal(
                         LazyColumn(
                             contentPadding = PaddingValues(vertical = 2.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 310.dp),
                         ) {
                             items(gamesPool, key = { it.id }) { game ->
                                 val console = remember(game.systemId) { ConsolePalette.forSystem(game.systemId) }
@@ -291,7 +283,7 @@ fun OzQuickLauncherModal(
                                             onDismiss()
                                             onPlayGame(game)
                                         }
-                                        .padding(8.dp),
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
@@ -303,7 +295,7 @@ fun OzQuickLauncherModal(
                                         adaptiveBlur = false,
                                         showTitleOnFallback = false,
                                         consoleCardOnFallback = true,
-                                        modifier = Modifier.size(46.dp).clip(RoundedCornerShape(8.dp)),
+                                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
                                     )
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
@@ -322,15 +314,18 @@ fun OzQuickLauncherModal(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    OzHudButton(
-                                        text = "Ficha",
-                                        compact = true,
-                                        primary = false,
+                                    IconButton(
                                         onClick = {
                                             onDismiss()
                                             onOpenGameDetail(game.id)
                                         },
-                                    )
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                            contentDescription = "Ver ficha",
+                                            tint = OzColors.TextSecondary,
+                                        )
+                                    }
                                     IconButton(
                                         onClick = {
                                             OzHaptics.pressConfirm(haptic)

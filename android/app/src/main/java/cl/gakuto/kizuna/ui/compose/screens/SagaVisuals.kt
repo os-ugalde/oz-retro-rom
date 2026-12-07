@@ -8,7 +8,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,55 +44,58 @@ fun SagaChronologyStrip(
     /** Inside of a missing game's hollow dot: the surface the strip sits on. */
     hollowFill: Color = Color(0xFF0A0D18),
 ) {
-    val dots = chronology.compressed(maxDots)
-    if (dots.isEmpty()) return
-    val markerIndex = markerOrder?.let { sagaMarkerIndex(dots, it) }
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        chronology.firstYear?.let { YearLabel("$it", labelColor) }
-        Canvas(
-            modifier = Modifier
-                .weight(1f)
-                .height(if (markerIndex != null) 20.dp else 12.dp),
+    if (chronology.dots.isEmpty()) return
+    BoxWithConstraints(modifier = modifier) {
+        val fitLimit = ((maxWidth - 72.dp) / 14.dp).toInt().coerceIn(4, maxDots)
+        val dots = chronology.compressed(fitLimit)
+        val markerIndex = markerOrder?.let { sagaMarkerIndex(dots, it) }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            val r = 4.5.dp.toPx()
-            val cy = if (markerIndex != null) size.height - 6.dp.toPx() else size.height / 2f
-            val step = if (dots.size > 1) (size.width - r * 2) / (dots.size - 1) else 0f
-            val lineEnd = r + (size.width - r * 2) * reveal
-            drawLine(
-                color = accent.copy(alpha = 0.45f),
-                start = Offset(r, cy),
-                end = Offset(lineEnd.coerceAtLeast(r), cy),
-                strokeWidth = 1.5.dp.toPx(),
-            )
-            dots.forEachIndexed { i, dot ->
-                val x = if (dots.size > 1) r + step * i else size.width / 2f
-                if (x > lineEnd + 0.5f) return@forEachIndexed
-                if (dot.owned) {
-                    drawCircle(accent.copy(alpha = 0.35f), radius = r * 1.7f, center = Offset(x, cy))
-                    drawCircle(accent, radius = r, center = Offset(x, cy))
-                } else {
-                    drawCircle(hollowFill, radius = r, center = Offset(x, cy))
-                    drawCircle(accent.copy(alpha = 0.75f), radius = r - 0.75.dp.toPx(), center = Offset(x, cy), style = Stroke(1.5.dp.toPx()))
-                }
-                if (i == markerIndex) {
-                    drawCircle(markerColor, radius = r + 3.dp.toPx(), center = Offset(x, cy), style = Stroke(2.dp.toPx()))
-                    val tip = cy - r - 4.dp.toPx()
-                    val half = 4.dp.toPx()
-                    val pointer = Path().apply {
-                        moveTo(x, tip)
-                        lineTo(x - half, tip - half * 1.4f)
-                        lineTo(x + half, tip - half * 1.4f)
-                        close()
+            chronology.firstYear?.let { YearLabel("$it", labelColor) }
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(if (markerIndex != null) 18.dp else 12.dp),
+            ) {
+                val r = 3.5.dp.toPx()
+                val cy = if (markerIndex != null) size.height - 5.5.dp.toPx() else size.height / 2f
+                val step = if (dots.size > 1) (size.width - r * 2) / (dots.size - 1) else 0f
+                val lineEnd = r + (size.width - r * 2) * reveal
+                drawLine(
+                    color = accent.copy(alpha = 0.45f),
+                    start = Offset(r, cy),
+                    end = Offset(lineEnd.coerceAtLeast(r), cy),
+                    strokeWidth = 1.4.dp.toPx(),
+                )
+                dots.forEachIndexed { i, dot ->
+                    val x = if (dots.size > 1) r + step * i else size.width / 2f
+                    if (x > lineEnd + 0.5f) return@forEachIndexed
+                    if (dot.owned) {
+                        drawCircle(accent.copy(alpha = 0.35f), radius = r * 1.65f, center = Offset(x, cy))
+                        drawCircle(accent, radius = r, center = Offset(x, cy))
+                    } else {
+                        drawCircle(hollowFill, radius = r, center = Offset(x, cy))
+                        drawCircle(accent.copy(alpha = 0.75f), radius = r - 0.7.dp.toPx(), center = Offset(x, cy), style = Stroke(1.3.dp.toPx()))
                     }
-                    drawPath(pointer, markerColor)
+                    if (i == markerIndex) {
+                        drawCircle(markerColor, radius = r + 2.8.dp.toPx(), center = Offset(x, cy), style = Stroke(1.8.dp.toPx()))
+                        val tip = cy - r - 3.5.dp.toPx()
+                        val half = 3.5.dp.toPx()
+                        val pointer = Path().apply {
+                            moveTo(x, tip)
+                            lineTo(x - half, tip - half * 1.4f)
+                            lineTo(x + half, tip - half * 1.4f)
+                            close()
+                        }
+                        drawPath(pointer, markerColor)
+                    }
                 }
             }
+            chronology.lastYear?.takeIf { it != chronology.firstYear }?.let { YearLabel("$it", labelColor) }
         }
-        chronology.lastYear?.takeIf { it != chronology.firstYear }?.let { YearLabel("$it", labelColor) }
     }
 }
 

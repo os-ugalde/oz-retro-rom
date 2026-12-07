@@ -348,15 +348,26 @@ fun SagasGalleryScreen(
                                         accent = OzColors.Positive,
                                     )
                                 }
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    items(almostCompleteSagas, key = { "almost-${it.id}" }) { nearSaga ->
-                                        SagaBannerCard(
-                                            saga = nearSaga,
-                                            onClick = { onSagaClick(nearSaga.id) },
-                                            compact = true,
-                                            onFocused = { ambientSaga = it },
-                                            modifier = Modifier.width(228.dp),
-                                        )
+                                if (almostCompleteSagas.size == 1 && !isWide) {
+                                    val single = almostCompleteSagas.first()
+                                    SagaBannerCard(
+                                        saga = single,
+                                        onClick = { onSagaClick(single.id) },
+                                        compact = false,
+                                        onFocused = { ambientSaga = it },
+                                        modifier = Modifier.fillMaxWidth().aspectRatio(1.75f),
+                                    )
+                                } else {
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        items(almostCompleteSagas, key = { "almost-${it.id}" }) { nearSaga ->
+                                            SagaBannerCard(
+                                                saga = nearSaga,
+                                                onClick = { onSagaClick(nearSaga.id) },
+                                                compact = true,
+                                                onFocused = { ambientSaga = it },
+                                                modifier = Modifier.width(228.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -602,20 +613,21 @@ private fun SagaSpotlightCard(
                 SagaChronologyStrip(
                     chronology = chronology,
                     accent = accent,
-                    maxDots = 24,
+                    maxDots = 10,
                     labelColor = OzColors.TextSecondary,
-                    modifier = Modifier.fillMaxWidth(0.6f),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    color = accent,
+                    trackColor = OzColors.Surface.copy(alpha = 0.75f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)),
                 )
             }
-            LinearProgressIndicator(
-                progress = { progress },
-                color = accent,
-                trackColor = OzColors.Surface.copy(alpha = 0.75f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp)),
-            )
         }
     }
 }

@@ -1170,37 +1170,20 @@ private fun OzMobileHeader(
                     OzBrandEmblem(size = 24.dp, circular = true, glow = true)
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Text(
-                            text = "OZ RETROROM",
-                            style = OzTypography.tileTitle.copy(letterSpacing = 1.3.sp, fontSize = 12.sp),
-                            color = OzColors.TextPrimary,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(OzColors.AccentPrimary.copy(alpha = 0.16f))
-                                .padding(horizontal = 4.dp, vertical = 1.dp),
-                        ) {
-                            Text(
-                                text = "AG",
-                                style = OzTypography.hudTag.copy(fontSize = 8.sp, letterSpacing = 0.6.sp),
-                                color = OzColors.AccentPrimary,
-                            )
-                        }
-                    }
+                    Text(
+                        text = "OZ RETROROM",
+                        style = OzTypography.tileTitle.copy(letterSpacing = 1.4.sp, fontSize = 12.5.sp),
+                        color = OzColors.TextPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                     Text(
                         text = if (hasActiveDownload) {
                             "DESCARGANDO${activeDownloadPercent?.let { " · $it%" }.orEmpty()}"
                         } else {
                             "PLAY. PRESERVE. REMEMBER."
                         },
-                        style = OzTypography.hudTag.copy(fontSize = 9.sp, letterSpacing = 0.3.sp),
+                        style = OzTypography.hudTag.copy(fontSize = 9.5.sp, letterSpacing = 0.25.sp),
                         color = if (hasActiveDownload) OzColors.Positive else OzColors.AccentPrimary,
                         maxLines = 1,
                         softWrap = false,
@@ -1212,26 +1195,9 @@ private fun OzMobileHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(OzColors.AccentPrimary.copy(alpha = if (isLight) 0.14f else 0.18f))
-                        .border(1.dp, OzColors.AccentPrimary.copy(alpha = 0.42f), RoundedCornerShape(10.dp))
-                        .clickable(onClick = onOpenQuickLauncher)
-                        .padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "⚡ Rápido",
-                        style = OzTypography.hudTag.copy(fontSize = 9.5.sp),
-                        color = OzColors.AccentPrimary,
-                        maxLines = 1,
-                    )
-                }
-                OzSyncButton(isSyncing = isSyncing, onClick = onSync, size = 32.dp)
-                OzPcHubButton(sseConnected = sseConnected, onClick = onOpenPcHub, size = 32.dp, bordered = true)
-                OzSettingsButton(onClick = onOpenSettings, size = 32.dp, bordered = true)
+                OzSyncButton(isSyncing = isSyncing, onClick = onSync, size = 34.dp)
+                OzPcHubButton(sseConnected = sseConnected, onClick = onOpenPcHub, size = 34.dp, bordered = true)
+                OzSettingsButton(onClick = onOpenSettings, size = 34.dp, bordered = true)
             }
         }
     }
