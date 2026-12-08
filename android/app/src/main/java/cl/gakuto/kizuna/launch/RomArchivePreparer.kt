@@ -254,27 +254,32 @@ object RomArchivePreparer {
     fun nativeExtensions(systemId: String): Set<String> =
         PlatformMediaProfiles.forSystem(systemId)?.nativeExtensions ?: legacyNativeExtensions(systemId)
 
-    private fun legacyNativeExtensions(systemId: String): Set<String> = when (systemId) {
+    private fun legacyNativeExtensions(systemId: String): Set<String> = when (systemId.lowercase(Locale.ROOT)) {
         "gb" -> setOf("gb")
         "gbc" -> setOf("gbc", "gb")
-        "master-system" -> setOf("sms", "bin")
-        "game-gear" -> setOf("gg", "bin")
+        "fds" -> setOf("fds")
+        "nds", "dsi" -> setOf("nds", "dsi")
+        "3ds", "n3ds" -> setOf("3ds", "cci", "cia")
+        "psp" -> setOf("iso", "cso", "pbp", "chd")
+        "master-system", "sms" -> setOf("sms", "bin")
+        "game-gear", "gg" -> setOf("gg", "bin")
+        "sega-32x", "32x" -> setOf("32x", "bin", "md")
         "ngp" -> setOf("ngp", "ngc")
         "ngpc" -> setOf("ngc", "ngp")
-        "pc-engine" -> setOf("pce")
+        "pc-engine", "pce" -> setOf("pce")
         "wonderswan" -> setOf("ws")
         "wonderswan-color" -> setOf("wsc", "ws")
-        "atari-lynx" -> setOf("lnx")
+        "atari-lynx", "lynx" -> setOf("lnx")
         "atari-2600" -> setOf("a26", "bin")
         "atari-5200" -> setOf("a52", "bin")
         "atari-7800" -> setOf("a78", "bin")
-        "ps1" -> setOf("chd", "pbp", "iso", "cue", "bin")
+        "ps1", "psx" -> setOf("chd", "pbp", "iso", "cue", "bin")
         "ps2" -> setOf("iso", "chd", "cso", "gz", "bin")
-        "gamecube" -> setOf("rvz", "iso", "gcm", "gcz", "ciso")
+        "gamecube", "gc" -> setOf("rvz", "iso", "gcm", "gcz", "ciso")
         "wii" -> setOf("rvz", "wbfs", "wia", "iso", "gcz", "ciso")
-        "dreamcast" -> setOf("chd", "gdi", "cdi", "cue", "bin", "iso")
+        "dreamcast", "dc" -> setOf("chd", "gdi", "cdi", "cue", "bin", "iso")
         "saturn" -> setOf("chd", "iso", "cue", "bin")
-        "sega-cd" -> setOf("chd", "cue", "bin", "iso")
+        "sega-cd", "segacd" -> setOf("chd", "cue", "bin", "iso")
         "pc-engine-cd" -> setOf("chd", "cue", "bin")
         "pc-fx" -> setOf("chd", "cue", "bin")
         else -> emptySet()
@@ -403,9 +408,9 @@ object RomArchivePreparer {
         return normalized.split('/').none { segment -> segment.isBlank() || segment == "." || segment == ".." }
     }
 
-    private fun extractionLimit(systemId: String): Long = when (systemId) {
+    private fun extractionLimit(systemId: String): Long = when (systemId.lowercase(Locale.ROOT)) {
         "ps2", "wii" -> MAX_DVD_IMAGE_BYTES
-        "gamecube" -> MAX_GAMECUBE_IMAGE_BYTES
+        "gamecube", "gc" -> MAX_GAMECUBE_IMAGE_BYTES
         else -> MAX_GENERIC_ROM_BYTES
     }
 
@@ -414,11 +419,11 @@ object RomArchivePreparer {
      * see PersistentRomLibrary). GDI stays unsupported.
      */
     internal val CUE_BUNDLE_SYSTEMS = setOf(
-        "ps1", "sega-cd", "pc-engine-cd", "pc-fx", "saturn", "dreamcast",
+        "ps1", "psx", "sega-cd", "segacd", "pc-engine-cd", "pc-fx", "saturn", "dreamcast", "dc",
     )
 
     private val MULTI_FILE_OPTICAL_SYSTEMS = setOf(
-        "ps1", "dreamcast", "saturn", "sega-cd", "pc-engine-cd", "pc-fx",
+        "ps1", "psx", "dreamcast", "dc", "saturn", "sega-cd", "segacd", "pc-engine-cd", "pc-fx",
     )
     private val MULTI_FILE_DESCRIPTOR_EXTENSIONS = setOf("cue", "gdi")
     private val DRIVE_PREFIX = Regex("^[A-Za-z]:")
