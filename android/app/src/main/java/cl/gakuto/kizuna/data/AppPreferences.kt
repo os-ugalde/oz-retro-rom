@@ -514,6 +514,43 @@ class AppPreferences(context: Context) {
         }
     }
 
+    fun multiDiscSources(gameId: String): List<AuthorizedSource> {
+        val raw = settingsStore.getString("$KEY_MULTIDISC_SOURCES$gameId", null)?.takeIf { it.isNotBlank() } ?: return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).mapNotNull { idx ->
+                val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+                val url = obj.optString("value").trim()
+                if (url.isBlank()) return@mapNotNull null
+                AuthorizedSource(
+                    value = url,
+                    expectedFileName = obj.optString("file").takeIf { it.isNotBlank() },
+                    expectedSize = obj.optLong("size", -1L),
+                    sourceLabel = obj.optString("label").takeIf { it.isNotBlank() },
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun setMultiDiscSources(gameId: String, sources: List<AuthorizedSource>?) {
+        if (sources.isNullOrEmpty()) {
+            settingsStore.removeAll(listOf("$KEY_MULTIDISC_SOURCES$gameId"))
+            return
+        }
+        val arr = org.json.JSONArray()
+        sources.forEach { src ->
+            arr.put(
+                org.json.JSONObject().apply {
+                    put("value", src.value.trim())
+                    src.expectedFileName?.let { put("file", it) }
+                    if (src.expectedSize > 0L) put("size", src.expectedSize)
+                    src.sourceLabel?.let { put("label", it) }
+                },
+            )
+        }
+        settingsStore.putString("$KEY_MULTIDISC_SOURCES$gameId", arr.toString())
+    }
+
     var romgiAutoEnabled: Boolean
         get() = settingsStore.getBoolean(KEY_ROMGI_AUTO, true)
         set(value) = settingsStore.putBoolean(KEY_ROMGI_AUTO, value)
@@ -979,6 +1016,7 @@ class AppPreferences(context: Context) {
         internal const val KEY_COLLECTION_ARTWORK_SYNC_AT = "collection_artwork_sync_at_"
         internal const val KEY_SOURCE = "authorized_source_"
         internal const val KEY_SOURCE_FILENAME = "authorized_source_filename_"
+        internal const val KEY_MULTIDISC_SOURCES = "multidisc_sources_"
         internal const val KEY_ROMGI_AUTO = "romgi_auto_enabled"
         internal const val KEY_ROMGI_WIFI_ONLY = "romgi_wifi_only"
         internal const val KEY_ROMGI_TORRENTS = "romgi_torrents_enabled"

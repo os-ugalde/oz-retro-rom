@@ -43,6 +43,7 @@ data class CatalogSearchItem(
     val thumbnailRepo: String = "",
     val coreId: String = "",
     val virtualExtension: String = "zip",
+    val discItems: List<CatalogSearchItem> = emptyList(),
 )
 
 object VaultCatalogSearchEngine {
@@ -413,16 +414,86 @@ object VaultCatalogSearchEngine {
             deduplicateAndPrioritizeDirect(results).take(30)
         }
 
+    private val DISC_NUMBER_REGEX = Regex("""(?:\(|\[|\s)(?:disc|disk)\s*(\d+)(?:\)|\]|\b)""", RegexOption.IGNORE_CASE)
+    private val REVISION_REGEX = Regex("""(?:\(|\[|\s)(?:rev\s*([a-z0-9.]+)|v(\d+(?:\.\d+)?))(?:\)|\]|\b)""", RegexOption.IGNORE_CASE)
+    private val STRIP_DISC_AND_REV_REGEX = Regex("""\s*(?:\([^)]*(?:disc|disk|rev)\s*[^)]*\)|\[[^\]]*(?:disc|disk|rev)[^\]]*\]|\b(?:disc|disk|rev)\s*[a-z0-9.]+\b)""", RegexOption.IGNORE_CASE)
+
+    internal fun extractDiscNumber(item: CatalogSearchItem): Int? {
+        val hay = "${item.title} ${item.edition} ${item.filename}"
+        return DISC_NUMBER_REGEX.find(hay)?.groupValues?.getOrNull(1)?.toIntOrNull()
+    }
+
+    internal fun revisionScore(item: CatalogSearchItem): Int {
+        val hay = "${item.title} ${item.edition} ${item.filename}".lowercase(Locale.ROOT)
+        val m = REVISION_REGEX.find(hay) ?: return 0
+        val raw = (m.groupValues[1].ifBlank { m.groupValues[2] }).trim()
+        return raw.toIntOrNull() ?: when (raw) {
+            "a", "1.1" -> 1
+            "b", "1.2" -> 2
+            "c", "1.3" -> 3
+            else -> 1
+        }
+    }
+
+    internal fun baseTitleForGrouping(item: CatalogSearchItem): String {
+        val stripped = STRIP_DISC_AND_REV_REGEX.replace(item.title, " ")
+        return TAG_REGEX.replace(stripped, " ").replace(Regex("\\s+"), " ").trim().ifBlank { item.title }
+    }
+
     fun deduplicateAndPrioritizeDirect(items: List<CatalogSearchItem>): List<CatalogSearchItem> {
-        val grouped = LinkedHashMap<String, CatalogSearchItem>()
+        val byGameProviderRegion = LinkedHashMap<String, MutableList<CatalogSearchItem>>()
         for (item in items) {
-            val key = "${item.platform.lowercase(Locale.ROOT)}|${normalizeSearchQuery(item.title)}|${item.provider.lowercase(Locale.ROOT)}"
-            val existing = grouped[key]
-            if (existing == null || regionScore(item) < regionScore(existing)) {
-                grouped[key] = item
+            val baseTitle = baseTitleForGrouping(item)
+            val normBase = normalizeSearchQuery(baseTitle)
+            val region = extractRegion(item.edition.ifBlank { item.filename })
+            val key = "${item.platform.lowercase(Locale.ROOT)}|$normBase|${item.provider.lowercase(Locale.ROOT)}|$region"
+            byGameProviderRegion.getOrPut(key) { mutableListOf() }.add(item)
+        }
+
+        val collapsedByGameProvider = LinkedHashMap<String, CatalogSearchItem>()
+        for ((_, group) in byGameProviderRegion) {
+            val withDiscs = group.mapNotNull { it to (extractDiscNumber(it) ?: return@mapNotNull null) }
+            val distinctDiscNums = withDiscs.map { it.second }.toSet()
+            val candidate = if (distinctDiscNums.size >= 2) {
+                // Multi-disc set: pick highest revision per disc number, order 1..N, collapse into 1 entry
+                val bestPerDisc = withDiscs
+                    .groupBy { it.second }
+                    .toSortedMap()
+                    .values
+                    .map { discVariants ->
+                        discVariants.maxWithOrNull(
+                            compareBy<Pair<CatalogSearchItem, Int>>({ revisionScore(it.first) }, { -regionScore(it.first) })
+                        )!!.first
+                    }
+                val firstDisc = bestPerDisc.first()
+                val baseTitle = baseTitleForGrouping(firstDisc)
+                val region = extractRegion(firstDisc.edition.ifBlank { firstDisc.filename })
+                val totalSize = if (bestPerDisc.all { it.size > 0L }) bestPerDisc.sumOf { it.size } else firstDisc.size
+                firstDisc.copy(
+                    title = baseTitle,
+                    edition = "$region · ${bestPerDisc.size} discos",
+                    size = totalSize,
+                    discItems = bestPerDisc,
+                )
+            } else {
+                // Single-disc: keep best revision + best region
+                group.maxWithOrNull(
+                    compareBy<CatalogSearchItem>({ revisionScore(it) }, { -regionScore(it) })
+                )!!
+            }
+
+            // Now keep only best region per (platform, baseTitle, provider)
+            val dedupKey = "${candidate.platform.lowercase(Locale.ROOT)}|${normalizeSearchQuery(candidate.title)}|${candidate.provider.lowercase(Locale.ROOT)}"
+            val existing = collapsedByGameProvider[dedupKey]
+            val shouldReplace = existing == null ||
+                candidate.discItems.size > existing.discItems.size ||
+                (candidate.discItems.size == existing.discItems.size && regionScore(candidate) < regionScore(existing))
+            if (shouldReplace) {
+                collapsedByGameProvider[dedupKey] = candidate
             }
         }
-        return grouped.values.sortedWith(
+
+        return collapsedByGameProvider.values.sortedWith(
             compareBy<CatalogSearchItem>(
                 {
                     when {

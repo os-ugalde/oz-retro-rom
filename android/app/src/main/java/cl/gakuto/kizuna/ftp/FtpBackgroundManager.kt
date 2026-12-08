@@ -11,6 +11,7 @@ import cl.gakuto.kizuna.data.AppPreferences
 import cl.gakuto.kizuna.data.GameEntity
 import cl.gakuto.kizuna.data.OzDatabase
 import cl.gakuto.kizuna.launch.PersistentRomLibrary
+import cl.gakuto.kizuna.launch.RomPayloadPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -276,6 +277,16 @@ object FtpBackgroundManager {
         val remoteDir = target.resolveRemoteDir(game.systemId)
         try {
             val units = resolveUploadUnits(context, preferences, game, patchedLocalFile)
+            val invalidUnit = units.firstOrNull { unit ->
+                val ext = unit.fileName.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
+                val isDescriptor = ext == "m3u" || ext == "cue"
+                !isDescriptor && unit.sizeBytes >= 0L && !RomPayloadPolicy.isPlausibleSize(game.systemId, unit.sizeBytes, ext)
+            }
+            if (invalidUnit != null) {
+                throw IOException(
+                    "La ROM local (${formatFtpBytes(invalidUnit.sizeBytes)}) está incompleta o dañada para ${game.platform}. Vuelve a descargarla antes de enviarla por FTP.",
+                )
+            }
             val aggregateTotal = if (units.all { it.sizeBytes > 0L }) units.sumOf { it.sizeBytes } else -1L
             val primaryName = units.last().fileName
             updateJob(jobId) {
@@ -296,7 +307,17 @@ object FtpBackgroundManager {
                 val existing = if (target.usesExistingFolders && target.overrideFor(game.systemId).isBlank() &&
                     target.basePath.isNotBlank()
                 ) runCatching { ftp.listDirs(target.basePath.trim()) }.getOrNull() else null
-                val resolvedDir = ftp.ensureRemoteDir(target.resolveRemoteDir(game.systemId, existing))
+                val baseResolvedDir = ftp.ensureRemoteDir(target.resolveRemoteDir(game.systemId, existing))
+                val resolvedDir = if (units.size > 1) {
+                    val safeGameFolder = game.title
+                        .replace(Regex("""[<>:"/\\|?*]"""), "_")
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
+                        .ifBlank { game.id }
+                    ftp.ensureRemoteDir("${baseResolvedDir.trimEnd('/')}/$safeGameFolder")
+                } else {
+                    baseResolvedDir
+                }
                 var completedBeforeCurrent = 0L
                 var verifiedCount = 0
                 var lastNotifyAt = 0L
@@ -345,8 +366,10 @@ object FtpBackgroundManager {
 
                 val confirmed = verifiedCount == units.size
                 val shownDir = resolvedDir.trimEnd('/').ifBlank { "/" }
+                val finalBytes = if (aggregateTotal > 0L) aggregateTotal else completedBeforeCurrent
                 val summaryMsg = buildString {
                     append(if (confirmed) "Completado" else "Enviado sin confirmar")
+                    if (finalBytes > 0L) append(" · ").append(formatFtpBytes(finalBytes))
                     if (units.size > 1) append(" (${units.size} archivos)")
                     append(" · ").append(shownDir)
                 }
@@ -438,6 +461,8 @@ object FtpBackgroundManager {
                 throw IOException("FTP USER rechazado (${uReply.second})")
             }
             sendCommand("TYPE I")
+            // Enable UTF-8 filenames on servers that support RFC 2640 (e.g. GoldHEN / vsftpd / FileZilla)
+            runCatching { sendCommand("OPTS UTF8 ON") }
         }
 
         fun pwd(): String {
@@ -588,15 +613,14 @@ object FtpBackgroundManager {
 
         private fun enterPasv(): Pair<String, Int> {
             val res = sendCommand("PASV")
-            if (res.first != 227) throw IOException("FTP PASV falló (${res.second})")
-            val m = Regex("""\((\d+),(\d+),(\d+),(\d+),(\d+),(\d+)\)""").find(res.second)
-                ?: throw IOException("Respuesta PASV inválida: ${res.second}")
-            val g = m.groupValues
-            // Use control host when PASV advertises 0.0.0.0 or internal NAT
-            val advertised = "${g[1]}.${g[2]}.${g[3]}.${g[4]}"
-            val targetHost = if (advertised == "0.0.0.0" || advertised.startsWith("127.")) host else advertised
-            val targetPort = (g[5].toInt() shl 8) or g[6].toInt()
-            return targetHost to targetPort
+            if (res.first == 227) {
+                parsePasvReply(res.second, host)?.let { return it }
+            }
+            val epsv = sendCommand("EPSV")
+            if (epsv.first == 229) {
+                parseEpsvPort(epsv.second)?.let { port -> return host to port }
+            }
+            throw IOException("FTP PASV/EPSV falló (${res.second})")
         }
 
         private fun sendCommand(cmd: String): Pair<Int, String> {
@@ -638,6 +662,28 @@ object FtpBackgroundManager {
             runCatching { socket?.close() }
         }
     }
+}
+
+/** Parses RFC 959 PASV `(h1,h2,h3,h4,p1,p2)` falling back to [controlHost] for NAT/0.0.0.0. */
+internal fun parsePasvReply(reply: String, controlHost: String): Pair<String, Int>? {
+    val m = Regex("""\((\d+),(\d+),(\d+),(\d+),(\d+),(\d+)\)""").find(reply) ?: return null
+    val g = m.groupValues
+    val advertised = "${g[1]}.${g[2]}.${g[3]}.${g[4]}"
+    val targetHost = if (advertised == "0.0.0.0" || advertised.startsWith("127.")) controlHost else advertised
+    val targetPort = (g[5].toInt() shl 8) or g[6].toInt()
+    return targetHost to targetPort
+}
+
+/** Parses RFC 2428 EPSV `(|||port|)` response. */
+internal fun parseEpsvPort(reply: String): Int? =
+    Regex("""\(\|\|\|(\d+)\|\)""").find(reply)?.groupValues?.getOrNull(1)?.toIntOrNull()
+
+internal fun formatFtpBytes(bytes: Long): String = when {
+    bytes < 0L -> "0 B"
+    bytes < 1024L -> "$bytes B"
+    bytes < 1024L * 1024L -> "${bytes / 1024L} KB"
+    bytes < 1024L * 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    else -> String.format(java.util.Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
 }
 
 /** Folder names from Unix-style `LIST` lines (`drwxr-xr-x 1 user group 0 Jan 1 00:00 name`). */

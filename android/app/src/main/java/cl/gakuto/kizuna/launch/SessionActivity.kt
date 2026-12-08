@@ -323,7 +323,30 @@ class SessionActivity : AppCompatActivity() {
                     if (incoming != null && !isOzVirtualDescriptorReference(incoming.value)) {
                         preferences.setAuthorizedSource(loaded.id, incoming)
                     }
-                    begin(loaded, source)
+                    val savedDiscs = if (downloaded == null) preferences.multiDiscSources(loaded.id) else emptyList()
+                    val multiDiscSet = if (savedDiscs.size >= 2) {
+                        RomDownloadSet(
+                            parentTitle = loaded.canonicalTitle ?: loaded.title,
+                            editionTitle = loaded.title,
+                            region = loaded.region,
+                            format = loaded.virtualExtension.uppercase(),
+                            artworkUrl = null,
+                            items = savedDiscs.mapIndexed { idx, discSrc ->
+                                RomDownloadSet.singleSourceItem(
+                                    parentTitle = loaded.canonicalTitle ?: loaded.title,
+                                    editionTitle = loaded.title,
+                                    region = loaded.region,
+                                    format = loaded.virtualExtension.uppercase(),
+                                    discIndex = idx + 1,
+                                    discLabel = "Disco ${idx + 1}",
+                                    source = discSrc,
+                                )
+                            },
+                        )
+                    } else {
+                        null
+                    }
+                    begin(loaded, source, downloadSet = multiDiscSet)
                 }
                 else -> when (SourceIndexCatalogs.unresolvedSourceRoute(
                     loaded,

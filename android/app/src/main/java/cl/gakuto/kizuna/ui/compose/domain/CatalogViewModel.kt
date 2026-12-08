@@ -357,14 +357,32 @@ class CatalogDomainHolder(
         val prototype = VaultCatalogSearchEngine.toGameEntity(resolved)
         val entity = repository.ensureGameForCatalogLaunch(prototype)
         if (entity.contentUri.isNullOrBlank()) {
-            val directMirror = if (resolved.archiveUrl.isBlank()) {
-                VaultCatalogSearchEngine.findDirectHttpMirror(prototype.canonicalTitle ?: prototype.title, item.platform)
+            if (item.discItems.size >= 2) {
+                val discSources = item.discItems.mapNotNull { discItem ->
+                    val discResolved = VaultCatalogSearchEngine.resolveRemoteSourceIfNeeded(discItem)
+                    val mirror = if (discResolved.archiveUrl.isBlank()) {
+                        VaultCatalogSearchEngine.findDirectHttpMirror(discResolved.filename.substringBeforeLast('.'), discResolved.platform)
+                    } else {
+                        null
+                    }
+                    mirror ?: VaultCatalogSearchEngine.toAuthorizedSource(discResolved)
+                }
+                if (discSources.size >= 2) {
+                    preferences.setMultiDiscSources(entity.id, discSources)
+                    preferences.setAuthorizedSource(entity.id, discSources.first())
+                } else {
+                    discSources.firstOrNull()?.let { preferences.setAuthorizedSource(entity.id, it) }
+                }
             } else {
-                null
-            }
-            val chosenSource = directMirror ?: VaultCatalogSearchEngine.toAuthorizedSource(resolved)
-            chosenSource?.let { src ->
-                preferences.setAuthorizedSource(entity.id, src)
+                val directMirror = if (resolved.archiveUrl.isBlank()) {
+                    VaultCatalogSearchEngine.findDirectHttpMirror(prototype.canonicalTitle ?: prototype.title, item.platform)
+                } else {
+                    null
+                }
+                val chosenSource = directMirror ?: VaultCatalogSearchEngine.toAuthorizedSource(resolved)
+                chosenSource?.let { src ->
+                    preferences.setAuthorizedSource(entity.id, src)
+                }
             }
         }
         entity
