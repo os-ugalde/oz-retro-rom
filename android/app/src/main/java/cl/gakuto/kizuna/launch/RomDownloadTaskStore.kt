@@ -76,7 +76,6 @@ class RomDownloadTaskStore(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    @Synchronized
     fun createOrReuse(
         gameId: String,
         source: AuthorizedSource,
@@ -85,7 +84,7 @@ class RomDownloadTaskStore(context: Context) {
         externalLauncher: Boolean = false,
         downloadSet: RomDownloadSet? = null,
         sourcePlan: DownloadSourcePlan? = null,
-    ): RomDownloadTaskSnapshot {
+    ): RomDownloadTaskSnapshot = synchronized(STORE_LOCK) {
         val requestedPlan = sourcePlan ?: DownloadSourcePlan.single(
             LogicalDownloadIdentity.forTask(gameId, resolvedRegion, source.expectedFileName, source.expectedSize),
             source,
@@ -139,24 +138,31 @@ class RomDownloadTaskStore(context: Context) {
             unsafeLegacyPartial = canResume && previous!!.unsafeLegacyPartial,
         )
         save(next)
-        return next
+        next
     }
 
-    @Synchronized
-    fun updateProgress(gameId: String, progress: AuthorizedSourceDownloader.Progress): RomDownloadTaskSnapshot? {
+    fun updateProgress(gameId: String, progress: AuthorizedSourceDownloader.Progress): RomDownloadTaskSnapshot? = synchronized(STORE_LOCK) {
         val current = get(gameId) ?: return null
 
         // Network callbacks may arrive after the user has paused/cancelled.
         // Never allow stale progress to resurrect a terminal task state.
         if (!current.isActive) return current
 
-        val downloaded = if (progress.resetDownloadedBaseline) {
+        val rawDownloaded = if (progress.resetDownloadedBaseline) {
             progress.downloaded.coerceAtLeast(0L)
         } else {
             maxOf(
                 current.downloaded.coerceAtLeast(0L),
                 progress.downloaded.coerceAtLeast(0L),
             )
+        }
+        val downloaded = if (
+            progress.phase != AuthorizedSourceDownloader.Phase.READY &&
+            progress.total > 0L
+        ) {
+            minOf(rawDownloaded, (progress.total - 1L).coerceAtLeast(0L))
+        } else {
+            rawDownloaded
         }
 
         val next = current.copy(
@@ -171,12 +177,12 @@ class RomDownloadTaskStore(context: Context) {
             updatedAt = System.currentTimeMillis(),
         )
         save(next)
-        return next
+        next
     }
 
-    @Synchronized
-    fun markRunning(gameId: String, stage: String = "Iniciando descarga…"): RomDownloadTaskSnapshot? {
+    fun markRunning(gameId: String, stage: String = "Iniciando descarga…"): RomDownloadTaskSnapshot? = synchronized(STORE_LOCK) {
         val current = get(gameId) ?: return null
+        if (current.status == RomDownloadStatus.CANCELLED) return current
         val next = current.copy(
             status = RomDownloadStatus.RUNNING,
             stage = stage,
@@ -184,11 +190,10 @@ class RomDownloadTaskStore(context: Context) {
             updatedAt = System.currentTimeMillis(),
         )
         save(next)
-        return next
+        next
     }
 
-    @Synchronized
-    fun markSuccess(gameId: String, uri: String, displayName: String, bytes: Long): RomDownloadTaskSnapshot? {
+    fun markSuccess(gameId: String, uri: String, displayName: String, bytes: Long): RomDownloadTaskSnapshot? = synchronized(STORE_LOCK) {
         val current = get(gameId) ?: return null
         val next = current.copy(
             status = RomDownloadStatus.SUCCESS,
@@ -204,11 +209,10 @@ class RomDownloadTaskStore(context: Context) {
             updatedAt = System.currentTimeMillis(),
         )
         save(next)
-        return next
+        next
     }
 
-    @Synchronized
-    fun markFailed(gameId: String, message: String): RomDownloadTaskSnapshot? {
+    fun markFailed(gameId: String, message: String): RomDownloadTaskSnapshot? = synchronized(STORE_LOCK) {
         val current = get(gameId) ?: return null
         val next = current.copy(
             status = RomDownloadStatus.FAILED,
@@ -218,11 +222,10 @@ class RomDownloadTaskStore(context: Context) {
             updatedAt = System.currentTimeMillis(),
         )
         save(next)
-        return next
+        next
     }
 
-    @Synchronized
-    fun markCancelled(gameId: String): RomDownloadTaskSnapshot? {
+    fun markCancelled(gameId: String): RomDownloadTaskSnapshot? = synchronized(STORE_LOCK) {
         val current = get(gameId) ?: return null
         val next = current.copy(
             status = RomDownloadStatus.CANCELLED,
@@ -232,7 +235,7 @@ class RomDownloadTaskStore(context: Context) {
             updatedAt = System.currentTimeMillis(),
         )
         save(next)
-        return next
+        next
     }
 
     fun get(gameId: String): RomDownloadTaskSnapshot? = prefs.getString(key(gameId), null)?.let(::decode)
@@ -252,8 +255,7 @@ class RomDownloadTaskStore(context: Context) {
                 checkpoint.sourceSignature == sourceSignature(item.source)
         }
 
-    @Synchronized
-    fun markDiscComplete(gameId: String, item: RomDownloadSetItem, prepared: File): RomDownloadTaskSnapshot? {
+    fun markDiscComplete(gameId: String, item: RomDownloadSetItem, prepared: File): RomDownloadTaskSnapshot? = synchronized(STORE_LOCK) {
         val current = get(gameId) ?: return null
         require(prepared.isFile && prepared.length() > 0L) { "El disco preparado no existe o esta vacio." }
         val checkpoint = RomDownloadDiscCheckpoint(
@@ -268,18 +270,17 @@ class RomDownloadTaskStore(context: Context) {
             updatedAt = System.currentTimeMillis(),
         )
         save(next)
-        return next
+        next
     }
 
-    @Synchronized
-    fun clearDiscCheckpoint(gameId: String, discIndex: Int): RomDownloadTaskSnapshot? {
+    fun clearDiscCheckpoint(gameId: String, discIndex: Int): RomDownloadTaskSnapshot? = synchronized(STORE_LOCK) {
         val current = get(gameId) ?: return null
         val next = current.copy(
             completedDiscs = current.completedDiscs.filterNot { it.discIndex == discIndex },
             updatedAt = System.currentTimeMillis(),
         )
         save(next)
-        return next
+        next
     }
 
     fun partialBytes(snapshot: RomDownloadTaskSnapshot): Long {
@@ -312,29 +313,32 @@ class RomDownloadTaskStore(context: Context) {
         val completedBytes = completed.sumOf { (item, file) ->
             item.source.expectedSize.takeIf { it > 0L } ?: file.length()
         }
-        return completedBytes + activeRecoveryPaths.mapNotNull { safeRelativeFile(directory, it) }
+        val recoveryFiles = activeRecoveryPaths.mapNotNull { safeRelativeFile(directory, it) }
             .distinctBy { it.absolutePath }
             .filter { it.isFile }
+        val trackedPaths = recoveryFiles.mapTo(mutableSetOf()) { it.absolutePath }
+        val segmentedPartBytes = directory.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".part") && it.absolutePath !in trackedPaths }
             .sumOf { it.length() }
+        return completedBytes + recoveryFiles.sumOf { it.length() } + segmentedPartBytes
     }
 
-    @Synchronized
     internal fun httpRecoveryAccess(gameId: String): HttpRecoveryAccess = object : HttpRecoveryAccess {
-        override fun get(owner: HttpPartialOwner): HttpCandidateRecovery? = synchronized(this@RomDownloadTaskStore) {
+        override fun get(owner: HttpPartialOwner): HttpCandidateRecovery? = synchronized(STORE_LOCK) {
             this@RomDownloadTaskStore.get(gameId)?.httpRecoveries?.firstOrNull { it.owner == owner && !it.quarantined }
         }
 
-        override fun hasQuarantined(owner: HttpPartialOwner): Boolean = synchronized(this@RomDownloadTaskStore) {
+        override fun hasQuarantined(owner: HttpPartialOwner): Boolean = synchronized(STORE_LOCK) {
             this@RomDownloadTaskStore.get(gameId)?.httpRecoveries?.any { it.owner == owner && it.quarantined } == true
         }
 
-        override fun persist(recovery: HttpCandidateRecovery) = synchronized(this@RomDownloadTaskStore) {
+        override fun persist(recovery: HttpCandidateRecovery) = synchronized(STORE_LOCK) {
             val current = this@RomDownloadTaskStore.get(gameId) ?: return
             val next = current.withPersistedHttpRecovery(recovery, System.currentTimeMillis())
             save(next, durable = true)
         }
 
-        override fun quarantine(owner: HttpPartialOwner) = synchronized(this@RomDownloadTaskStore) {
+        override fun quarantine(owner: HttpPartialOwner) = synchronized(STORE_LOCK) {
             val current = this@RomDownloadTaskStore.get(gameId) ?: return
             val next = current.copy(
                 httpRecoveries = current.httpRecoveries.map {
@@ -345,7 +349,7 @@ class RomDownloadTaskStore(context: Context) {
             save(next, durable = true)
         }
 
-        override fun markUnsafeArtifactsPresent() = synchronized(this@RomDownloadTaskStore) {
+        override fun markUnsafeArtifactsPresent() = synchronized(STORE_LOCK) {
             val current = this@RomDownloadTaskStore.get(gameId) ?: return
             if (!current.unsafeLegacyPartial) {
                 save(
@@ -359,8 +363,7 @@ class RomDownloadTaskStore(context: Context) {
         }
     }
 
-    @Synchronized
-    fun deletePartial(gameId: String): Boolean {
+    fun deletePartial(gameId: String): Boolean = synchronized(STORE_LOCK) {
         val current = get(gameId) ?: return false
         val deleted = deleteStaging(current)
         val next = current.copy(
@@ -374,7 +377,7 @@ class RomDownloadTaskStore(context: Context) {
             updatedAt = System.currentTimeMillis(),
         )
         save(next)
-        return deleted
+        deleted
     }
 
     fun clear(gameId: String) {
@@ -397,7 +400,18 @@ class RomDownloadTaskStore(context: Context) {
     }
 
     companion object {
+        /** One lock for every store instance: a cancel and a progress write never interleave. */
+        private val STORE_LOCK = Any()
+
         private const val PREFS = "oz_background_rom_downloads"
+        const val ORPHAN_AFTER_MS = 90_000L
+
+        /**
+         * A task still marked active whose worker went silent (process killed during an update or
+         * low memory) will not continue on its own; scheduling it again resumes from saved bytes.
+         */
+        fun isOrphaned(snapshot: RomDownloadTaskSnapshot, nowMs: Long = System.currentTimeMillis()): Boolean =
+            snapshot.isActive && nowMs - snapshot.updatedAt > ORPHAN_AFTER_MS
 
         internal fun encodeForTest(snapshot: RomDownloadTaskSnapshot): String = encode(snapshot).toString()
 

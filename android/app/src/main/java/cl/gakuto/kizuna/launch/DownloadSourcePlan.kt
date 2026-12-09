@@ -103,6 +103,18 @@ data class DownloadSourcePlan(
     val selectedCandidate: DownloadSourceCandidate get() = candidates[selectedCandidateIndex]
     val selectedSource: AuthorizedSource get() = selectedCandidate.source
 
+    /** Candidates eligible for HTTP/FTP segmented or multi-server transfer, keeping selectedCandidate first. */
+    fun directTransferCandidates(): List<DownloadSourceCandidate> {
+        val eligible = candidates.filter { it.source.isHttp || it.source.isFtp }
+        if (eligible.isEmpty()) return emptyList()
+        val selected = selectedCandidate
+        return if (selected in eligible) {
+            listOf(selected) + eligible.filter { it.identity != selected.identity }
+        } else {
+            eligible
+        }
+    }
+
     companion object {
         fun single(logicalIdentity: LogicalDownloadIdentity, source: AuthorizedSource): DownloadSourcePlan =
             DownloadSourcePlan(logicalIdentity, listOf(DownloadSourceCandidate.from(source)))

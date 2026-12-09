@@ -46,9 +46,11 @@ class AuthorizedSourceDownloader internal constructor(
     private val networkController: DownloadNetworkController = DownloadNetworkController(),
 ) {
     private val activeHttpConnection = AtomicReference<HttpURLConnection?>(null)
+    private val activeSegmentedDownloader = AtomicReference<SegmentedMultiServerDownloader?>(null)
 
     fun onNetworkChanged() {
         activeHttpConnection.getAndSet(null)?.disconnect()
+        activeSegmentedDownloader.get()?.disconnectActive()
         diagnostics.info("DOWNLOAD_NETWORK_CHANGED", "transport=http action=disconnect_for_retry")
     }
 
@@ -102,9 +104,9 @@ class AuthorizedSourceDownloader internal constructor(
         return when {
         source.isContent -> copyContent(game, source, onProgress)
         source.isFilePath -> copyFilePath(game, source, onProgress)
-        source.isHttp -> downloadHttp(game, sourcePlan, recoveryAccess, onProgress)
+        source.isHttp || source.isFtp -> downloadDirect(game, sourcePlan, recoveryAccess, onProgress)
         source.isMagnet -> downloadTorrent(game, source, onProgress)
-        else -> error("La fuente debe ser un archivo del dispositivo, una ruta compartida por iiSU, una URL HTTP/HTTPS o un magnet autorizado.")
+        else -> error("La fuente debe ser un archivo del dispositivo, una ruta compartida por iiSU, una URL HTTP/HTTPS/FTP o un magnet autorizado.")
         }
     }
 
@@ -155,6 +157,109 @@ class AuthorizedSourceDownloader internal constructor(
             diagnostics.info("LOCAL_SOURCE_READY", "file=${target.name} bytes=${target.length()}")
             target
         }
+
+    private suspend fun downloadDirect(
+        game: GameEntity,
+        sourcePlan: DownloadSourcePlan,
+        recoveryAccess: HttpRecoveryAccess,
+        onProgress: suspend (Progress) -> Unit,
+    ): File = withContext(Dispatchers.IO) {
+        val candidate = sourcePlan.selectedCandidate
+        val source = candidate.source
+        val authManager = InternetArchiveAuthManager(context)
+        if (source.requiresInternetArchiveAuth) {
+            require(authManager.isLoggedIn()) {
+                "Esta descarga requiere iniciar sesión en Internet Archive desde Configuración."
+            }
+        }
+        val directCandidates = sourcePlan.directTransferCandidates()
+        val skipSegmentedProbe = directCandidates.size <= 1 &&
+            !source.isFtp &&
+            source.expectedSize in 1L until SegmentedMultiServerDownloader.DEFAULT_MIN_SEGMENTED_BYTES
+        if (!skipSegmentedProbe) {
+            val segmented = SegmentedMultiServerDownloader(
+                networkController = networkController,
+                authManager = authManager.takeIf { it.isLoggedIn() },
+                diagnostics = diagnostics,
+            )
+            activeSegmentedDownloader.set(segmented)
+            try {
+                val probePlan = segmented.probeCandidates(directCandidates, expectedSizeHint = source.expectedSize)
+                if (probePlan.mode != SegmentedMultiServerDownloader.TransferMode.FALLBACK_SIMPLE && probePlan.servers.isNotEmpty()) {
+                    val expectedArcade = FbneoSupport.expectedArchiveName(game)
+                    val offeredName = source.expectedFileName
+                        ?: probePlan.servers.firstOrNull { !it.offeredFileName.isNullOrBlank() }?.offeredFileName
+                        ?: "game.rom"
+                    if (expectedArcade != null && !offeredName.equals(expectedArcade, ignoreCase = true)) {
+                        error("FBNeo espera el ROM set exacto $expectedArcade, pero la fuente ofrece $offeredName.")
+                    }
+                    val displayName = expectedArcade ?: offeredName
+                    val owner = HttpPartialOwner(sourcePlan.logicalIdentity.value, candidate.identity)
+                    val target = store.candidateFile(owner, displayName)
+                    if (target.isFile && target.length() == probePlan.totalBytes) {
+                        diagnostics.info("SEGMENTED_ALREADY_COMPLETE", "file=${target.name} bytes=${target.length()}")
+                        return@withContext target
+                    }
+                    segmented.downloadSegmented(probePlan, target, onProgress)
+                    validateCompletedDirectFile(game, source, target, probePlan.totalBytes, probePlan.servers.first().host)
+                    diagnostics.info("SEGMENTED_SOURCE_READY", "mode=${probePlan.mode} file=${target.name} bytes=${target.length()}")
+                    return@withContext target
+                }
+
+                if (source.isFtp) {
+                    val expectedArcade = FbneoSupport.expectedArchiveName(game)
+                    val offeredName = source.expectedFileName
+                        ?: probePlan.fallbackCandidate?.offeredFileName
+                        ?: source.value.substringAfterLast('/').takeIf { it.isNotBlank() }
+                        ?: "game.rom"
+                    val displayName = expectedArcade ?: offeredName
+                    val owner = HttpPartialOwner(sourcePlan.logicalIdentity.value, candidate.identity)
+                    val target = store.candidateFile(owner, displayName)
+                    segmented.downloadFtpSimple(candidate, target, probePlan.totalBytes, onProgress)
+                    validateCompletedDirectFile(game, source, target, probePlan.totalBytes, candidate.source.value)
+                    return@withContext target
+                }
+            } finally {
+                activeSegmentedDownloader.compareAndSet(segmented, null)
+            }
+        }
+
+        downloadHttp(game, sourcePlan, recoveryAccess, onProgress)
+    }
+
+    private fun validateCompletedDirectFile(
+        game: GameEntity,
+        source: AuthorizedSource,
+        target: File,
+        expectedTotal: Long,
+        hostLabel: String,
+    ) {
+        if (RomPayloadPolicy.looksLikeHtml(target)) {
+            runCatching { target.delete() }
+            throw TransferFailureException(
+                failure = TransferFailure.UnexpectedHtml(hostLabel),
+                message = "$hostLabel entregó una página web en vez del juego (login, error o aviso).",
+            )
+        }
+        require(RomPayloadPolicy.isPlausibleSize(game.systemId, target.length(), target.extension)) {
+            "La descarga está vacía o incompleta."
+        }
+        if (expectedTotal > 0L) {
+            require(target.length() >= expectedTotal) {
+                "La descarga terminó antes de completar la ROM (${target.length()} de $expectedTotal bytes)."
+            }
+        }
+        try {
+            RomPayloadPolicy.verifyExpectedHash(
+                file = target,
+                expectedSha1 = source.expectedSha1,
+                expectedCrc32 = source.expectedCrc32,
+            )
+        } catch (mismatch: TransferFailureException) {
+            runCatching { target.delete() }
+            throw mismatch
+        }
+    }
 
     private suspend fun downloadHttp(
         game: GameEntity,
@@ -555,6 +660,11 @@ class AuthorizedSourceDownloader internal constructor(
             )
             handle.resume()
             val sourceFile = File(temporary, relativePath)
+            // Every piece covering the selected file must pass its hash check before copying;
+            // otherwise libtorrent's disk cache can leave a 16 KiB zero hole in the last piece.
+            val firstPiece = info.files().pieceIndexAtFile(index)
+            val lastPiece = info.files().lastPieceIndexAtFile(index)
+            fun allPiecesVerified(): Boolean = (firstPiece..lastPiece).all { handle.havePiece(it) }
             withTimeout(DOWNLOAD_TIMEOUT_MS) {
                 var lastBytes = -1L
                 var stagnantSince = System.currentTimeMillis()
@@ -575,7 +685,7 @@ class AuthorizedSourceDownloader internal constructor(
                     }
                     val rate = status.downloadPayloadRate().toLong().coerceAtLeast(0L)
                     val stagnantMillis = System.currentTimeMillis() - stagnantSince
-                    val isComplete = verified >= size
+                    val isComplete = verified >= size && allPiecesVerified()
                     onProgress(
                         Progress(
                             stage = when {
@@ -598,7 +708,7 @@ class AuthorizedSourceDownloader internal constructor(
                             } else null,
                         ),
                     )
-                    if (verified >= size && sourceFile.isFile && sourceFile.length() >= size) break
+                    if (isComplete && sourceFile.isFile && sourceFile.length() >= size) break
                     if (System.currentTimeMillis() - stagnantSince > STALL_TIMEOUT_MS) {
                         error("La fuente torrent no avanzó durante 15 minutos.")
                     }
@@ -606,6 +716,9 @@ class AuthorizedSourceDownloader internal constructor(
                     withTimeoutOrNull(650L) { torrentSignals.first() }
                 }
             }
+
+            runCatching { handle.flushCache() }
+            diagnostics.info("TORRENT_PIECES_VERIFIED", "index=$index pieces=$firstPiece..$lastPiece")
 
             val target = store.file(FbneoSupport.expectedArchiveName(game) ?: relativePath.substringAfterLast('/').substringAfterLast('\\'))
             onProgress(
@@ -661,31 +774,35 @@ class AuthorizedSourceDownloader internal constructor(
                 lastUpdate = now
                 val elapsed = max(0.001, (now - started) / 1_000_000_000.0)
                 val rate = (transferredThisRun / elapsed).toLong()
+                val safeTotal = total
+                val safeDownloaded = if (safeTotal > 0L) downloaded.coerceAtMost((safeTotal - 1L).coerceAtLeast(0L)) else downloaded
                 onProgress(
                     Progress(
                         stage = stage,
-                        downloaded = downloaded,
-                        total = total,
+                        downloaded = safeDownloaded,
+                        total = safeTotal,
                         bytesPerSecond = rate,
                         fileName = fileName,
                         phase = if (stage.startsWith("Copiando", true)) Phase.COPYING else Phase.DOWNLOADING,
                         elapsedMillis = ((now - started) / 1_000_000L).coerceAtLeast(0L),
-                        etaSeconds = estimateEtaSeconds(downloaded, total, rate),
+                        etaSeconds = estimateEtaSeconds(safeDownloaded, safeTotal, rate),
                         resetDownloadedBaseline = resetDownloadedBaseline,
                     ),
                 )
             }
         }
         output.flush()
+        val effectiveTotal = if (total > 0L) total else downloaded
+        val stagedProgress = if (effectiveTotal > 0L) (effectiveTotal - 1L).coerceAtLeast(0L) else downloaded
         onProgress(
             Progress(
-                stage = "Archivo preparado",
-                downloaded = downloaded,
-                total = if (total > 0) total else downloaded,
+                stage = "Verificando archivo descargado…",
+                downloaded = stagedProgress,
+                total = effectiveTotal,
                 fileName = fileName,
-                phase = Phase.READY,
+                phase = Phase.VERIFYING,
                 elapsedMillis = ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(0L),
-                etaSeconds = 0L,
+                etaSeconds = null,
                 resetDownloadedBaseline = resetDownloadedBaseline,
             ),
         )

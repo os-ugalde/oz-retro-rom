@@ -241,22 +241,35 @@ class BackgroundRomDownloadEngine(
                     }
                 }
 
+                val rawSize = prepared.length()
+                onProgress(
+                    AuthorizedSourceDownloader.Progress(
+                        stage = "Preparando ROM descargada…",
+                        downloaded = (rawSize - 1L).coerceAtLeast(0L),
+                        total = rawSize,
+                        fileName = prepared.name,
+                        phase = AuthorizedSourceDownloader.Phase.PREPARING,
+                    ),
+                )
                 prepared = RomArchivePreparer.prepare(current, prepared, store, diagnostics)
+                val preparedBytes = prepared.length()
+                val almostDoneBytes = (preparedBytes - 1L).coerceAtLeast(0L)
                 onProgress(
                     AuthorizedSourceDownloader.Progress(
                         stage = if (prepared.extension.equals("zip", true)) "Verificando ROM…" else "Verificando ROM preparada…",
-                        downloaded = prepared.length(),
-                        total = prepared.length(),
+                        downloaded = almostDoneBytes,
+                        total = preparedBytes,
                         fileName = prepared.name,
                         phase = AuthorizedSourceDownloader.Phase.VERIFYING,
                     ),
                 )
                 RomPreparedFileValidator.validate(current, prepared, diagnostics)
+                val copyStartedAt = System.currentTimeMillis()
                 onProgress(
                     AuthorizedSourceDownloader.Progress(
                         stage = "Guardando en tu biblioteca ROMs…",
-                        downloaded = prepared.length(),
-                        total = prepared.length(),
+                        downloaded = 0L,
+                        total = preparedBytes,
                         fileName = prepared.name,
                         phase = AuthorizedSourceDownloader.Phase.COPYING,
                     ),
@@ -266,10 +279,42 @@ class BackgroundRomDownloadEngine(
                     prepared = prepared,
                     resolvedRegion = task.resolvedRegion,
                     sourceIndexProvenance = task.sourcePlan.sourceIndexProvenance,
+                    onProgress = { copied, total ->
+                        val safeTotal = total.coerceAtLeast(1L)
+                        val capped = copied.coerceAtMost((safeTotal - 1L).coerceAtLeast(0L))
+                        val elapsedMs = (System.currentTimeMillis() - copyStartedAt).coerceAtLeast(1L)
+                        val bytesPerSec = (copied * 1000L) / elapsedMs
+                        val eta = if (bytesPerSec > 0L && safeTotal > copied) {
+                            ((safeTotal - copied) / bytesPerSec).coerceAtLeast(1L)
+                        } else {
+                            null
+                        }
+                        onProgress(
+                            AuthorizedSourceDownloader.Progress(
+                                stage = "Guardando en tu biblioteca ROMs…",
+                                downloaded = capped,
+                                total = safeTotal,
+                                bytesPerSecond = bytesPerSec,
+                                fileName = prepared.name,
+                                phase = AuthorizedSourceDownloader.Phase.COPYING,
+                                etaSeconds = eta,
+                            ),
+                        )
+                    },
                 )
                 diagnostics.info(
                     "BACKGROUND_DOWNLOAD_SAVED",
                     "game_id=${current.id} file=${stored.displayName} bytes=${stored.bytes}",
+                )
+                onProgress(
+                    AuthorizedSourceDownloader.Progress(
+                        stage = "ROM guardada en la biblioteca",
+                        downloaded = stored.bytes,
+                        total = stored.bytes,
+                        fileName = stored.displayName,
+                        phase = AuthorizedSourceDownloader.Phase.READY,
+                        etaSeconds = 0L,
+                    ),
                 )
                 store.deleteAll()
                 Result(current, stored)

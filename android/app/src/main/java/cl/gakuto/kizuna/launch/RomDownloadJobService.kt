@@ -60,6 +60,12 @@ class RomDownloadJobService : JobService() {
                 acquired = true
             }
             val initial = store.markRunning(snapshot.gameId) ?: snapshot
+            if (!initial.isActive) {
+                if (acquired) runSlot.release()
+                jobs.remove(taskId)
+                jobFinished(params, false)
+                return@launch
+            }
             try {
                 val engine = BackgroundRomDownloadEngine(applicationContext, params.network)
                 engines[taskId] = engine

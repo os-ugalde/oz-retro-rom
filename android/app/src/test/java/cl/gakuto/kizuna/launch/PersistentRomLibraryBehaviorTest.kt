@@ -459,6 +459,23 @@ class PersistentRomLibraryBehaviorTest {
         assertNull(database.gameDao().byId(game.id)?.contentUri)
     }
 
+    @Test
+    fun case13_byteIdenticalFileWithoutRecordIsAdoptedNotDuplicated() = runBlocking {
+        val game = game()
+        database.gameDao().insertAll(listOf(game))
+        preferences.setSystemRomTreeUri(game.systemId, documents.treeUri())
+        val content = "identical-rom-bytes"
+        val existingUri = documents.createFile("Identical.gba", content)
+        val createdDisplayNames = mutableListOf<String>()
+        documents.beforeCreate = { req -> createdDisplayNames += req.displayName }
+
+        val stored = library().persist(game, preparedFile(content, "Identical.gba"))
+
+        assertEquals(existingUri, stored.uri)
+        assertEquals(PersistentRomLibrary.LocalReleaseOwnership.LEGACY_UNKNOWN, stored.ownership)
+        assertTrue("should not create a duplicate (Oz 2) file", createdDisplayNames.isEmpty())
+    }
+
     private fun assertSyntheticSafContract() {
         val root = requireNotNull(DocumentFile.fromTreeUri(context, documents.treeUri()))
         val registeredProvider = ShadowContentResolver.getProvider(root.uri)

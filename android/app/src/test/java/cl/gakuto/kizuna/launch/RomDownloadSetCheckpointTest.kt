@@ -2,7 +2,9 @@ package cl.gakuto.kizuna.launch
 
 import cl.gakuto.kizuna.data.AuthorizedSource
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RomDownloadSetCheckpointTest {
@@ -87,5 +89,35 @@ class RomDownloadSetCheckpointTest {
                 ),
             ),
         ).signature.substringBefore('|'))
+    }
+
+    @Test
+    fun `isOrphaned detects silent active tasks past 90 seconds`() {
+        val now = 1_000_000L
+        val running = RomDownloadTaskSnapshot(
+            taskId = "t1",
+            gameId = "g1",
+            source = source("a.chd"),
+            biosSources = emptyList(),
+            resolvedRegion = "USA",
+            externalLauncher = false,
+            stagingId = "s1",
+            status = RomDownloadStatus.RUNNING,
+            stage = "Descargando…",
+            downloaded = 100L,
+            total = 1000L,
+            bytesPerSecond = 0L,
+            peers = 0,
+            fileName = "a.chd",
+            error = null,
+            storedUri = null,
+            storedDisplayName = null,
+            startedAt = now - 200_000L,
+            updatedAt = now - RomDownloadTaskStore.ORPHAN_AFTER_MS - 1L,
+            downloadSet = null,
+        )
+        assertTrue(RomDownloadTaskStore.isOrphaned(running, now))
+        assertFalse(RomDownloadTaskStore.isOrphaned(running.copy(updatedAt = now - 10_000L), now))
+        assertFalse(RomDownloadTaskStore.isOrphaned(running.copy(status = RomDownloadStatus.SUCCESS), now))
     }
 }

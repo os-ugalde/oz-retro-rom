@@ -2,6 +2,7 @@ package cl.gakuto.kizuna.launch
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import cl.gakuto.kizuna.data.AppPreferences
 import cl.gakuto.kizuna.data.AuthorizedSource
@@ -187,6 +188,7 @@ class PersistentRomLibrary(
         prepared: File,
         resolvedRegion: String? = null,
         sourceIndexProvenance: SourceIndexProvenance? = null,
+        onProgress: (suspend (copiedBytes: Long, totalBytes: Long) -> Unit)? = null,
     ): StoredRom = withContext(Dispatchers.IO) {
         require(prepared.isFile && prepared.length() > 0L) { "La ROM preparada no existe o está vacía." }
         val systemSpecificTree = preferences.systemRomTreeUri(game.systemId)
@@ -258,6 +260,33 @@ class PersistentRomLibrary(
             database.gameDao().updateLocalState(game.id, existing.uri.toString(), cl.gakuto.kizuna.data.LibraryOrigin.DOWNLOADED.name)
             return@withContext previous.copy(uri = existing.uri, treeUri = treeUri)
         }
+        // The same game saved earlier without a record (e.g. an older version or orphaned task):
+        // if the file already in the folder is byte-identical, adopt it instead of creating "(Oz 2)".
+        // It stays LEGACY_UNKNOWN so Oz never deletes it.
+        if (
+            existing != null && existing.length() == prepared.length() && canRead(existing.uri) &&
+            sha256(existing.uri).equals(expectedSha, true)
+        ) {
+            val adopted = StoredRom(
+                gameId = game.id,
+                systemId = game.systemId,
+                region = resolvedRegion?.takeIf(String::isNotBlank) ?: game.region,
+                displayName = existing.name ?: fileName,
+                uri = existing.uri,
+                treeUri = treeUri,
+                bytes = prepared.length(),
+                sha256 = expectedSha,
+                savedAt = System.currentTimeMillis(),
+                releaseId = sourceIndexProvenance?.releaseId,
+                candidateId = sourceIndexProvenance?.candidateId,
+                provenance = sourceIndexProvenance?.let(::toLocalProvenance),
+                state = LocalReleaseState.COMPLETE,
+                ownership = LocalReleaseOwnership.LEGACY_UNKNOWN,
+            )
+            saveRecord(adopted, recordKey)
+            database.gameDao().updateLocalState(game.id, existing.uri.toString(), cl.gakuto.kizuna.data.LibraryOrigin.DOWNLOADED.name)
+            return@withContext adopted
+        }
 
         // Never delete an existing user file just because ROMgi resolved the same display name.
         // If the name is occupied and it is not the verified Oz copy, create a deterministic
@@ -265,14 +294,25 @@ class PersistentRomLibrary(
         val targetName = if (existing == null) fileName else uniqueFileName(destination, fileName)
         val pendingKey = pendingIntentKey(recordKey)
         savePendingIntent(pendingKey, game.id, markerName = pendingMarkerName(recordKey))
-        val target = destination.createFile(mimeType(targetName), pendingMarkerName(recordKey))
+        val probeDoc = destination.createFile(mimeType(targetName), pendingMarkerName(recordKey))
             ?: run {
                 clearPendingIntent(pendingKey)
                 error("Android no permitió crear $targetName en la biblioteca ROMs.")
             }
+        val providerSupportsRename = supportsRename(probeDoc.uri)
+        val target = if (providerSupportsRename) {
+            probeDoc
+        } else {
+            runCatching { probeDoc.delete() }
+            destination.createFile(mimeType(targetName), targetName)
+                ?: run {
+                    clearPendingIntent(pendingKey)
+                    error("Android no permitió crear $targetName en la biblioteca ROMs.")
+                }
+        }
         try {
-            writePreparedDurably(target.uri, prepared)
-            verifyWritten(target.uri, prepared.length(), expectedSha, "La copia persistente")
+            val copyStartedAt = System.currentTimeMillis()
+            writePreparedDurably(target.uri, prepared, onProgress)
 
             val record = StoredRom(
                 gameId = game.id,
@@ -291,15 +331,27 @@ class PersistentRomLibrary(
                 ownership = LocalReleaseOwnership.OZ_OWNED,
             )
             saveRecord(record, recordKey)
-            require(target.renameTo(targetName)) {
-                "Android no pudo completar el rename de la ROM persistente."
+            val finalDoc = if (providerSupportsRename) {
+                finalizeDocument(
+                    destination = destination,
+                    pendingDoc = target,
+                    targetName = targetName,
+                    mimeType = mimeType(targetName),
+                    expectedBytes = record.bytes,
+                    expectedSha = record.sha256,
+                    label = "La ROM persistida",
+                    writeFallback = { uri -> writePreparedDurably(uri, prepared, onProgress) },
+                )
+            } else {
+                verifyWritten(target.uri, record.bytes, record.sha256, "La ROM persistida")
+                target
             }
-            val finalUri = target.uri
-            val finalDisplayName = target.name ?: targetName
-            require(canRead(finalUri)) {
-                "La ROM persistida no se puede leer tras completar el guardado."
-            }
-            verifyWritten(finalUri, record.bytes, record.sha256, "La ROM persistida")
+            android.util.Log.i(
+                "PersistentRomLibrary",
+                "SAF copy+verify ok target=$targetName bytes=${prepared.length()} directNoRename=${!providerSupportsRename} elapsedMs=${System.currentTimeMillis() - copyStartedAt}",
+            )
+            val finalUri = finalDoc.uri
+            val finalDisplayName = finalDoc.name ?: targetName
             val complete = record.copy(
                 state = LocalReleaseState.COMPLETE,
                 displayName = finalDisplayName,
@@ -369,7 +421,6 @@ class PersistentRomLibrary(
                 created += target
                 writePreparedDurably(target.uri, prepared)
                 val expectedSha = sha256(prepared)
-                verifyWritten(target.uri, prepared.length(), expectedSha, "La copia del ${item.discLabel.lowercase()}")
                 WrittenDisc(item, prepared, target, expectedSha)
             }
 
@@ -377,19 +428,21 @@ class PersistentRomLibrary(
                 val desiredName = safeFileName(disc.prepared.name)
                 val targetName = if (destination.findFile(desiredName) == null) desiredName
                     else uniqueFileName(destination, desiredName)
-                require(disc.target.renameTo(targetName)) {
-                    "Android no pudo completar el rename del ${disc.item.discLabel.lowercase()}."
-                }
-                val finalDiscUri = disc.target.uri
-                require(canRead(finalDiscUri)) {
-                    "El ${disc.item.discLabel.lowercase()} no se puede leer tras completar el guardado."
-                }
-                verifyWritten(finalDiscUri, disc.prepared.length(), disc.sha256, "El ${disc.item.discLabel.lowercase()}")
+                val finalDoc = finalizeDocument(
+                    destination = destination,
+                    pendingDoc = disc.target,
+                    targetName = targetName,
+                    mimeType = mimeType(targetName),
+                    expectedBytes = disc.prepared.length(),
+                    expectedSha = disc.sha256,
+                    label = "El ${disc.item.discLabel.lowercase()}",
+                    writeFallback = { uri -> writePreparedDurably(uri, disc.prepared) },
+                )
                 StoredRomMember(
                     discIndex = disc.item.discIndex,
                     discLabel = disc.item.discLabel,
-                    displayName = disc.target.name ?: targetName,
-                    uri = finalDiscUri,
+                    displayName = finalDoc.name ?: targetName,
+                    uri = finalDoc.uri,
                     bytes = disc.prepared.length(),
                     sha256 = disc.sha256,
                 )
@@ -404,18 +457,24 @@ class PersistentRomLibrary(
                 ?: error("Android no permitió crear la lista multidisco $desiredPlaylistName.")
             created += playlist
             writeTextDurably(playlist.uri, playlistText)
-            verifyWritten(playlist.uri, playlistBytes, playlistSha, "La lista multidisco")
             val playlistName = if (destination.findFile(desiredPlaylistName) == null) desiredPlaylistName
                 else uniqueFileName(destination, desiredPlaylistName)
-            require(playlist.renameTo(playlistName)) { "Android no pudo completar el rename de la lista multidisco." }
-            require(canRead(playlist.uri)) { "La lista multidisco no se puede leer tras completar el guardado." }
-            verifyWritten(playlist.uri, playlistBytes, playlistSha, "La lista multidisco")
+            val finalPlaylist = finalizeDocument(
+                destination = destination,
+                pendingDoc = playlist,
+                targetName = playlistName,
+                mimeType = "audio/x-mpegurl",
+                expectedBytes = playlistBytes,
+                expectedSha = playlistSha,
+                label = "La lista multidisco",
+                writeFallback = { uri -> writeTextDurably(uri, playlistText) },
+            )
             val record = StoredRom(
                 gameId = game.id,
                 systemId = game.systemId,
                 region = resolvedRegion?.takeIf(String::isNotBlank) ?: set.region,
-                displayName = playlist.name ?: playlistName,
-                uri = playlist.uri,
+                displayName = finalPlaylist.name ?: playlistName,
+                uri = finalPlaylist.uri,
                 treeUri = treeUri,
                 bytes = storedMembers.sumOf { it.bytes } + playlistBytes,
                 sha256 = playlistSha,
@@ -450,6 +509,7 @@ class PersistentRomLibrary(
      */
     private fun verifyWritten(uri: Uri, expectedBytes: Long, expectedSha: String, label: String) {
         require(expectedBytes > 0L) { "$label está vacía (0 bytes)." }
+        require(canRead(uri)) { "$label no se puede leer tras completar el guardado." }
         val written = queryLength(uri)
         if (written > 0L) {
             require(written == expectedBytes) { "$label quedó incompleta ($written de $expectedBytes bytes)." }
@@ -521,28 +581,120 @@ class PersistentRomLibrary(
      * Not every provider supports a writable ParcelFileDescriptor. In that case Oz falls back to
      * ContentResolver.openOutputStream(), preserving compatibility with generic SAF providers.
      */
-    private fun writePreparedDurably(uri: Uri, prepared: File) {
+    private suspend fun finalizeDocument(
+        destination: DocumentFile,
+        pendingDoc: DocumentFile,
+        targetName: String,
+        mimeType: String,
+        expectedBytes: Long,
+        expectedSha: String,
+        label: String,
+        writeFallback: suspend (Uri) -> Unit,
+    ): DocumentFile {
+        val renamed = runCatching { pendingDoc.renameTo(targetName) }
+            .onFailure { error ->
+                android.util.Log.e("PersistentRomLibrary", "finalizeDocument: renameTo($targetName) threw for $label", error)
+            }
+            .getOrDefault(false)
+        if (renamed) {
+            try {
+                verifyWritten(pendingDoc.uri, expectedBytes, expectedSha, label)
+                return pendingDoc
+            } catch (error: Throwable) {
+                android.util.Log.e("PersistentRomLibrary", "finalizeDocument: verifyWritten after renameTo failed for $label", error)
+                throw error
+            }
+        }
+        android.util.Log.w(
+            "PersistentRomLibrary",
+            "finalizeDocument: renameTo($targetName) returned=$renamed or unreadable; falling back to direct create+copy for $label",
+        )
+        val directDoc = destination.createFile(mimeType, targetName)
+            ?: run {
+                android.util.Log.e("PersistentRomLibrary", "finalizeDocument: createFile($targetName) returned null for $label")
+                error("Android no permitió crear $targetName en la biblioteca ROMs.")
+            }
+        try {
+            writeFallback(directDoc.uri)
+            verifyWritten(directDoc.uri, expectedBytes, expectedSha, label)
+            runCatching { pendingDoc.delete() }
+            return directDoc
+        } catch (error: Throwable) {
+            android.util.Log.e("PersistentRomLibrary", "finalizeDocument: fallback copy/verify failed for $targetName ($label)", error)
+            runCatching { directDoc.delete() }
+            throw error
+        }
+    }
+
+    private fun supportsRename(uri: Uri): Boolean = runCatching {
+        resolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_FLAGS), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) {
+                (cursor.getInt(0) and DocumentsContract.Document.FLAG_SUPPORTS_RENAME) != 0
+            } else {
+                false
+            }
+        } ?: false
+    }.getOrDefault(false)
+
+    private suspend fun writePreparedDurably(
+        uri: Uri,
+        prepared: File,
+        onProgress: (suspend (copiedBytes: Long, totalBytes: Long) -> Unit)? = null,
+    ) {
+        val totalBytes = prepared.length()
         val descriptorWrite = runCatching {
             resolver.openFileDescriptor(uri, "rw")?.use { descriptor ->
                 FileOutputStream(descriptor.fileDescriptor).use { output ->
-                    prepared.inputStream().buffered(COPY_BUFFER).use { input ->
-                        input.copyTo(output, COPY_BUFFER)
-                    }
+                    copyFileWithProgress(prepared, totalBytes, output, onProgress)
                     output.flush()
                     // Best effort: some document providers do not implement a meaningful fsync.
                     runCatching { output.fd.sync() }
                 }
                 true
             } ?: false
+        }.onFailure { error ->
+            android.util.Log.e("PersistentRomLibrary", "writePreparedDurably: openFileDescriptor write failed for $uri", error)
         }.getOrDefault(false)
 
         if (!descriptorWrite) {
-            resolver.openOutputStream(uri, "w")?.use { output ->
-                prepared.inputStream().buffered(COPY_BUFFER).use { input ->
-                    input.copyTo(output, COPY_BUFFER)
+            try {
+                resolver.openOutputStream(uri, "w")?.use { output ->
+                    copyFileWithProgress(prepared, totalBytes, output, onProgress)
+                    output.flush()
+                } ?: run {
+                    android.util.Log.e("PersistentRomLibrary", "writePreparedDurably: openOutputStream returned null for $uri")
+                    error("Android no permitió escribir la ROM en la carpeta seleccionada.")
                 }
-                output.flush()
-            } ?: error("Android no permitió escribir la ROM en la carpeta seleccionada.")
+            } catch (error: Throwable) {
+                android.util.Log.e("PersistentRomLibrary", "writePreparedDurably: openOutputStream write failed for $uri", error)
+                throw error
+            }
+        }
+    }
+
+    private suspend fun copyFileWithProgress(
+        prepared: File,
+        totalBytes: Long,
+        output: java.io.OutputStream,
+        onProgress: (suspend (copiedBytes: Long, totalBytes: Long) -> Unit)?,
+    ) {
+        val buffer = ByteArray(COPY_BUFFER)
+        var copied = 0L
+        var lastEmitAt = 0L
+        prepared.inputStream().buffered(COPY_BUFFER).use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                output.write(buffer, 0, read)
+                copied += read
+                if (onProgress != null) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastEmitAt >= 250L || copied >= totalBytes) {
+                        lastEmitAt = now
+                        onProgress(copied, totalBytes)
+                    }
+                }
+            }
         }
     }
 

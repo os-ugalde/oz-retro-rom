@@ -176,6 +176,7 @@ data class AuthorizedSource(
 ) {
     val isMagnet: Boolean get() = value.startsWith("magnet:", ignoreCase = true)
     val isHttp: Boolean get() = value.startsWith("http://", true) || value.startsWith("https://", true)
+    val isFtp: Boolean get() = value.startsWith("ftp://", true)
     val isContent: Boolean get() = value.startsWith("content://", true) || value.startsWith("file://", true)
     val isFilePath: Boolean get() = value.startsWith("/") || value.matches(Regex("^[A-Za-z]:[\\/].*"))
 }

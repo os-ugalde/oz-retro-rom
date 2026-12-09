@@ -1018,7 +1018,8 @@ class SessionActivity : AppCompatActivity() {
         if (
             existing?.isActive == true && existing.source == source &&
             (sourcePlan == null || existing.sourcePlan.selectedCandidate.identity == sourcePlan.selectedCandidate.identity) &&
-            existing.downloadSet?.signature == downloadSet?.signature
+            existing.downloadSet?.signature == downloadSet?.signature &&
+            !RomDownloadTaskStore.isOrphaned(existing)
         ) {
             attachBackgroundDownload(current, existing)
             return
@@ -1075,6 +1076,10 @@ class SessionActivity : AppCompatActivity() {
     }
 
     private fun attachBackgroundDownload(current: GameEntity, initial: RomDownloadTaskSnapshot) {
+        if (RomDownloadTaskStore.isOrphaned(initial)) {
+            resumeOrphanedDownload(current, initial)
+            return
+        }
         currentSourceLabel = sourceLabelFor(initial.source)
         renderBackgroundSnapshot(initial)
         backgroundMonitorJob?.cancel()
@@ -1082,6 +1087,10 @@ class SessionActivity : AppCompatActivity() {
             while (true) {
                 val snapshot = RomDownloadTaskStore(this@SessionActivity).get(current.id) ?: return@launch
                 if (activityVisible) renderBackgroundSnapshot(snapshot)
+                if (RomDownloadTaskStore.isOrphaned(snapshot)) {
+                    resumeOrphanedDownload(current, snapshot)
+                    return@launch
+                }
                 when (snapshot.status) {
                     RomDownloadStatus.QUEUED, RomDownloadStatus.RUNNING -> delay(500L)
                     RomDownloadStatus.SUCCESS -> {
@@ -1104,6 +1113,22 @@ class SessionActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /** The task says "downloading" but its worker died with the process: start it again from its bytes. */
+    private fun resumeOrphanedDownload(current: GameEntity, snapshot: RomDownloadTaskSnapshot) {
+        diagnostics.info(
+            "DOWNLOAD_ORPHAN_RESUMED",
+            "game_id=${current.id} downloaded=${snapshot.downloaded} silent_ms=${System.currentTimeMillis() - snapshot.updatedAt}",
+        )
+        scheduleBackgroundDownload(
+            current,
+            snapshot.source,
+            snapshot.biosSources,
+            snapshot.resolvedRegion,
+            snapshot.downloadSet,
+            snapshot.sourcePlan,
+        )
     }
 
     private fun restoreBackgroundDownloadUi(current: GameEntity) {
