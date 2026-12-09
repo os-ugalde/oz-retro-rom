@@ -115,4 +115,36 @@ class FtpClientSessionTest {
         )
         assertEquals(listOf("Super Nintendo"), parseUnixListDirs(lines))
     }
+
+    @Test fun storThrottlesProgressCallbacksAndDeliversLargePayloadIntact() {
+        FakeFtpServer(initialDirs = setOf("/data")).use { server ->
+            val payloadSize = 2 * 1024 * 1024 + 123
+            val rom = ByteArray(payloadSize) { (it % 251).toByte() }
+            val progressUpdates = mutableListOf<Long>()
+            // Feed small 16 KB reads so an unthrottled loop would fire >128 times.
+            val chunkedStream = object : java.io.InputStream() {
+                private var offset = 0
+                override fun read(): Int = if (offset < rom.size) rom[offset++].toInt() and 0xFF else -1
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    if (offset >= rom.size) return -1
+                    val n = minOf(len, 16 * 1024, rom.size - offset)
+                    System.arraycopy(rom, offset, b, off, n)
+                    offset += n
+                    return n
+                }
+            }
+            session(server).use { ftp ->
+                ftp.connectAndLogin("anonymous", "")
+                ftp.ensureRemoteDir("/data")
+                ftp.stor("/data/LargeGame.iso", chunkedStream) { sent ->
+                    progressUpdates += sent
+                }
+                assertTrue(ftp.confirmUpload("LargeGame.iso", payloadSize.toLong()))
+            }
+            assertArrayEquals(rom, server.files["/data/LargeGame.iso"])
+            assertTrue("Expected throttled progress updates, got ${progressUpdates.size}", progressUpdates.size in 4..16)
+            assertEquals(payloadSize.toLong(), progressUpdates.last())
+            assertEquals(progressUpdates.sorted(), progressUpdates)
+        }
+    }
 }

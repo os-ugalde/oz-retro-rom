@@ -4,7 +4,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import cl.gakuto.kizuna.R
 import cl.gakuto.kizuna.data.AppPreferences
@@ -17,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -299,22 +303,44 @@ object FtpBackgroundManager {
             }
             notifyProgress(context, jobId, "Enviando ${game.title}", "Conectando con ${target.name}…", 5, ongoing = true)
 
-            FtpClientSession(target.host.trim(), target.port).use { ftp ->
-                activeSessions[jobId] = ftp
-                try {
-                ftp.connectAndLogin(target.username.ifBlank { "anonymous" }, target.password)
+            val powerManager = context.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val wakeLock = runCatching {
+                powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "OzRetroRom:FtpTransfer")?.apply {
+                    setReferenceCounted(false)
+                    acquire(60L * 60L * 1000L)
+                }
+            }.getOrNull()
+            val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            @Suppress("DEPRECATION")
+            val wifiLock = runCatching {
+                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                }
+                wifiManager?.createWifiLock(mode, "OzRetroRom:FtpTransfer")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }.getOrNull()
+
+            var session = FtpClientSession(target.host.trim(), target.port)
+            activeSessions[jobId] = session
+            try {
+                val user = target.username.ifBlank { "anonymous" }
+                session.connectAndLogin(user, target.password)
                 // Reuse the console's folder if the games folder already has one (md, dc, pce…).
                 val existing = if (target.usesExistingFolders && target.overrideFor(game.systemId).isBlank() &&
                     target.basePath.isNotBlank()
-                ) runCatching { ftp.listDirs(target.basePath.trim()) }.getOrNull() else null
-                val baseResolvedDir = ftp.ensureRemoteDir(target.resolveRemoteDir(game.systemId, existing))
+                ) runCatching { session.listDirs(target.basePath.trim()) }.getOrNull() else null
+                val baseResolvedDir = session.ensureRemoteDir(target.resolveRemoteDir(game.systemId, existing))
                 val resolvedDir = if (units.size > 1) {
                     val safeGameFolder = game.title
                         .replace(Regex("""[<>:"/\\|?*]"""), "_")
                         .replace(Regex("\\s+"), " ")
                         .trim()
                         .ifBlank { game.id }
-                    ftp.ensureRemoteDir("${baseResolvedDir.trimEnd('/')}/$safeGameFolder")
+                    session.ensureRemoteDir("${baseResolvedDir.trimEnd('/')}/$safeGameFolder")
                 } else {
                     baseResolvedDir
                 }
@@ -332,35 +358,86 @@ object FtpBackgroundManager {
                     } else {
                         "Subiendo a ${target.name}…"
                     }
+
                     var sentForUnit = 0L
-                    unit.openStream().buffered().use { input ->
-                        ftp.stor(
-                            remotePath = finalRemote,
-                            input = input,
-                            isCancelled = { isCancelled(jobId) },
-                        ) { sent ->
-                            sentForUnit = sent
-                            val combined = completedBeforeCurrent + sent
-                            updateJob(jobId) {
-                                it.copy(
+                    var resumeOffset = 0L
+                    var lastErr: IOException? = null
+                    val maxAttempts = 3
+                    for (attempt in 1..maxAttempts) {
+                        if (isCancelled(jobId)) throw CancellationException("Transferencia FTP cancelada")
+                        try {
+                            sentForUnit = resumeOffset
+                            unit.openStream().buffered(FTP_IO_BUFFER_BYTES).use { rawInput ->
+                                if (resumeOffset > 0L) {
+                                    skipFully(rawInput, resumeOffset)
+                                }
+                                session.stor(
                                     remotePath = finalRemote,
-                                    transferredBytes = combined,
-                                    message = fileLabel,
-                                )
+                                    input = rawInput,
+                                    offset = resumeOffset,
+                                    isCancelled = { isCancelled(jobId) },
+                                ) { sentDelta ->
+                                    sentForUnit = resumeOffset + sentDelta
+                                    val combined = completedBeforeCurrent + sentForUnit
+                                    updateJob(jobId) {
+                                        it.copy(
+                                            remotePath = finalRemote,
+                                            transferredBytes = combined,
+                                            message = fileLabel,
+                                        )
+                                    }
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastNotifyAt > 900L) {
+                                        lastNotifyAt = now
+                                        val pct = if (aggregateTotal > 0L) ((combined * 100L) / aggregateTotal).toInt().coerceIn(0, 99) else 0
+                                        notifyProgress(context, jobId, "Enviando ${game.title}", "${target.name} · $pct%", pct, ongoing = true)
+                                    }
+                                }
                             }
-                            val now = System.currentTimeMillis()
-                            if (now - lastNotifyAt > 900L) {
-                                lastNotifyAt = now
-                                val pct = if (aggregateTotal > 0L) ((combined * 100L) / aggregateTotal).toInt().coerceIn(0, 99) else 0
-                                notifyProgress(context, jobId, "Enviando ${game.title}", "${target.name} · $pct%", pct, ongoing = true)
+                            lastErr = null
+                            break
+                        } catch (io: IOException) {
+                            if (isCancelled(jobId)) throw CancellationException("Transferencia FTP cancelada")
+                            lastErr = io
+                            Log.w("FtpBackgroundManager", "FTP STOR error attempt=$attempt/$maxAttempts file=${unit.fileName}: ${io.message}")
+                            if (attempt >= maxAttempts) throw io
+
+                            updateJob(jobId) {
+                                it.copy(message = "Reconectando FTP (intento ${attempt + 1}/$maxAttempts)…")
+                            }
+                            notifyProgress(
+                                context,
+                                jobId,
+                                "Enviando ${game.title}",
+                                "Reconectando FTP (${attempt + 1}/$maxAttempts)…",
+                                if (aggregateTotal > 0L) (((completedBeforeCurrent + sentForUnit) * 100L) / aggregateTotal).toInt().coerceIn(0, 99) else 0,
+                                ongoing = true,
+                            )
+                            delay(1_200L * attempt)
+                            runCatching { session.close() }
+                            session = FtpClientSession(target.host.trim(), target.port)
+                            activeSessions[jobId] = session
+                            session.connectAndLogin(user, target.password)
+                            session.ensureRemoteDir(resolvedDir)
+                            val remoteBytes = runCatching { session.remoteSize(unit.fileName) }.getOrNull()
+                            resumeOffset = if (
+                                remoteBytes != null &&
+                                unit.sizeBytes > 0L &&
+                                remoteBytes in 1L until unit.sizeBytes
+                            ) {
+                                remoteBytes
+                            } else {
+                                0L
                             }
                         }
                     }
+                    if (lastErr != null) throw lastErr
+
                     val expectedBytes = if (unit.sizeBytes > 0L) unit.sizeBytes else sentForUnit
                     if (unit.sizeBytes > 0L && sentForUnit != unit.sizeBytes) {
                         throw IOException("Se enviaron $sentForUnit de ${unit.sizeBytes} bytes de ${unit.fileName}.")
                     }
-                    if (ftp.confirmUpload(unit.fileName, expectedBytes)) verifiedCount += 1
+                    if (session.confirmUpload(unit.fileName, expectedBytes)) verifiedCount += 1
                     completedBeforeCurrent += expectedBytes
                 }
 
@@ -383,9 +460,11 @@ object FtpBackgroundManager {
                     )
                 }
                 notifyProgress(context, jobId, "${game.title} enviado", summaryMsg, 100, ongoing = false)
-                } finally {
-                    activeSessions.remove(jobId)
-                }
+            } finally {
+                activeSessions.remove(jobId)
+                runCatching { session.close() }
+                runCatching { if (wifiLock?.isHeld == true) wifiLock.release() }
+                runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
             }
         } catch (_: CancellationException) {
             updateJob(jobId) { it.copy(state = FtpTransferState.CANCELLED, message = "Cancelado por el usuario") }
@@ -396,6 +475,21 @@ object FtpBackgroundManager {
             notifyProgress(context, jobId, "Fallo FTP · ${game.title}", msg, 0, ongoing = false)
         } finally {
             cancelledJobIds.remove(jobId)
+        }
+    }
+
+    private fun skipFully(input: InputStream, bytesToSkip: Long) {
+        var remaining = bytesToSkip
+        val skipBuf = ByteArray(16 * 1024)
+        while (remaining > 0L) {
+            val skipped = input.skip(remaining)
+            if (skipped > 0L) {
+                remaining -= skipped
+            } else {
+                val read = input.read(skipBuf, 0, minOf(skipBuf.size.toLong(), remaining).toInt())
+                if (read < 0) throw IOException("No se pudo avanzar hasta offset $bytesToSkip")
+                remaining -= read
+            }
         }
     }
 
@@ -446,7 +540,9 @@ object FtpBackgroundManager {
         fun connectAndLogin(username: String, password: String) {
             val sock = Socket()
             sock.connect(InetSocketAddress(host, port), timeoutMs)
-            sock.soTimeout = 30_000
+            sock.soTimeout = 90_000
+            sock.keepAlive = true
+            sock.tcpNoDelay = true
             socket = sock
             reader = BufferedReader(InputStreamReader(sock.getInputStream(), Charsets.UTF_8))
             writer = BufferedWriter(OutputStreamWriter(sock.getOutputStream(), Charsets.UTF_8))
@@ -515,6 +611,7 @@ object FtpBackgroundManager {
         fun stor(
             remotePath: String,
             input: InputStream,
+            offset: Long = 0L,
             isCancelled: () -> Boolean = { false },
             onProgress: (Long) -> Unit,
         ) {
@@ -522,22 +619,43 @@ object FtpBackgroundManager {
             val dataSock = Socket()
             activeDataSocket = dataSock
             dataSock.connect(InetSocketAddress(dataHost, dataPort), timeoutMs)
-            dataSock.soTimeout = 30_000
+            dataSock.soTimeout = 90_000
+            dataSock.keepAlive = true
+            dataSock.tcpNoDelay = true
+            runCatching { dataSock.sendBufferSize = FTP_IO_BUFFER_BYTES }
             try {
+                if (offset > 0L) {
+                    val restCmd = sendCommand("REST $offset")
+                    if (restCmd.first >= 400) {
+                        throw IOException("FTP REST $offset rechazado (${restCmd.second})")
+                    }
+                }
                 val leaf = remotePath.substringAfterLast('/')
                 val storCmd = sendCommand("STOR $leaf")
                 if (storCmd.first !in 100..199) {
                     throw IOException("FTP STOR rechazado (${storCmd.second})")
                 }
                 dataSock.getOutputStream().use { out ->
-                    val buf = ByteArray(64 * 1024)
+                    val buf = ByteArray(FTP_IO_BUFFER_BYTES)
                     var total = 0L
+                    var lastReportedBytes = 0L
+                    var lastReportedAtMs = System.currentTimeMillis()
                     while (true) {
                         if (isCancelled()) throw CancellationException("Transferencia FTP cancelada")
                         val n = input.read(buf)
                         if (n <= 0) break
                         out.write(buf, 0, n)
                         total += n
+                        val now = System.currentTimeMillis()
+                        if (total - lastReportedBytes >= FTP_PROGRESS_MIN_BYTES ||
+                            now - lastReportedAtMs >= FTP_PROGRESS_MIN_INTERVAL_MS
+                        ) {
+                            lastReportedBytes = total
+                            lastReportedAtMs = now
+                            onProgress(total)
+                        }
+                    }
+                    if (total > lastReportedBytes) {
                         onProgress(total)
                     }
                     out.flush()
@@ -663,6 +781,10 @@ object FtpBackgroundManager {
         }
     }
 }
+
+internal const val FTP_IO_BUFFER_BYTES = 256 * 1024
+internal const val FTP_PROGRESS_MIN_BYTES = 512L * 1024L
+internal const val FTP_PROGRESS_MIN_INTERVAL_MS = 250L
 
 /** Parses RFC 959 PASV `(h1,h2,h3,h4,p1,p2)` falling back to [controlHost] for NAT/0.0.0.0. */
 internal fun parsePasvReply(reply: String, controlHost: String): Pair<String, Int>? {

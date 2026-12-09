@@ -23,6 +23,10 @@ data class FtpTargetConfig(
     /** Ready to send: it has an address and a games folder. */
     val isReady: Boolean get() = host.isNotBlank() && basePath.isNotBlank()
 
+    /** Ready to send [systemId]: has a host and either a base folder or a per-console override. */
+    fun isReadyFor(systemId: String): Boolean =
+        host.isNotBlank() && (basePath.isNotBlank() || overrideFor(systemId).isNotBlank())
+
     /**
      * Where a game of [systemId] goes. [existingFolders] are the sub-folders the games folder
      * already has on the device: when one of them is this console's (e.g. `md` for Genesis on
