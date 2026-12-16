@@ -590,14 +590,7 @@ class RetroArchManager(private val context: Context) {
         else -> null
     }
 
-    private fun coreCandidates(normalized: String): List<String> = buildList {
-        add(normalized)
-        when (normalized.lowercase(Locale.ROOT)) {
-            "azahar_libretro_android.so" -> add("panda3ds_libretro_android.so")
-            "swanstation_libretro_android.so" -> add("pcsx_rearmed_libretro_android.so")
-            "pcsx_rearmed_libretro_android.so" -> add("swanstation_libretro_android.so")
-        }
-    }.distinct()
+    private fun coreCandidates(normalized: String): List<String> = coreCandidatesOf(normalized)
 
     private fun extractCoreNames(bundle: Bundle?): Set<String> {
         if (bundle == null) return emptySet()
@@ -642,6 +635,16 @@ class RetroArchManager(private val context: Context) {
         }
 
     companion object {
+        /** Core pedido más sus alternativas equivalentes (p. ej. azahar no existe en buildbot → panda3ds). */
+        internal fun coreCandidatesOf(normalized: String): List<String> = buildList {
+            add(normalized)
+            when (normalized.lowercase(Locale.ROOT)) {
+                "azahar_libretro_android.so" -> add("panda3ds_libretro_android.so")
+                "swanstation_libretro_android.so" -> add("pcsx_rearmed_libretro_android.so")
+                "pcsx_rearmed_libretro_android.so" -> add("swanstation_libretro_android.so")
+            }
+        }.distinct()
+
         const val ACTION_QUERY_INSTALLED_CORES = "com.retroarch.QUERY_INSTALLED_CORES"
         const val ACTION_INSTALLED_CORES_RESULT = "com.retroarch.INSTALLED_CORES_RESULT"
         const val INSTALLED_CORES_RECEIVER = "com.retroarch.browser.receiver.InstalledCoresReceiver"
