@@ -1954,7 +1954,7 @@ class SessionActivity : AppCompatActivity() {
         ui.statusText.text = "Cargando juego…"
         ui.cancelButton.visibility = View.GONE
         val current = game
-        val coverUrl = intent.getStringExtra(EXTRA_COVER_URL)?.takeIf { it.isNotBlank() }
+        val coverUrl = ArtworkResolver.trustedLaunchCoverUrl(intent.getStringExtra(EXTRA_COVER_URL), current?.id)
             ?: current?.let { ArtworkResolver.cachedLoadedUrl(it.id) }
             ?: current?.let { ArtworkResolver.candidates(this, preferences, it).firstOrNull() }
         retroPreparationViewModel.begin(
