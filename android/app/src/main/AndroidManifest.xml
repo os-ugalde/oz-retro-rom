@@ -19,7 +19,6 @@
         <package android:name="com.retroarch.aarch64" />
         <package android:name="com.retroarch" />
         <package android:name="com.retroarch.ra32" />
-        <package android:name="com.iiSULauncher" />
         <!-- Chrome se prioriza solo para el flujo visible de autenticación de Internet Archive. -->
         <package android:name="com.android.chrome" />
         <!-- Visibilidad limitada a integraciones documentadas o verificadas en tiempo de ejecución. -->
@@ -114,26 +113,15 @@
             android:name=".ui.InternetArchiveLoginActivity"
             android:exported="false" />
 
-        <!--
-          Debe continuar exportada para que iiSU pueda usar el comando explícito:
-          cl.gakuto.kizuna/cl.gakuto.kizuna.launch.SessionActivity -a cl.gakuto.kizuna.action.PLAY -e ROM "%ROM%"
-
-          No se publican filtros BROWSABLE, file://, HTTP ni HTTPS. El código valida
-          cada gameId, URI y ruta antes de leerla.
-        -->
+        <!-- Solo Oz la abre (Intent explícito con el id del juego); no se exporta. -->
         <activity
             android:name=".launch.SessionActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:excludeFromRecents="true"
-            android:exported="true"
+            android:exported="false"
             android:launchMode="singleTask"
             android:screenOrientation="behind"
-            android:theme="@style/Theme.OzRetroRom">
-            <intent-filter>
-                <action android:name="cl.gakuto.kizuna.action.PLAY" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
+            android:theme="@style/Theme.OzRetroRom" />
 
         <activity
             android:name=".ui.MainActivity"

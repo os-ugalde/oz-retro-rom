@@ -11,7 +11,7 @@ object RomPreparedFileValidator {
     suspend fun validate(game: GameEntity, file: File, diagnostics: DiagnosticLogger.Session) = withContext(Dispatchers.IO) {
         require(file.isFile) { "El archivo preparado no existe." }
         require(!isOzVirtualDescriptor(file)) {
-            "iiSU entregó un descriptor virtual de Oz en vez de la ROM real. Oz detuvo el lanzamiento antes de entrar al core para evitar un cierre nativo. Vuelve a publicar la plataforma/colección en iiSU y reintenta."
+            "Se recibió un descriptor virtual de Oz en vez de la ROM real. Oz detuvo el lanzamiento antes de entrar al core para evitar un cierre nativo. Elimina esa entrada del juego y vuelve a descargarlo desde Oz."
         }
         RomPayloadPolicy.requireNotHtml(file, "El archivo preparado")
         RomPreparedPayloadValidator.validate(file, game.systemId)
@@ -30,7 +30,7 @@ object RomPreparedFileValidator {
             ZipFile(file).use { zip ->
                 val entries = zip.entries().asSequence().filterNot { it.isDirectory }.toList()
                 val virtualOnly = entries.size == 1 && entries.first().name.equals("oz-retrorom.json", true)
-                require(!virtualOnly) { "Se recibió el acceso virtual de iiSU en vez del ROM set real." }
+                require(!virtualOnly) { "Se recibió un acceso virtual en vez del ROM set real." }
                 require(entries.isNotEmpty()) { "El archivo ZIP de FBNeo no contiene componentes de ROM." }
             }
         }
@@ -52,7 +52,7 @@ object RomPreparedFileValidator {
             }.getOrDefault(false)
         }
         // Plain bridge descriptors are deliberately tiny JSON files carrying a real platform
-        // extension (for example .sfc) so iiSU can classify them. Inspect only small files and
+        // extension (for example .sfc) so launchers can classify them. Inspect only small files and
         // require all Oz bridge markers to avoid false positives on legitimate ROM/homebrew data.
         if (file.length() !in 1..MAX_DESCRIPTOR_BYTES) return false
         return runCatching {

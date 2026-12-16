@@ -195,8 +195,6 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
     fun setRetroAutoInstallCores(enabled: Boolean) = settingsDomain.setRetroAutoInstallCores(enabled)
     fun refreshInternetArchiveState(validate: Boolean = false) = settingsDomain.refreshInternetArchiveState(validate)
     fun disconnectInternetArchive() = settingsDomain.disconnectInternetArchive()
-    fun publishGameToIisu(game: GameEntity) = settingsDomain.publishGameToIisu(game)
-    fun syncSelectedCollectionWithIisu() = settingsDomain.syncSelectedCollectionWithIisu(catalogDomain.selectedCollectionId.value)
     fun fetchArtworkCandidates(game: GameEntity, style: String) = settingsDomain.fetchArtworkCandidates(game, style)
     fun setManualArtwork(gameId: String, url: String) = settingsDomain.setManualArtwork(gameId, url)
     fun restoreAutomaticArtwork(gameId: String) = settingsDomain.restoreAutomaticArtwork(gameId)
@@ -626,7 +624,6 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshSagas() = sagasDomain.refreshSagas()
     fun auditSagaWithAi(saga: SagaSnapshot) = sagasDomain.auditSagaWithAi(saga)
     fun sagaForGame(game: GameEntity?): SagaSummaryRef? = sagasDomain.sagaForGame(game)
-    fun publishSagaToIisu(saga: SagaSnapshot) = sagasDomain.publishSagaToIisu(saga)
 
     /** Resolves expected gameId for an entry before materialization so UI can match inline downloads. */
     fun expectedSagaEntryGameId(entry: cl.gakuto.kizuna.sagas.SagaEntryItem): String {

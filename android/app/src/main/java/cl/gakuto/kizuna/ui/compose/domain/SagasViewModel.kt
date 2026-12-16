@@ -11,7 +11,6 @@ import cl.gakuto.kizuna.data.GameEntity
 import cl.gakuto.kizuna.data.LibraryRepository
 import cl.gakuto.kizuna.data.OzDatabase
 import cl.gakuto.kizuna.hub.GameVaultHubClient
-import cl.gakuto.kizuna.integration.IisuExporter
 import cl.gakuto.kizuna.sagas.SagaAiAuditEngine
 import cl.gakuto.kizuna.sagas.SagaAiAuditReport
 import cl.gakuto.kizuna.sagas.SagaSnapshot
@@ -32,7 +31,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Cohesive domain holder for Sagas timelines, chronological auditing, and iiSU saga publishing. */
+/** Cohesive domain holder for Sagas timelines, and chronological auditing. */
 class SagasDomainHolder(
     private val application: Application,
     private val scope: CoroutineScope,
@@ -97,29 +96,6 @@ class SagasDomainHolder(
         return count
     }
 
-    fun publishSagaToIisu(saga: SagaSnapshot) {
-        scope.launch {
-            val games = saga.entries.mapNotNull { it.game }.distinctBy { it.id }
-            if (games.isEmpty()) {
-                messages.emit("Prepara el catálogo de esos sistemas antes de publicar esta saga en iiSU.")
-                return@launch
-            }
-            val hasTarget = preferences.globalVirtualTreeUri != null
-            if (!hasTarget) {
-                messages.emit("Primera vez: Configuración → Emulación e integraciones → iiSU → Elegir carpeta de puente.")
-                return@launch
-            }
-            runCatching {
-                preferences.iisuIntegrationEnabled = true
-                withContext(Dispatchers.IO) { IisuExporter(application).exportConfigured(preferences, games) }
-            }.onSuccess { result ->
-                preferences.recordIisuSync(result.descriptors, result.systems)
-                messages.emit("iiSU · Saga ${saga.name}: ${result.descriptors} accesos publicados (${result.systems} sistemas).")
-            }.onFailure { err ->
-                messages.emit(err.message ?: "No se pudo publicar la saga en iiSU")
-            }
-        }
-    }
 }
 
 class SagasViewModel(application: Application) : AndroidViewModel(application) {
@@ -140,7 +116,6 @@ class SagasViewModel(application: Application) : AndroidViewModel(application) {
     fun clearSagaAudit() = domain.clearSagaAudit()
     fun auditSagaWithAi(saga: SagaSnapshot) = domain.auditSagaWithAi(saga)
     fun sagaForGame(game: GameEntity?) = domain.sagaForGame(game)
-    fun publishSagaToIisu(saga: SagaSnapshot) = domain.publishSagaToIisu(saga)
 
     companion object {
         fun factory(application: OzApplication): ViewModelProvider.Factory = object : ViewModelProvider.Factory {

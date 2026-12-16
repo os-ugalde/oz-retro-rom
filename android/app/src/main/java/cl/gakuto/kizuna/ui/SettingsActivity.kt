@@ -25,7 +25,6 @@ import cl.gakuto.kizuna.data.CatalogPerformanceMode
 import cl.gakuto.kizuna.data.OzDatabase
 import cl.gakuto.kizuna.data.ArtworkMode
 import cl.gakuto.kizuna.databinding.ActivitySettingsBinding
-import cl.gakuto.kizuna.integration.IisuExporter
 import cl.gakuto.kizuna.launch.RetroArchManager
 import cl.gakuto.kizuna.launch.RetroOverlayManager
 import cl.gakuto.kizuna.util.ArtworkResolver
@@ -49,10 +48,6 @@ class SettingsActivity : AppCompatActivity() {
         refreshInternetArchiveStatus()
     }
 
-    private val globalFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        uri ?: return@registerForActivityResult
-        persist(uri); preferences.globalVirtualTreeUri = uri; refreshUris()
-    }
     private val globalRomFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri ?: return@registerForActivityResult
         persist(uri); preferences.globalRomTreeUri = uri; refreshUris()
@@ -61,19 +56,6 @@ class SettingsActivity : AppCompatActivity() {
         uri ?: return@registerForActivityResult
         val system = selectedSystem() ?: return@registerForActivityResult
         persist(uri); preferences.setSystemRomTreeUri(system.id, uri); refreshUris()
-    }
-    private val integrationPackFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        uri ?: return@registerForActivityResult
-        persist(uri)
-        lifecycleScope.launch {
-            runCatching { withContext(Dispatchers.IO) { IisuExporter(this@SettingsActivity).exportIntegrationPack(uri) } }
-                .onSuccess { Toast.makeText(this@SettingsActivity, "${it.fileName} exportado", Toast.LENGTH_LONG).show() }
-                .onFailure { Toast.makeText(this@SettingsActivity, "No se pudo exportar: ${it.message}", Toast.LENGTH_LONG).show() }
-        }
-    }
-    private val assetsFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        uri ?: return@registerForActivityResult
-        persist(uri); preferences.iisuAssetsTreeUri = uri; refreshUris()
     }
     private val artworkFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri ?: return@registerForActivityResult
@@ -187,21 +169,12 @@ class SettingsActivity : AppCompatActivity() {
         }
         refreshInternetArchiveStatus()
 
-        binding.globalVirtualFolderButton.setOnClickListener { globalFolderPicker.launch(preferences.globalVirtualTreeUri) }
         binding.globalRomFolderButton.setOnClickListener { globalRomFolderPicker.launch(preferences.globalRomTreeUri) }
         binding.systemRomFolderButton.setOnClickListener { systemRomFolderPicker.launch(selectedSystem()?.let { preferences.systemRomTreeUri(it.id) }) }
         binding.clearSystemRomButton.setOnClickListener {
             selectedSystem()?.let { preferences.setSystemRomTreeUri(it.id, null) }
             refreshUris()
         }
-        binding.iisuAssetsFolderButton.setOnClickListener { assetsFolderPicker.launch(preferences.iisuAssetsTreeUri) }
-        binding.iisuCommandText.text = IisuExporter.IISU_LAUNCH_COMMAND
-        binding.copyIisuCommandButton.setOnClickListener {
-            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("Oz RetroRom iiSU", IisuExporter.IISU_LAUNCH_COMMAND))
-            Toast.makeText(this, "Comando iiSU copiado", Toast.LENGTH_SHORT).show()
-        }
-        binding.exportIisuPackButton.setOnClickListener { integrationPackFolderPicker.launch(null) }
         binding.localArtworkFolderButton.setOnClickListener { artworkFolderPicker.launch(preferences.localArtworkTreeUri) }
         binding.fbneoBiosFolderButton.setOnClickListener { fbneoBiosFolderPicker.launch(preferences.fbneoBiosTreeUri) }
         binding.saveButton.setOnClickListener { saveAndFinish() }
@@ -525,7 +498,6 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun refreshUris() {
-        binding.globalVirtualUriText.text = preferences.globalVirtualTreeUri?.toString() ?: "Sin carpeta global seleccionada"
         val system = selectedSystem()
         binding.globalRomUriText.text = preferences.globalRomTreeUri?.let {
             "Biblioteca persistente: $it"
@@ -537,7 +509,6 @@ class SettingsActivity : AppCompatActivity() {
             preferences.globalRomTreeUri != null -> "${system.name}: guardará las descargas en la biblioteca global"
             else -> "${system.name}: la primera descarga pedirá dónde conservar la ROM"
         }
-        binding.iisuAssetsUriText.text = preferences.iisuAssetsTreeUri?.toString() ?: "Carpeta de assets opcional"
         binding.localArtworkUriText.text = preferences.localArtworkTreeUri?.toString() ?: "Sin carpeta local de imágenes"
         binding.fbneoBiosUriText.text = preferences.fbneoBiosTreeUri?.toString() ?: "ROMgi intentará resolver las BIOS; puedes añadir una carpeta de respaldo"
     }

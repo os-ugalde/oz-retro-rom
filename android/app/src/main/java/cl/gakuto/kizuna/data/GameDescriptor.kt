@@ -4,7 +4,7 @@ import cl.gakuto.kizuna.util.CatalogFilters
 
 /**
  * Compact bridge between the Room catalog and ROMgi's platform-oriented catalog.
- * It is intentionally internal to the launch pipeline; iiSU descriptors continue to use gameId.
+ * It is intentionally internal to the launch pipeline.
  */
 data class GameDescriptor(
     val gameId: String,

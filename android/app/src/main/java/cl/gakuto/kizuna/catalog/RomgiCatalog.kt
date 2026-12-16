@@ -24,7 +24,7 @@ import kotlin.coroutines.coroutineContext
 /**
  * Read-only client for ROMgi's public catalog format.
  *
- * Gakuto Kizuna never accepts the tiny iiSU placeholder as playable content. It resolves the
+ * Gakuto Kizuna never accepts a tiny launcher placeholder as playable content. It resolves the
  * selected title against ROMgi's catalog and, for arcade, requires an exact set filename such as
  * dino.zip or captcomm.zip before the emulator is allowed to start.
  */

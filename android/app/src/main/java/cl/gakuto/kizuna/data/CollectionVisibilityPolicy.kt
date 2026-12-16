@@ -3,7 +3,7 @@ package cl.gakuto.kizuna.data
 /**
  * Controls which persisted collections are presented as cards in the Compose Collections screen.
  *
- * The legacy all-games row remains addressable by ID for compatibility with old routes and iiSU;
+ * The legacy all-games row remains addressable by ID for compatibility with old routes;
  * Catalog is the single global entry point in the current UI.
  */
 internal object CollectionVisibilityPolicy {
