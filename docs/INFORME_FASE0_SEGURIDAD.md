@@ -46,5 +46,5 @@ H1 y H2 (mismo archivo, con tests) → H5 → H8 → H3/H4 según la decisión d
 ## Verificación de H1 y H2
 - `compileDebugKotlin` y `compileDebugUnitTestKotlin`: **PASS**.
 - `SessionLaunchValidatorPrivateAccessTest`: **4/4 PASS**.
-- Suite completa `testDebugUnitTest`: **416 ejecutados, 1 fallo, 3 omitidos**. El fallo es `InternetArchivePasswordLoginTest` (`classMethod`): Robolectric no pudo descargar su jar de Android desde Maven en este entorno (`MavenArtifactFetcher`, `IOException`). No está relacionado con el cambio; debe repetirse en un equipo con red normal.
+- Suite completa `testDebugUnitTest` tras H1, H2, H5 y H8: **555 ejecutados, 0 fallos, 2 omitidos (PASS)**. Corridas anteriores fallaron por el entorno: un `429` de Maven al bajar un jar de Robolectric y un aborto intermitente del ejecutor de tests (código 134); ambos se resolvieron al repetir.
 - Los tests de H1/H2 cubren la lógica pura (`isInsideAnyRoot`, `isOwnProviderAuthority`). La integración con un intent real de iiSU **NOT RUN** (requiere dispositivo).
