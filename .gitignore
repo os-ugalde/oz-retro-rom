@@ -70,3 +70,14 @@ backup/
 data/.oz-ps4/
 *.p12
 *.manifest
+
+# Evidencia de dispositivo: solo se versionan resúmenes (.md) y capturas (.png).
+# Logs, logcat, bases de datos y volcados traen usuario, IP local y serial del equipo.
+android/docs/ai/evidence/**
+!android/docs/ai/evidence/**/
+!android/docs/ai/evidence/**/*.md
+!android/docs/ai/evidence/**/*.png
+*.db
+*.db-shm
+*.db-wal
+logcat*
