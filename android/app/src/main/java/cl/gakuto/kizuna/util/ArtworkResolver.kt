@@ -32,6 +32,17 @@ object ArtworkResolver {
         if (gameId.isBlank()) null else loadedCoverUrls[gameId]
 
     /**
+     * SessionActivity está exportada: el extra de carátula puede venir de otra app. Solo se acepta
+     * la URL que Oz ya cargó para ese juego; cualquier otra se ignora (evita que un tercero haga
+     * que Oz pida una URL arbitraria y exponga la IP del equipo).
+     */
+    fun trustedLaunchCoverUrl(requested: String?, gameId: String?): String? {
+        val value = requested?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        val known = gameId?.let(::cachedLoadedUrl) ?: return null
+        return value.takeIf { it == known }
+    }
+
+    /**
      * Game logo candidates, tried in order: libretro-thumbnails `Named_Logos` (exists for PS1,
      * SNES, Genesis, GBA, Dreamcast, N64; not for FBNeo), then the SteamGridDB logo the game page
      * already cached. Empty list = show the title as text.

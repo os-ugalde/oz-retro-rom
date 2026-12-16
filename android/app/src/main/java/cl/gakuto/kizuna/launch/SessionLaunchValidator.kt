@@ -67,18 +67,21 @@ object SessionLaunchValidator {
 
         val uri = runCatching { Uri.parse(value) }.getOrNull()
         return when (uri?.scheme?.lowercase(Locale.ROOT)) {
-            null, "" -> validateFilePath(value)
-            "file" -> validateFilePath(uri.path.orEmpty())
+            null, "" -> validateFilePath(context, value)
+            "file" -> validateFilePath(context, uri.path.orEmpty())
             "content" -> validateContentUri(context, intent, uri)
             else -> throw IllegalArgumentException("Esquema de URI no permitido: ${uri.scheme}")
         }
     }
 
-    private fun validateFilePath(rawPath: String): String {
+    private fun validateFilePath(context: Context, rawPath: String): String {
         require(rawPath.startsWith('/')) { "iiSU debe entregar una ruta absoluta o content://." }
         val file = File(rawPath)
         val canonical = runCatching { file.canonicalFile }.getOrElse {
             throw IllegalArgumentException("No se pudo validar la ruta de la ROM.", it)
+        }
+        require(!isInsideAnyRoot(canonical, privateRoots(context))) {
+            "La ROM indicada está en el almacenamiento privado de Oz."
         }
         require(canonical.isFile && canonical.canRead()) { "La ROM indicada no existe o no puede leerse." }
         requireAllowedExtension(canonical.name)
@@ -86,6 +89,11 @@ object SessionLaunchValidator {
     }
 
     private fun validateContentUri(context: Context, intent: Intent, uri: Uri): String {
+        // Los proveedores de Oz (FileProvider) siempre pasan checkUriPermission con el UID de Oz;
+        // aceptarlos permitiría a otra app usar a Oz para leer sus archivos (confused deputy).
+        require(!isOwnProviderAuthority(uri.authority, context.packageName)) {
+            "No se aceptan URIs de los proveedores internos de Oz."
+        }
         val hasGrantFlag = intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0
         val alreadyGranted = context.checkUriPermission(
             uri,
@@ -104,6 +112,25 @@ object SessionLaunchValidator {
             require(descriptor.statSize != 0L) { "El archivo recibido está vacío." }
         } ?: throw IllegalArgumentException("No se pudo abrir el archivo recibido.")
         return uri.toString()
+    }
+
+    /** Directorios privados de Oz: nunca pueden ser una ROM entregada por otra aplicación. */
+    private fun privateRoots(context: Context): List<File> = listOfNotNull(
+        context.dataDir,
+        runCatching { context.createDeviceProtectedStorageContext().dataDir }.getOrNull(),
+        context.filesDir,
+        context.cacheDir,
+        context.codeCacheDir,
+        context.noBackupFilesDir,
+    ).mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
+
+    internal fun isInsideAnyRoot(canonical: File, roots: List<File>): Boolean =
+        roots.any { root -> canonical.path == root.path || canonical.path.startsWith(root.path + File.separator) }
+
+    internal fun isOwnProviderAuthority(authority: String?, packageName: String): Boolean {
+        val value = authority?.trim()?.lowercase(Locale.ROOT) ?: return false
+        val own = packageName.lowercase(Locale.ROOT)
+        return value == own || value.startsWith("$own.")
     }
 
     private fun queryDisplayName(context: Context, uri: Uri): String? = runCatching {
