@@ -35,8 +35,12 @@ class Ps1ArchivePreparationTest {
         rejectsWithoutWriting(mapOf("track.bin" to payload))
     }
 
-    @Test fun cueBinAndPlaylistBundlesRemainExplicitlyUnsupported() {
-        rejectsWithoutWriting(mapOf("game.cue" to "FILE track.bin BINARY".toByteArray(), "track.bin" to payload))
+    @Test fun cueBinBundleExtractsAndPlaylistBundlesRemainExplicitlyUnsupported() {
+        val cueZip = archive("cue-bin.zip", mapOf("game.cue" to "FILE \"track.bin\" BINARY\n".toByteArray(), "track.bin" to payload))
+        val extracted = prepare(cueZip)
+        assertEquals("game.cue", extracted.file.name)
+        assertEquals(1, extracted.companionFiles.size)
+        assertArrayEquals(payload, extracted.companionFiles.single().readBytes())
         rejectsWithoutWriting(mapOf("game.m3u" to "disc1.chd\ndisc2.chd\n".toByteArray(), "disc1.chd" to payload))
     }
 

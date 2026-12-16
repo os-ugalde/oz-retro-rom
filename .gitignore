@@ -45,6 +45,9 @@ htmlcov/
 # --- Local Agent Sandbox & MCP ---
 .Habilidades/
 .agents/
+.claude/
+.gemini/
+.unslop-anything/
 
 # --- Sistema Operativo y Editores ---
 Thumbs.db

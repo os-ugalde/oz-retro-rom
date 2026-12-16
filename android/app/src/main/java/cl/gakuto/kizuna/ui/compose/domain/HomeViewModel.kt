@@ -64,6 +64,26 @@ class HomeDomainHolder(
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val local: StateFlow<List<GameEntity>> = repository.localHome(14)
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Game ids whose synopsis was already looked up this session (hit or miss). */
+    private val synopsisPrefetched = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    init {
+        scope.launch(Dispatchers.IO) {
+            repository.localHome(500).collect { games ->
+                games.forEach { game ->
+                    if (preferences.cachedDescription(game.id).isNullOrBlank() && synopsisPrefetched.add(game.id)) {
+                        runCatching { cl.gakuto.kizuna.catalog.GameDescriptions.resolve(game, preferences) }
+                    }
+                }
+            }
+        }
+    }
+
+    val localSystemCounts: StateFlow<List<cl.gakuto.kizuna.data.SystemGameCount>> = repository.localCountsBySystem()
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val librarySystemCounts: StateFlow<List<cl.gakuto.kizuna.data.SystemGameCount>> = repository.countsBySystem()
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val continuePlaying: StateFlow<List<GameEntity>> = recent
         .map { games -> games.filter { !it.contentUri.isNullOrBlank() }.take(8) }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -305,6 +325,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val recent = domain.recent
     val favorites = domain.favorites
     val local = domain.local
+    val localSystemCounts = domain.localSystemCounts
+    val librarySystemCounts = domain.librarySystemCounts
     val continuePlaying = domain.continuePlaying
     val quickResumeHero = domain.quickResumeHero
     val collectionSummaries = domain.collectionSummaries

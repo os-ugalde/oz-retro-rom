@@ -13,7 +13,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,14 +39,17 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.zIndex
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -137,6 +143,42 @@ fun gridColumnsForDensity(
 /**
  * Resilient box-art image with stylized console-themed technical fallback (never a flat grey box).
  */
+/**
+ * Session-scoped verified cover cache shared across Library, Search, and Sagas.
+ * Prevents re-trying dead 404 Libretro URLs on recomposition and deduplicates
+ * automatic SteamGridDB fallbacks when Libretro thumbnails are exhausted.
+ */
+object OzCoverRuntimeCache {
+    private val verifiedUrls = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val sgdbAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val _revision = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val revision: kotlinx.coroutines.flow.StateFlow<Int> = _revision
+
+    fun key(systemId: String, cleanTitle: String): String =
+        "${systemId.trim().lowercase(java.util.Locale.ROOT)}|${cleanTitle.trim().lowercase(java.util.Locale.ROOT)}"
+
+    fun get(cacheKey: String): String? = verifiedUrls[cacheKey]
+
+    fun put(cacheKey: String, url: String) {
+        if (url.isNotBlank()) {
+            val prev = verifiedUrls.put(cacheKey, url)
+            if (prev != url) {
+                _revision.value = _revision.value + 1
+            }
+        }
+    }
+
+    fun notifyUpdated() {
+        _revision.value = _revision.value + 1
+    }
+
+    fun markSgdbAttempted(cacheKey: String): Boolean = sgdbAttempted.add(cacheKey)
+
+    fun resetAttempt(cacheKey: String) {
+        sgdbAttempted.remove(cacheKey)
+    }
+}
+
 @Composable
 fun OzCoverImage(
     candidates: List<String>,
@@ -146,16 +188,50 @@ fun OzCoverImage(
     contentScale: ContentScale = ContentScale.Fit,
     showTitleOnFallback: Boolean = true,
     showConsoleBadgeOnFallback: Boolean = true,
+    /** Without art: a designed console card (accent band + console name) instead of a bare tag. */
+    consoleCardOnFallback: Boolean = false,
     adaptiveBlur: Boolean = true,
+    onLoadedUrl: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val consoleVisual = remember(systemId) { ConsolePalette.forSystem(systemId) }
     val cleanTitle = remember(title) { CatalogFilters.displayTitle(title).ifBlank { title } }
-    var candidateIndex by remember(candidates) { mutableStateOf(0) }
-    var loaded by remember(candidates) { mutableStateOf(false) }
-    var exhausted by remember(candidates) { mutableStateOf(candidates.isEmpty()) }
+    val cacheKey = remember(systemId, cleanTitle) { OzCoverRuntimeCache.key(systemId, cleanTitle) }
+    val cacheRevision by OzCoverRuntimeCache.revision.collectAsState()
+    val cachedResolvedUrl = remember(cacheKey, cacheRevision) { OzCoverRuntimeCache.get(cacheKey) }
+    val effectiveCandidates = remember(candidates, cachedResolvedUrl) {
+        val hit = cachedResolvedUrl
+        if (!hit.isNullOrBlank()) (listOf(hit) + candidates).distinct() else candidates
+    }
+    var candidateIndex by remember(cacheKey, effectiveCandidates) { mutableStateOf(0) }
+    var loaded by remember(cacheKey, cachedResolvedUrl) { mutableStateOf(false) }
+    var exhausted by remember(cacheKey, effectiveCandidates) { mutableStateOf(effectiveCandidates.isEmpty()) }
 
-    val activeUrl = if (!exhausted) candidates.getOrNull(candidateIndex) else null
+    // Automatic SteamGridDB fallback whenever Libretro candidates are exhausted (fixes missing covers in Search & Sagas)
+    LaunchedEffect(exhausted, cacheKey, cacheRevision) {
+        if (!exhausted || !cachedResolvedUrl.isNullOrBlank()) return@LaunchedEffect
+        val apiKey = cl.gakuto.kizuna.data.AppPreferences(context).steamGridDbApiKey.trim()
+        if (apiKey.isBlank() || cleanTitle.length < 2) return@LaunchedEffect
+        if (!OzCoverRuntimeCache.markSgdbAttempted(cacheKey)) return@LaunchedEffect
+        val sgdbUrl = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val query = cl.gakuto.kizuna.launch.SteamGridDbClient.searchableTitle(cleanTitle)
+                val matches = cl.gakuto.kizuna.launch.SteamGridDbClient.searchGames(query, apiKey)
+                // Only a title match counts: "first verified result" once put Mega Man X on Dance Dance Revolution.
+                val match = cl.gakuto.kizuna.launch.SteamGridDbClient.pickTrustedSagaMatch(query, matches)
+                    ?: return@runCatching null
+                cl.gakuto.kizuna.launch.SteamGridDbClient.fetchAssets(match.id, "grids", apiKey)
+                    .firstOrNull()?.url
+            }.getOrNull()
+        }
+        if (!sgdbUrl.isNullOrBlank()) {
+            OzCoverRuntimeCache.put(cacheKey, sgdbUrl)
+            exhausted = false
+            candidateIndex = 0
+        }
+    }
+
+    val activeUrl = if (!exhausted) effectiveCandidates.getOrNull(candidateIndex) else null
 
     Box(
         modifier = modifier.background(
@@ -184,7 +260,9 @@ fun OzCoverImage(
                     ),
             )
 
-            if (showConsoleBadgeOnFallback || showTitleOnFallback) {
+            if (consoleCardOnFallback) {
+                OzConsoleFallbackCard(consoleVisual)
+            } else if (showConsoleBadgeOnFallback || showTitleOnFallback) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -244,9 +322,15 @@ fun OzCoverImage(
                 contentDescription = cleanTitle,
                 contentScale = if (adaptiveBlur) ContentScale.Fit else contentScale,
                 modifier = Modifier.fillMaxSize(),
-                onSuccess = { loaded = true },
+                onSuccess = {
+                    loaded = true
+                    // Only remote covers are shared across screens: a local file belongs to the
+                    // screen that chose it and must not jump ahead of another screen's own chain.
+                    if (activeUrl.startsWith("https://", ignoreCase = true)) OzCoverRuntimeCache.put(cacheKey, activeUrl)
+                    onLoadedUrl(activeUrl)
+                },
                 onError = {
-                    if (candidateIndex < candidates.lastIndex) {
+                    if (candidateIndex < effectiveCandidates.lastIndex) {
                         candidateIndex += 1
                     } else {
                         exhausted = true
@@ -365,6 +449,7 @@ fun OzFanartBackdrop(
  * - Vector icons only (`Icons.Rounded.*` and clean `Canvas` glyphs — zero Unicode symbols)
  * - Compact footer maximizing the 3:4 cover
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun HylianGameCard(
     game: GameEntity,
@@ -375,6 +460,8 @@ fun HylianGameCard(
     artworkSyncVersion: Int = 0,
     onToggleFavorite: (() -> Unit)? = null,
     onFocused: (String?) -> Unit = {},
+    dimmed: Boolean = false,
+    showFocusHint: Boolean = false,
     onOpen: () -> Unit,
     onStart: () -> Unit = onOpen,
 ) {
@@ -394,16 +481,19 @@ fun HylianGameCard(
         ArtworkResolver.tileCandidates(context, preferences, game)
     }
     var focused by remember(game.id) { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.04f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
-        label = "oz-card-focus",
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val active = focused || pressed
+    val focusProgress = ozFocusProgress(active, "oz-card-focus")
+    val ambientPalette = cl.gakuto.kizuna.ui.compose.theme.rememberOzAmbientPalette(
+        cacheKey = "card-${game.id}",
+        imageUrl = candidates.firstOrNull(),
+        fallbackPrimary = consoleVisual.accent,
+        fallbackSecondary = OzColors.AccentPrimary,
     )
+    val dynamicAccent = ambientPalette.primaryGlow
     val titleColor by animateColorAsState(
-        targetValue = if (focused) OzColors.AccentPrimary else OzColors.TextPrimary,
+        targetValue = if (active) dynamicAccent else OzColors.TextPrimary,
         label = "oz-card-title",
     )
     val isLocal = !game.contentUri.isNullOrBlank()
@@ -411,24 +501,19 @@ fun HylianGameCard(
 
     Column(
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .then(if (focused) Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 14.dp, alpha = 0.36f) else Modifier)
-            .clip(cardShape)
-            .background(OzColors.Surface)
-            .then(
-                if (focused) {
-                    Modifier.border(
-                        width = 1.5.dp,
-                        brush = ozHudBorderBrush(0.95f),
-                        shape = cardShape,
-                    )
-                } else {
-                    Modifier
-                },
+            .zIndex(if (active) 1f else 0f)
+            .ozFocusHalo(
+                progress = focusProgress,
+                corner = 12.dp,
+                accent = dynamicAccent,
+                scale = 1.055f,
+                lift = 4.dp,
+                ringWidth = 2.dp,
+                glow = 16.dp,
+                dimmed = dimmed && !active,
             )
+            .clip(cardShape)
+            .background(if (active) OzColors.SurfaceElevated else OzColors.Surface)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused(candidates.firstOrNull())
@@ -442,15 +527,21 @@ fun HylianGameCard(
                 }
             }
             .focusable()
-            .clickable {
-                onFocused(candidates.firstOrNull())
-                onOpen()
-            },
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = {
+                    onFocused(candidates.firstOrNull())
+                    onOpen()
+                },
+                onLongClick = if (onStart !== onOpen) onStart else null,
+            ),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(OZ_SQUARE_ICON_ASPECT_RATIO),
+                .aspectRatio(OZ_SQUARE_ICON_ASPECT_RATIO)
+                .ozPlasticCase(focused = active, corner = 12.dp),
         ) {
             OzCoverImage(
                 candidates = candidates,
@@ -660,6 +751,49 @@ fun OzFourCoverMosaic(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Card shown when a game has no cover yet: the console's accent as a diagonal band and its full
+ * name, so a grid of missing covers still reads as "which console" instead of repeated titles.
+ * Uses only data OZ already has (console palette); no artwork is invented.
+ */
+@Composable
+private fun OzConsoleFallbackCard(visual: cl.gakuto.kizuna.ui.compose.theme.ConsoleVisual) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawBehind {
+                val band = size.height * 0.22f
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(0f, size.height * 0.62f)
+                    lineTo(size.width, size.height * 0.62f - band)
+                    lineTo(size.width, size.height * 0.62f)
+                    lineTo(0f, size.height * 0.62f + band)
+                    close()
+                }
+                drawPath(path, visual.accent.copy(alpha = 0.22f))
+            },
+    ) {
+        Column(
+            modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = visual.shortLabel,
+                style = OzTypography.section.copy(fontSize = 18.sp, letterSpacing = 0.6.sp),
+                color = visual.accent,
+                maxLines = 1,
+            )
+            Text(
+                text = visual.fullName,
+                style = OzTypography.meta.copy(fontSize = 10.sp),
+                color = OzColors.TextSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

@@ -23,10 +23,17 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -60,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -247,20 +255,40 @@ fun OzHudButton(
         label = "oz-btn-scale",
     )
     val bgBrush = if (primary) {
-        Brush.horizontalGradient(
+        // Antigravity Tactical Plasma Button: zenithal top-lit plasma fill (no generic horizontal cyan->purple gradient)
+        val topTone = Color(
+            androidx.core.graphics.ColorUtils.blendARGB(
+                OzColors.AccentPrimary.toArgb(),
+                Color.White.toArgb(),
+                if (OzColors.isLightTheme) 0.08f else 0.16f,
+            ),
+        )
+        val bottomTone = Color(
+            androidx.core.graphics.ColorUtils.blendARGB(
+                OzColors.AccentPrimary.toArgb(),
+                OzColors.AccentSecondary.toArgb(),
+                0.28f,
+            ),
+        )
+        Brush.verticalGradient(
             listOf(
-                OzColors.AccentPrimary.copy(alpha = if (enabled) 1f else 0.45f),
-                OzColors.AccentSecondary.copy(alpha = if (enabled) 1f else 0.45f),
+                topTone.copy(alpha = if (enabled) 1f else 0.45f),
+                bottomTone.copy(alpha = if (enabled) 0.96f else 0.42f),
             ),
         )
     } else if (OzColors.isLightTheme) {
-        SolidColor(OzColors.LightLilacWash.copy(alpha = if (enabled) 0.72f else 0.40f))
+        SolidColor(OzColors.LightLilacWash.copy(alpha = if (enabled) 0.76f else 0.40f))
     } else {
-        SolidColor(OzColors.SurfaceElevated.copy(alpha = if (enabled) 0.92f else 0.5f))
+        Brush.verticalGradient(
+            listOf(
+                OzColors.PanelRaised.copy(alpha = if (enabled) 0.95f else 0.5f),
+                OzColors.SurfaceElevated.copy(alpha = if (enabled) 0.90f else 0.45f),
+            ),
+        )
     }
     val textColor = when {
         !enabled -> OzColors.TextSecondary
-        primary && !OzColors.isLightTheme -> Color(0xFFF4F6FF)
+        primary && !OzColors.isLightTheme -> Color(0xFF040812)
         primary && OzColors.isLightTheme -> Color.White
         else -> OzColors.TextPrimary
     }
@@ -285,10 +313,32 @@ fun OzHudButton(
             .clip(shape)
             .background(bgBrush, shape)
             .then(
-                if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE), shape) else Modifier,
+                when {
+                    focused -> Modifier.border(1.6.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE), shape)
+                    primary && enabled -> Modifier.border(
+                        1.1.dp,
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (OzColors.isLightTheme) 0.32f else 0.42f),
+                                OzColors.AccentPrimary.copy(alpha = 0.25f),
+                            ),
+                        ),
+                        shape,
+                    )
+                    !OzColors.isLightTheme && enabled -> Modifier.border(
+                        1.dp,
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.16f),
+                                OzColors.AccentPrimary.copy(alpha = 0.18f),
+                            ),
+                        ),
+                        shape,
+                    )
+                    else -> Modifier
+                },
             )
             .onFocusChanged { focused = it.isFocused }
-            .focusable(enabled = enabled)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = hPad),
         verticalAlignment = Alignment.CenterVertically,
@@ -315,7 +365,7 @@ fun OzHudButton(
         }
         if (text.isNotBlank()) {
             Text(
-                text = text.uppercase(),
+                text = text,
                 style = textStyle,
                 color = textColor,
                 maxLines = 1,
@@ -334,11 +384,15 @@ fun OzHudTag(
 ) {
     val shape = remember(cut) { RoundedCornerShape(cut) }
     val isLight = OzColors.isLightTheme
-    val bgColor = if (isLight) OzColors.LightLilacWash.copy(alpha = 0.78f) else accent.copy(alpha = 0.16f)
+    val bgColor = if (isLight) {
+        cl.gakuto.kizuna.ui.compose.theme.ConsolePalette.lightTintForAccent(accent)
+    } else {
+        accent.copy(alpha = 0.16f)
+    }
     val labelColor = if (isLight) {
         when (accent) {
             OzColors.Positive, OzColors.Error, OzColors.Warning -> accent
-            else -> OzColors.AccentSecondary
+            else -> cl.gakuto.kizuna.ui.compose.theme.ConsolePalette.lightInkForAccent(accent)
         }
     } else {
         accent
@@ -351,7 +405,7 @@ fun OzHudTag(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = text.uppercase(),
+            text = text,
             style = OzTypography.hudTag.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
             color = labelColor,
             maxLines = 1,
@@ -425,7 +479,6 @@ fun OzHudChip(
                 if (active) Modifier.border(1.2.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE), shape) else Modifier,
             )
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable(onClick = onClick)
             .padding(horizontal = hPad),
         verticalAlignment = Alignment.CenterVertically,
@@ -440,7 +493,7 @@ fun OzHudChip(
             Spacer(Modifier.width(5.dp))
         }
         Text(
-            text = label.uppercase(),
+            text = label,
             style = OzTypography.meta.copy(
                 fontSize = textSize,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
@@ -524,7 +577,7 @@ fun OzHudSegmentedBar(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = label.uppercase(),
+                        text = label,
                         style = OzTypography.meta.copy(
                             fontSize = itemFontSize,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
@@ -625,7 +678,7 @@ fun OzHudSectionHeader(
         if (!actionLabel.isNullOrBlank() && onAction != null) {
             val pillShape = remember { RoundedCornerShape(7.dp) }
             Text(
-                text = "${actionLabel.uppercase()} ›",
+                text = "$actionLabel ›",
                 style = OzTypography.meta.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
                 color = OzColors.AccentPrimary,
                 modifier = Modifier
@@ -641,7 +694,34 @@ fun OzHudSectionHeader(
     }
 }
 
-/** Tonal search field: 38dp, zero idle border, neon focus border only when active. */
+enum class BackNavigationAction {
+    DISMISS_IME_AND_CLEAR_FOCUS,
+    NAVIGATE_BACK,
+}
+
+/**
+ * Pure-Kotlin policy for Search / Library `B` / `Back` handling:
+ * first `B` dismisses the keyboard and clears search focus (staying on the screen);
+ * second `B` navigates back.
+ */
+object SearchInputBackPolicy {
+    fun decide(isFieldFocused: Boolean, isImeVisible: Boolean): BackNavigationAction =
+        if (isFieldFocused || isImeVisible) {
+            BackNavigationAction.DISMISS_IME_AND_CLEAR_FOCUS
+        } else {
+            BackNavigationAction.NAVIGATE_BACK
+        }
+}
+
+object GamepadImeGuard {
+    @Volatile var searchFieldFocused: Boolean = false
+    @Volatile var onDismissSearchInput: (() -> Unit)? = null
+}
+
+/**
+ * Tonal search field: never auto-opens the soft keyboard on gamepad focus pass-through;
+ * opens IME only on tap or `A`/`Enter`, and first `B`/`Back` hides IME & clears focus.
+ */
 @Composable
 fun OzHudSearchField(
     value: String,
@@ -651,30 +731,92 @@ fun OzHudSearchField(
     height: Dp = OZ_HUD_SEARCH_HEIGHT,
     focusRequester: FocusRequester? = null,
     onClear: (() -> Unit)? = null,
+    leadingIcon: ImageVector? = Icons.Rounded.Search,
     trailingAction: (@Composable () -> Unit)? = null,
 ) {
     val shape = remember { RoundedCornerShape(10.dp) }
     var focused by remember { mutableStateOf(false) }
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val internalFocusRequester = remember { FocusRequester() }
+    val activeFocusRequester = focusRequester ?: internalFocusRequester
+
+    val dismissEditing: () -> Unit = {
+        GamepadImeGuard.searchFieldFocused = false
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
+    }
+
+    androidx.compose.runtime.DisposableEffect(focused) {
+        if (focused) {
+            GamepadImeGuard.searchFieldFocused = true
+            GamepadImeGuard.onDismissSearchInput = dismissEditing
+        }
+        onDispose {
+            if (GamepadImeGuard.onDismissSearchInput === dismissEditing) {
+                GamepadImeGuard.searchFieldFocused = false
+                GamepadImeGuard.onDismissSearchInput = null
+            }
+        }
+    }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(height)
+            .heightIn(min = height)
             .clip(shape)
             .background(if (focused) OzColors.SurfaceElevated else OzColors.Surface, shape)
             .then(
                 if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE), shape) else Modifier,
             )
+            .onFocusChanged { state ->
+                focused = state.isFocused || state.hasFocus
+                if (!focused) {
+                    keyboardController?.hide()
+                }
+            }
+            .clickable {
+                runCatching { activeFocusRequester.requestFocus() }
+                keyboardController?.show()
+            }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown) {
+                    when (ev.key) {
+                        Key.ButtonA,
+                        Key.Enter,
+                        Key.DirectionCenter -> {
+                            runCatching { activeFocusRequester.requestFocus() }
+                            keyboardController?.show()
+                            false
+                        }
+                        Key.ButtonB,
+                        Key.Back,
+                        Key.Escape -> {
+                            if (focused) {
+                                dismissEditing()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        else -> false
+                    }
+                } else {
+                    false
+                }
+            }
             .padding(start = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = Icons.Rounded.Search,
-            contentDescription = null,
-            tint = OzColors.AccentPrimary,
-            modifier = Modifier.size(16.dp),
-        )
-        Spacer(Modifier.width(8.dp))
+        if (leadingIcon != null) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = OzColors.AccentPrimary,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+        }
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) {
                 Text(
@@ -685,23 +827,22 @@ fun OzHudSearchField(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            val fieldMod = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { focused = it.isFocused }
-                .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
+                readOnly = false,
                 singleLine = true,
                 textStyle = OzTypography.body.copy(fontSize = 13.sp, color = OzColors.TextPrimary),
                 cursorBrush = SolidColor(OzColors.AccentPrimary),
-                modifier = fieldMod,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(activeFocusRequester),
             )
         }
         if (value.isNotEmpty() && onClear != null) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(OzChamferShape(4.dp))
                     .clickable(onClick = onClear),
                 contentAlignment = Alignment.Center,

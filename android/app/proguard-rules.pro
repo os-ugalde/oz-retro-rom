@@ -28,3 +28,12 @@
 # No registrar nombres completos de archivos fuente en trazas release.
 -renamesourcefileattribute SourceFile
 -keepattributes LineNumberTable
+
+# Commons Compress: Oz only uses SevenZFile (LZMA/LZMA2 through org.tukaani:xz). The optional
+# codecs it references (zstd, brotli, asm for pack200, OSGi) are not shipped.
+-dontwarn com.github.luben.zstd.**
+-dontwarn org.brotli.dec.**
+-dontwarn org.objectweb.asm.**
+-dontwarn org.osgi.**
+-dontwarn java.lang.management.**
+-dontwarn javax.annotation.**

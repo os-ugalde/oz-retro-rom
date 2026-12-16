@@ -38,7 +38,7 @@ class RomArchivePreparerArchiveAsRomsetAnchorTest {
     }
 
     @Test fun opticalMultiFileDescriptorsStillRejected() {
-        assertTrue(RomArchivePreparer.requiresUnsupportedBundlePersistence("ps1", setOf("cue", "bin")))
+        assertFalse(RomArchivePreparer.requiresUnsupportedBundlePersistence("ps1", setOf("cue", "bin")))
         assertTrue(RomArchivePreparer.requiresUnsupportedBundlePersistence("dreamcast", setOf("gdi")))
     }
 

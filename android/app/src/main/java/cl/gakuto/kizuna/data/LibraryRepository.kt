@@ -43,6 +43,7 @@ class LibraryRepository(private val db: OzDatabase) {
 
     fun collections(): Flow<List<CollectionEntity>> = db.collectionDao().observeAll()
     fun localCountPulse(): Flow<Int> = db.gameDao().observeLocalCount()
+    fun localSignaturePulse(): Flow<String> = db.gameDao().observeLocalSignature()
     fun gameCountPulse(): Flow<Int> = db.gameDao().observeCount()
     fun lastPlayedPulse(): Flow<Long> = db.gameDao().observeLastPlayedPulse()
     fun membershipCountPulse(): Flow<Int> = db.collectionDao().observeMembershipCount()
@@ -189,6 +190,9 @@ class LibraryRepository(private val db: OzDatabase) {
     fun favoriteHome(limit: Int = 12): Flow<List<GameEntity>> = db.gameDao().favoriteLimited(limit)
         .map { games -> games.map { game -> artworkVariantFor(game) } }
     fun localHome(limit: Int = 12): Flow<List<GameEntity>> = db.gameDao().localLimited(limit)
+
+    fun localCountsBySystem(): Flow<List<SystemGameCount>> = db.gameDao().observeLocalCountsBySystem()
+    fun countsBySystem(): Flow<List<SystemGameCount>> = db.gameDao().observeCountsBySystem()
 
     suspend fun game(id: String) = db.gameDao().byId(id)
 

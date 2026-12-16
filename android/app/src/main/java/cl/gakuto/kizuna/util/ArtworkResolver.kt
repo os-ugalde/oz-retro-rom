@@ -6,10 +6,83 @@ import androidx.documentfile.provider.DocumentFile
 import cl.gakuto.kizuna.data.AppPreferences
 import cl.gakuto.kizuna.data.ArtworkMode
 import cl.gakuto.kizuna.data.GameEntity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
 object ArtworkResolver {
     private val localIndexes = ConcurrentHashMap<String, Map<String, String>>()
+    private val indexingTrees = ConcurrentHashMap.newKeySet<String>()
+    private val loadedCoverUrls = ConcurrentHashMap<String, String>()
+    private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _localIndexVersion = MutableStateFlow(0L)
+    val localIndexVersion: StateFlow<Long> = _localIndexVersion
+
+    fun recordLoadedUrl(gameId: String, url: String) {
+        if (gameId.isNotBlank() && url.isNotBlank()) {
+            loadedCoverUrls[gameId] = url
+        }
+    }
+
+    fun cachedLoadedUrl(gameId: String): String? =
+        if (gameId.isBlank()) null else loadedCoverUrls[gameId]
+
+    /**
+     * Game logo candidates, tried in order: libretro-thumbnails `Named_Logos` (exists for PS1,
+     * SNES, Genesis, GBA, Dreamcast, N64; not for FBNeo), then the SteamGridDB logo the game page
+     * already cached. Empty list = show the title as text.
+     */
+    fun logoCandidates(preferences: AppPreferences, game: GameEntity): List<String> {
+        val remoteGame = syncedAlias(preferences, game)
+        val libretro = LibretroThumbnailHelper.candidateUrls(
+            remoteGame.thumbnailRepo,
+            remoteGame.systemId,
+            remoteGame.title,
+            folders = listOf("Named_Logos"),
+            maxUrls = 4,
+        )
+        return (libretro + listOfNotNull(preferences.cachedLogoUrl(game.id))).distinct()
+    }
+
+    /**
+     * libretro-thumbnails stores many files as git symlinks: raw.githubusercontent then serves a
+     * short text body naming the real file (e.g. "Dance Dance Revolution (Japan).png"). Returns the
+     * first candidate that is a real image, following one such link. Null = none found.
+     */
+    suspend fun resolveFirstImage(candidates: List<String>): String? = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        for (url in candidates) {
+            val resolved = runCatching { probeImage(url) }.getOrNull()
+            if (resolved != null) return@withContext resolved
+        }
+        null
+    }
+
+    private fun probeImage(url: String, depth: Int = 0): String? {
+        if (!url.startsWith("https://raw.githubusercontent.com/")) return url
+        val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 4_000
+            readTimeout = 4_000
+        }
+        try {
+            if (conn.responseCode != 200) return null
+            val head = conn.inputStream.use { input -> ByteArray(256).let { buf -> buf.copyOf(input.read(buf).coerceAtLeast(0)) } }
+            if (head.size >= 4 && head[0] == 0x89.toByte() && head[1] == 'P'.code.toByte()) return url
+            val text = String(head, Charsets.UTF_8).trim()
+            if (depth == 0 && text.endsWith(".png", ignoreCase = true) && '\n' !in text && text.length < 200) {
+                val folder = url.substringBeforeLast('/')
+                val target = folder + "/" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+                    .replace("%28", "(").replace("%29", ")").replace("%2C", ",")
+                return probeImage(target, depth + 1)
+            }
+            return null
+        } finally {
+            conn.disconnect()
+        }
+    }
 
     fun candidates(context: Context, preferences: AppPreferences, game: GameEntity): List<String> {
         val mode = preferences.gameArtworkMode(game.id) ?: preferences.artworkMode
@@ -64,23 +137,21 @@ object ArtworkResolver {
     }
 
     /**
-     * Artwork candidates for dense navigation tiles. A synchronized square SteamGridDB icon wins
-     * over normal box art, while user custom art keeps absolute priority. If no square icon exists,
-     * the normal Libretro/local chain is preserved as an offline-safe fallback.
+     * Artwork candidates for navigation tiles: the same chain as [candidates]. SteamGridDB square
+     * icons are community art (app icons, pixel art), not covers, so they never stand in for one.
      */
-    fun tileCandidates(context: Context, preferences: AppPreferences, game: GameEntity): List<String> {
-        val custom = listOfNotNull(
-            preferences.customArtworkUri(game.id)?.toString(),
-            preferences.customArtworkUrl(game.id),
-        )
-        val square = preferences.syncedGameIconLocalUri(game.id)?.let(::listOf).orEmpty()
-        return (custom + square + candidates(context, preferences, game)).distinct()
-    }
+    fun tileCandidates(context: Context, preferences: AppPreferences, game: GameEntity): List<String> =
+        candidates(context, preferences, game)
 
     fun label(preferences: AppPreferences, gameId: String): String =
         (preferences.gameArtworkMode(gameId) ?: preferences.artworkMode).label
 
-    fun clearLocalCache() = localIndexes.clear()
+    fun clearLocalCache() {
+        localIndexes.clear()
+        indexingTrees.clear()
+        loadedCoverUrls.clear()
+        _localIndexVersion.value = _localIndexVersion.value + 1L
+    }
 
     /** Remote candidates using Libretro title/repository fallback chain for [game]. */
     fun remoteCandidates(game: GameEntity): List<String> =
@@ -107,10 +178,29 @@ object ArtworkResolver {
     private fun localArtwork(context: Context, preferences: AppPreferences, game: GameEntity): String? {
         val treeUri = preferences.localArtworkTreeUri ?: return null
         val key = treeUri.toString()
-        val index = localIndexes[key] ?: buildLocalIndex(context, treeUri).also { localIndexes[key] = it }
+        val index = localIndexes[key]
+        if (index == null) {
+            warmLocalIndexAsync(context, treeUri)
+            return null
+        }
         val stems = listOf(game.id, sanitizeTitle(game.title), game.title).map(::normalizeFileStem).distinct()
         val system = normalizeFileStem(game.systemId)
         return stems.firstNotNullOfOrNull { stem -> index["$system/$stem"] ?: index[stem] }
+    }
+
+    fun warmLocalIndexAsync(context: Context, treeUri: Uri) {
+        val key = treeUri.toString()
+        if (localIndexes.containsKey(key) || !indexingTrees.add(key)) return
+        val appContext = context.applicationContext ?: context
+        resolverScope.launch {
+            try {
+                val built = buildLocalIndex(appContext, treeUri)
+                localIndexes[key] = built
+                _localIndexVersion.value = _localIndexVersion.value + 1L
+            } finally {
+                indexingTrees.remove(key)
+            }
+        }
     }
 
     private fun buildLocalIndex(context: Context, treeUri: Uri): Map<String, String> {

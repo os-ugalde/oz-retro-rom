@@ -83,6 +83,11 @@ class RetroArchManager(private val context: Context) {
         return installedVariants().firstOrNull()?.packageName
     }
 
+    /** Version string the installed build reports (e.g. "1.22.2"), or null if unreadable. */
+    fun versionName(packageName: String): String? = runCatching {
+        context.packageManager.getPackageInfoCompat(packageName).versionName
+    }.getOrNull()
+
     fun isInstalled(packageName: String): Boolean = runCatching {
         context.packageManager.getPackageInfoCompat(packageName)
         true
@@ -130,6 +135,11 @@ class RetroArchManager(private val context: Context) {
      * settings (language, video driver, shaders, input, directories, etc.) as a normal RetroArch
      * launch instead of booting with an anonymous/default configuration.
      */
+    /** RetroArch's own data dir (where its Online Updater stores shaders_slang). */
+    fun retroArchDataDir(packageName: String): String = runCatching {
+        context.packageManager.getApplicationInfoCompat(packageName).dataDir
+    }.getOrElse { "/data/user/0/$packageName" }
+
     fun defaultConfigPath(packageName: String): String {
         val targetExternalFiles = runCatching {
             context.createPackageContext(packageName, 0).getExternalFilesDir(null)
@@ -143,8 +153,59 @@ class RetroArchManager(private val context: Context) {
     }
 
     /**
+     * Writes native RetroArch per-game override files under
+     * `/storage/emulated/0/RetroArch/config/<CoreName>/<RomBaseName>.cfg` (and `.slangp` when a
+     * Vulkan shader preset is enabled). RetroArch layers these overrides automatically on top of
+     * the user's intact `retroarch.cfg` without ever replacing or resetting their configuration.
+     */
+    fun writeNativeGameOverride(
+        packageName: String,
+        coreName: String,
+        romPath: String,
+        shader: RetroShaderPreset,
+        aspect: RetroAspectPreset,
+        includeShader: Boolean = true,
+    ): Boolean {
+        val dataDir = runCatching {
+            context.packageManager.getApplicationInfoCompat(packageName).dataDir
+        }.getOrElse { "/data/user/0/$packageName" }
+
+        val romBaseName = File(romPath).nameWithoutExtension.trim()
+        if (romBaseName.isBlank()) return false
+
+        val coreDirName = RetroArchConfigBuilder.coreOverrideDirectoryName(coreName)
+        val externalRoot = Environment.getExternalStorageDirectory()
+        val coreConfigDir = File(externalRoot, "RetroArch/config/$coreDirName")
+
+        val overrides = RetroArchConfigBuilder.buildOverrides(
+            dataDir = dataDir,
+            shader = shader,
+            aspect = aspect,
+            includeShader = includeShader,
+        )
+        val cfgText = RetroArchConfigBuilder.mergeConfigText(null, overrides)
+        val slangpRef = RetroArchConfigBuilder.buildSlangpReference(dataDir, shader)
+
+        return runCatching {
+            coreConfigDir.mkdirs()
+            val cfgFile = File(coreConfigDir, "$romBaseName.cfg")
+            cfgFile.writeText(cfgText)
+
+            val slangpFile = File(coreConfigDir, "$romBaseName.slangp")
+            // Without an OZ choice, leave any game preset alone: the user may have saved it from RetroArch.
+            if (includeShader) {
+                if (slangpRef != null) slangpFile.writeText(slangpRef)
+                else if (slangpFile.exists()) slangpFile.delete()
+            }
+            cfgFile.isFile && cfgFile.length() > 0L
+        }.getOrDefault(false)
+    }
+
+    /**
      * Reproduces the parameters prepared by RetroArch's own
      * MainMenuActivity.startRetroActivity(), so Oz does not depend on iiSU.
+     * Always passes RetroArch's own `defaultConfigPath` so the user's `retroarch.cfg` is never
+     * wiped or bypassed under Android 16 Scoped Storage.
      */
     fun buildDirectLaunchIntent(
         packageName: String,

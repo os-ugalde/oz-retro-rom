@@ -89,6 +89,12 @@ class GameMetadataStore private constructor(
         update(gameId, markDirty = false) { it.copy(syncedGameIconLocalUri = value?.trim()?.takeIf { s -> s.isNotBlank() }) }
     }
 
+    /** Games that still point at a downloaded SteamGridDB square icon. */
+    fun gameIdsWithSyncedIcon(): List<String> {
+        ensureHydrated()
+        return cache.values.filter { !it.syncedGameIconLocalUri.isNullOrBlank() }.map { it.gameId }
+    }
+
     fun saveCachedDescription(gameId: String, description: String) {
         update(gameId) { it.copy(cachedDescription = description.trim()) }
     }

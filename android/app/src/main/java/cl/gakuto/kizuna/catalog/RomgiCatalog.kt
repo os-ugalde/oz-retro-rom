@@ -366,13 +366,11 @@ class RomgiCatalog(
                 ?: editionCandidates.minBy { it.parsed.discIndex }.parsed.editionTitle
             val parsedEdition = RomgiEditionParser.parse(editionTitle)
 
-            // Oz currently verifies ZIP preparation but has no current 7z extractor. Prefer any
-            // playable direct/ZIP alternative in the same ROMgi edition instead of choosing a 7z
-            // route that will inevitably fail after download.
+            // 7z is extracted too, but ZIP/direct unpack faster on a phone: per disc a 7z is only
+            // chosen when nothing else exists, and a plan with 7z discs ranks below one without.
             editionCandidates
-                .filterNot { containerExtension(it.resolved) == "7z" }
                 .filter { it.scored.entry.platform != "ps1" ||
-                    Ps1DownloadFormatPolicy.canPrepare(it.resolved.fileName, it.resolved.format) }
+                    Ps1DownloadFormatPolicy.canPrepareEdition(it.resolved.fileName, it.resolved.format) }
                 .groupBy { formatFamily(it.resolved) }
                 .mapNotNull { (format, formatCandidates) ->
                     // ROMgi separates the logical payload format (ISO/RVZ/CHD/...) from the
@@ -380,12 +378,18 @@ class RomgiCatalog(
                     // by silently reducing it to Disc 1: the exact disc set is part of the release.
                     val optical = formatCandidates.any { it.scored.entry.platform in OPTICAL_PLATFORMS }
                     val selected = formatCandidates.groupBy { it.parsed.discIndex }
-                        .mapValues { (_, values) -> values.maxBy { it.scored.score } }
+                        .mapValues { (_, values) ->
+                            values.maxWith(
+                                compareBy<EditionCandidate> { containerExtension(it.resolved) != "7z" }
+                                    .thenBy { it.scored.score },
+                            )
+                        }
 
                     if (selected.keys.sorted() != expectedIndexes) return@mapNotNull null
 
                     val effectiveIsMultiDisc = expectedIndexes.size > 1
-                    if (optical && format in UNSUPPORTED_MULTI_FILE_DISC_FORMATS) return@mapNotNull null
+                    val platform = formatCandidates.first().scored.entry.platform
+                    if (optical && rejectsDiscFormat(platform, format, effectiveIsMultiDisc)) return@mapNotNull null
                     if (effectiveIsMultiDisc && format !in MULTI_DISC_FORMATS) return@mapNotNull null
                     if (effectiveIsMultiDisc && formatCandidates.none { it.scored.entry.platform in M3U_PLATFORMS }) return@mapNotNull null
 
@@ -410,7 +414,8 @@ class RomgiCatalog(
                             .mapNotNull { it.resolved.boxartUrl?.takeIf(String::isNotBlank) }
                             .firstOrNull(),
                         groupId = membership?.groupId,
-                        score = sourceScore - regionRank * 10_000 - formatRank(format) * 1_000,
+                        score = sourceScore - regionRank * 10_000 - formatRank(format) * 1_000 -
+                            (if (discs.any { containerExtension(it.source) == "7z" }) SEVEN_Z_PLAN_PENALTY else 0),
                     )
             }
         }.filter { it.isComplete }
@@ -720,9 +725,10 @@ class RomgiCatalog(
         // alternative. A ZIP is only a transport; its declared logical payload must be persistable.
         if (enforcePreparationPolicy && descriptor.platform in setOf("ps1", "psx") &&
             !Ps1DownloadFormatPolicy.canPrepare(linkFile, link.format)) return null
-        // The current Android preparation path can extract ZIP but not 7z. ROMgi exposes a
-        // GameCube IA 7z route, so do not auto-select an artifact Oz cannot prepare.
-        if (descriptor.platform in setOf("ps2", "gc", "wii") && linkFile.endsWith(".7z")) return null
+        // Single-source resolution keeps disc-console 7z out (a second option there reads as
+        // ambiguous); whole-edition plans accept it as a last resort.
+        if (enforcePreparationPolicy && descriptor.platform in setOf("ps2", "gc", "wii") &&
+            linkFile.endsWith(".7z")) return null
 
         var score = 0
         if (expectedArcadeName != null) score += 10_000
@@ -736,6 +742,8 @@ class RomgiCatalog(
         if (directHttps && link.requiresAuth) score += 350
         if (isTorrent) score += 120
         if (link.format.equals(expectedFormat(descriptor.platform), ignoreCase = true)) score += 150
+        // A CUE + BIN ZIP is playable now, but a self-contained image (CHD/ISO) stays clearly first.
+        if (link.format.trim().equals("bin/cue", ignoreCase = true)) score -= 400
         if (link.size > 4_096L) score += 50
         if (descriptor.platform == "arcade" && link.host.contains("MiNERVA", ignoreCase = true)) score += 1_500
         val preferred = RomgiRegionPolicy.effectivePreference(preferredRegion)
@@ -990,12 +998,27 @@ class RomgiCatalog(
         private const val BUFFER_SIZE = 256 * 1024
         private const val MAX_RESOLUTION_OPTIONS = 16
         private const val MAX_EDITION_PLANS = 48
+        private const val SEVEN_Z_PLAN_PENALTY = 2_500
         private const val AMBIGUITY_SCORE_GAP = 260
         // CUE/BIN and GDI require companion files. PersistentRomLibrary currently persists one
         // prepared file per disc, so selecting these formats would create a broken local artifact.
         // Keep them recognizable for source classification, but reject them as playable plans until
         // Oz has a durable bundle persistence model.
         internal val UNSUPPORTED_MULTI_FILE_DISC_FORMATS = setOf("cue", "bin", "bin/cue", "gdi")
+
+        /**
+         * ROMgi platforms whose single-disc CUE + BIN (usually a ZIP declared "bin/cue") Oz now
+         * extracts and persists as one folder (RomArchivePreparer.CUE_BUNDLE_SYSTEMS). Multi-disc
+         * CUE/BIN editions and GDI stay rejected; CHD still ranks first when both exist.
+         */
+        internal val CUE_BUNDLE_PLATFORMS = setOf("ps1", "scd", "tgcd", "pcfx", "sat", "dc")
+        private val CUE_BUNDLE_FORMATS = setOf("bin/cue", "cue")
+
+        internal fun rejectsDiscFormat(platform: String, format: String, multiDisc: Boolean): Boolean {
+            val normalized = format.trim().lowercase(Locale.ROOT)
+            if (normalized !in UNSUPPORTED_MULTI_FILE_DISC_FORMATS) return false
+            return multiDisc || platform !in CUE_BUNDLE_PLATFORMS || normalized !in CUE_BUNDLE_FORMATS
+        }
         private val LOGICAL_DISC_FORMATS = setOf(
             "chd", "iso", "rvz", "cso", "pbp", "gcm", "wbfs", "gdi", "cdi", "bin/cue",
         )

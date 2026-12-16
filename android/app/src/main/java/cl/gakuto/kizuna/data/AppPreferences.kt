@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import java.util.Locale
 
 enum class ArtworkMode(val key: String, val label: String) {
     AUTO("auto", "Automático"),
@@ -95,7 +96,12 @@ enum class AppThemeMode(val key: String, val label: String) {
 
 enum class AppThemePreset(val key: String, val label: String) {
     CYBER_VAULT("cyber_vault", "Cyber Vault"),
-    HYLIAN("hylian", "Hylian");
+    HYLIAN("hylian", "Hylian"),
+    ARCADE_NEON("arcade_neon", "Arcade neón"),
+    CRT_PHOSPHOR("crt_phosphor", "CRT fósforo"),
+    CONSOLE_GRAY_90S("console_gray_90s", "Consola gris 90s"),
+    SYNTHWAVE_SUNSET("synthwave_sunset", "Atardecer synthwave"),
+    ANTIGRAVITY_OBSIDIAN("antigravity_obsidian", "Antigravity Obsidian");
 
     companion object {
         fun fromKey(value: String?): AppThemePreset = entries.firstOrNull { it.key == value } ?: CYBER_VAULT
@@ -306,7 +312,7 @@ class AppPreferences(context: Context) {
         set(value) = settingsStore.putString(KEY_APP_THEME_MODE, value.key)
 
     var appThemePreset: AppThemePreset
-        get() = AppThemePreset.fromKey(settingsStore.getString(KEY_APP_THEME_PRESET, AppThemePreset.CYBER_VAULT.key))
+        get() = AppThemePreset.fromKey(settingsStore.getString(KEY_APP_THEME_PRESET, AppThemePreset.ANTIGRAVITY_OBSIDIAN.key))
         set(value) = settingsStore.putString(KEY_APP_THEME_PRESET, value.key)
 
     var appOrientationMode: AppOrientationMode
@@ -393,6 +399,14 @@ class AppPreferences(context: Context) {
         get() = getSecret(KEY_STEAMGRIDDB_API_KEY)
         set(value) = putSecret(KEY_STEAMGRIDDB_API_KEY, value.trim())
 
+    var retroAchievementsUser: String
+        get() = settingsStore.getString(KEY_RA_USER, "").orEmpty()
+        set(value) = settingsStore.putString(KEY_RA_USER, value.trim().takeIf { it.isNotBlank() })
+
+    var retroAchievementsApiKey: String
+        get() = getSecret(KEY_RA_API_KEY)
+        set(value) = putSecret(KEY_RA_API_KEY, value.trim())
+
     fun gameArtworkMode(gameId: String): ArtworkMode? =
         settingsStore.getString("$KEY_GAME_ARTWORK_MODE$gameId", null)?.let(ArtworkMode::fromKey)
 
@@ -434,6 +448,21 @@ class AppPreferences(context: Context) {
 
     fun setSyncedGameIconLocalUri(gameId: String, value: String?) =
         gameStore.saveSyncedGameIconLocalUri(gameId, value)
+
+    /** Ids of games whose metadata still points at a SteamGridDB square icon (legacy). */
+    fun gamesWithSyncedIcon(): Set<String> =
+        gameStore.gameIdsWithSyncedIcon().toSet() +
+            settingsStore.keysStartingWith(KEY_SYNCED_GAME_ICON_LOCAL_URI).map { it.removePrefix(KEY_SYNCED_GAME_ICON_LOCAL_URI) }
+
+    /** Forgets every SteamGridDB square icon pointer, in Room and in the legacy settings keys. */
+    fun clearAllSyncedGameIcons() {
+        gameStore.gameIdsWithSyncedIcon().forEach { gameStore.saveSyncedGameIconLocalUri(it, null) }
+        settingsStore.removeAll(settingsStore.keysStartingWith(KEY_SYNCED_GAME_ICON_LOCAL_URI))
+    }
+
+    var steamGridIconsCleared: Boolean
+        get() = settingsStore.getBoolean(KEY_STEAMGRID_ICONS_CLEARED, false)
+        set(value) = settingsStore.putBoolean(KEY_STEAMGRID_ICONS_CLEARED, value)
 
     fun steamGridDbGameId(gameId: String): Int? =
         settingsStore.getInt("$KEY_STEAMGRIDDB_GAME_ID$gameId", -1).takeIf { it > 0 }
@@ -485,6 +514,43 @@ class AppPreferences(context: Context) {
         }
     }
 
+    fun multiDiscSources(gameId: String): List<AuthorizedSource> {
+        val raw = settingsStore.getString("$KEY_MULTIDISC_SOURCES$gameId", null)?.takeIf { it.isNotBlank() } ?: return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).mapNotNull { idx ->
+                val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+                val url = obj.optString("value").trim()
+                if (url.isBlank()) return@mapNotNull null
+                AuthorizedSource(
+                    value = url,
+                    expectedFileName = obj.optString("file").takeIf { it.isNotBlank() },
+                    expectedSize = obj.optLong("size", -1L),
+                    sourceLabel = obj.optString("label").takeIf { it.isNotBlank() },
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun setMultiDiscSources(gameId: String, sources: List<AuthorizedSource>?) {
+        if (sources.isNullOrEmpty()) {
+            settingsStore.removeAll(listOf("$KEY_MULTIDISC_SOURCES$gameId"))
+            return
+        }
+        val arr = org.json.JSONArray()
+        sources.forEach { src ->
+            arr.put(
+                org.json.JSONObject().apply {
+                    put("value", src.value.trim())
+                    src.expectedFileName?.let { put("file", it) }
+                    if (src.expectedSize > 0L) put("size", src.expectedSize)
+                    src.sourceLabel?.let { put("label", it) }
+                },
+            )
+        }
+        settingsStore.putString("$KEY_MULTIDISC_SOURCES$gameId", arr.toString())
+    }
+
     var romgiAutoEnabled: Boolean
         get() = settingsStore.getBoolean(KEY_ROMGI_AUTO, true)
         set(value) = settingsStore.putBoolean(KEY_ROMGI_AUTO, value)
@@ -530,12 +596,116 @@ class AppPreferences(context: Context) {
         set(value) = settingsStore.putString(KEY_OVERLAY_VIDEO_SIGNAL, value.trim())
 
     var overlayShaderPreset: String
-        get() = settingsStore.getString(KEY_OVERLAY_SHADER_PRESET, "CRT_GEOM").orEmpty().ifBlank { "CRT_GEOM" }
+        get() = settingsStore.getString(KEY_OVERLAY_SHADER_PRESET, cl.gakuto.kizuna.launch.RetroShaderPreset.NONE.id)
+            .orEmpty()
+            .ifBlank { cl.gakuto.kizuna.launch.RetroShaderPreset.NONE.id }
         set(value) = settingsStore.putString(KEY_OVERLAY_SHADER_PRESET, value.trim())
 
     var overlayAspectRatio: String
-        get() = settingsStore.getString(KEY_OVERLAY_ASPECT_RATIO, "RATIO_4_3").orEmpty().ifBlank { "RATIO_4_3" }
+        get() = settingsStore.getString(KEY_OVERLAY_ASPECT_RATIO, cl.gakuto.kizuna.launch.RetroAspectPreset.CORE_PROVIDED.id)
+            .orEmpty()
+            .ifBlank { cl.gakuto.kizuna.launch.RetroAspectPreset.CORE_PROVIDED.id }
         set(value) = settingsStore.putString(KEY_OVERLAY_ASPECT_RATIO, value.trim())
+
+    var retroShaderPreset: cl.gakuto.kizuna.launch.RetroShaderPreset
+        get() = cl.gakuto.kizuna.launch.RetroShaderPreset.fromId(overlayShaderPreset)
+        set(value) { overlayShaderPreset = value.id }
+
+    /** True when the user picked a global shader in OZ; false means RetroArch's per-core preset rules. */
+    val hasGlobalShaderChoice: Boolean
+        get() = settingsStore.contains(KEY_OVERLAY_SHADER_PRESET)
+
+    fun clearGlobalShaderChoice() {
+        settingsStore.removeAll(listOf(KEY_OVERLAY_SHADER_PRESET))
+    }
+
+    var retroAspectPreset: cl.gakuto.kizuna.launch.RetroAspectPreset
+        get() = cl.gakuto.kizuna.launch.RetroAspectPreset.fromId(overlayAspectRatio)
+        set(value) { overlayAspectRatio = value.id }
+
+    fun platformShaderPreset(systemId: String): cl.gakuto.kizuna.launch.RetroShaderPreset? {
+        val key = systemId.trim().lowercase(Locale.ROOT)
+        if (key.isEmpty()) return null
+        return cl.gakuto.kizuna.launch.RetroShaderPreset.fromIdOrNull(
+            settingsStore.getString(KEY_PLATFORM_SHADER_PRESET + key, null),
+        )
+    }
+
+    fun setPlatformShaderPreset(systemId: String, preset: cl.gakuto.kizuna.launch.RetroShaderPreset?) {
+        val key = systemId.trim().lowercase(Locale.ROOT)
+        if (key.isEmpty()) return
+        settingsStore.putString(KEY_PLATFORM_SHADER_PRESET + key, preset?.id)
+    }
+
+    fun platformAspectPreset(systemId: String): cl.gakuto.kizuna.launch.RetroAspectPreset? {
+        val key = systemId.trim().lowercase(Locale.ROOT)
+        if (key.isEmpty()) return null
+        return cl.gakuto.kizuna.launch.RetroAspectPreset.fromIdOrNull(
+            settingsStore.getString(KEY_PLATFORM_ASPECT_PRESET + key, null),
+        )
+    }
+
+    fun setPlatformAspectPreset(systemId: String, preset: cl.gakuto.kizuna.launch.RetroAspectPreset?) {
+        val key = systemId.trim().lowercase(Locale.ROOT)
+        if (key.isEmpty()) return
+        settingsStore.putString(KEY_PLATFORM_ASPECT_PRESET + key, preset?.id)
+    }
+
+    fun gameShaderPreset(gameId: String): cl.gakuto.kizuna.launch.RetroShaderPreset? {
+        if (gameId.isBlank()) return null
+        return cl.gakuto.kizuna.launch.RetroShaderPreset.fromIdOrNull(
+            settingsStore.getString(KEY_GAME_SHADER_PRESET + gameId, null),
+        )
+    }
+
+    fun setGameShaderPreset(gameId: String, preset: cl.gakuto.kizuna.launch.RetroShaderPreset?) {
+        if (gameId.isBlank()) return
+        settingsStore.putString(KEY_GAME_SHADER_PRESET + gameId, preset?.id)
+    }
+
+    fun gameAspectPreset(gameId: String): cl.gakuto.kizuna.launch.RetroAspectPreset? {
+        if (gameId.isBlank()) return null
+        return cl.gakuto.kizuna.launch.RetroAspectPreset.fromIdOrNull(
+            settingsStore.getString(KEY_GAME_ASPECT_PRESET + gameId, null),
+        )
+    }
+
+    fun setGameAspectPreset(gameId: String, preset: cl.gakuto.kizuna.launch.RetroAspectPreset?) {
+        if (gameId.isBlank()) return
+        settingsStore.putString(KEY_GAME_ASPECT_PRESET + gameId, preset?.id)
+    }
+
+    fun resolveVideoProfile(gameId: String, systemId: String): cl.gakuto.kizuna.launch.ResolvedRetroVideoProfile {
+        val gameShader = gameShaderPreset(gameId)
+        val platformShader = platformShaderPreset(systemId)
+        // Only an explicit choice in OZ overrides RetroArch; otherwise its per-core preset rules.
+        val globalShader = if (settingsStore.contains(KEY_OVERLAY_SHADER_PRESET)) retroShaderPreset else null
+        val shader = gameShader ?: platformShader ?: globalShader ?: retroShaderPreset
+        val shaderFromOz = gameShader != null || platformShader != null || globalShader != null
+        val shaderSource = when {
+            gameShader != null -> "Juego"
+            platformShader != null -> "Plataforma"
+            globalShader != null -> "Global"
+            else -> "RetroArch"
+        }
+
+        val gameAspect = gameAspectPreset(gameId)
+        val platformAspect = platformAspectPreset(systemId)
+        val aspect = gameAspect ?: platformAspect ?: retroAspectPreset
+        val aspectSource = when {
+            gameAspect != null -> "Juego"
+            platformAspect != null -> "Plataforma"
+            else -> "Global"
+        }
+
+        return cl.gakuto.kizuna.launch.ResolvedRetroVideoProfile(
+            shader = shader,
+            aspect = aspect,
+            shaderSource = shaderSource,
+            aspectSource = aspectSource,
+            shaderFromOz = shaderFromOz,
+        )
+    }
 
     var overlayBackdropOpacity: Float
         get() = settingsStore.getString(KEY_OVERLAY_BACKDROP_OPACITY, "0.80")?.toFloatOrNull()?.coerceIn(0.55f, 0.96f) ?: 0.80f
@@ -544,10 +714,6 @@ class AppPreferences(context: Context) {
     var overlayAutoPause: Boolean
         get() = settingsStore.getBoolean(KEY_OVERLAY_AUTO_PAUSE, true)
         set(value) = settingsStore.putBoolean(KEY_OVERLAY_AUTO_PAUSE, value)
-
-    var overlayTouchPillVisible: Boolean
-        get() = settingsStore.getBoolean(KEY_OVERLAY_TOUCH_PILL, true)
-        set(value) = settingsStore.putBoolean(KEY_OVERLAY_TOUCH_PILL, value)
 
     /** Active UI & translation language (ES, EN, ZH, JA, DE, FR). */
     var appLanguage: AppLanguage
@@ -559,14 +725,71 @@ class AppPreferences(context: Context) {
         get() = settingsStore.getString(KEY_CUSTOM_LOADING_GIF_URI, null)?.takeIf { it.isNotBlank() }
         set(value) = settingsStore.putString(KEY_CUSTOM_LOADING_GIF_URI, value?.trim()?.takeIf { it.isNotBlank() })
 
-    /** Overlay collapsed handle mode: DISCREET (default edge tab), HIDDEN (notification/hotkey only), PILL (full badge). */
-    var overlayPillMode: String
-        get() = settingsStore.getString(KEY_OVERLAY_PILL_MODE, "DISCREET").orEmpty().ifBlank { "DISCREET" }
-        set(value) = settingsStore.putString(KEY_OVERLAY_PILL_MODE, value.trim())
+    /** Side of the screen the floating OZ button snaps to: true = left, false = right. */
+    var overlayButtonOnLeft: Boolean
+        get() = settingsStore.getBoolean(KEY_OVERLAY_BUTTON_LEFT, false)
+        set(value) = settingsStore.putBoolean(KEY_OVERLAY_BUTTON_LEFT, value)
+
+    /** Vertical position of the floating OZ button as a fraction of the free screen height. */
+    var overlayButtonY: Float
+        get() = settingsStore.getString(KEY_OVERLAY_BUTTON_Y, "0.30")?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 0.30f
+        set(value) = settingsStore.putString(KEY_OVERLAY_BUTTON_Y, value.coerceIn(0f, 1f).toString())
+
+    /** Per-orientation floating OZ button memory (Antigravity Signature). */
+    fun overlayButtonOnLeftFor(landscape: Boolean): Boolean {
+        val key = if (landscape) KEY_OVERLAY_BUTTON_LEFT_LAND else KEY_OVERLAY_BUTTON_LEFT_PORT
+        return if (settingsStore.contains(key)) settingsStore.getBoolean(key, false) else overlayButtonOnLeft
+    }
+
+    fun overlayButtonYFor(landscape: Boolean): Float {
+        val key = if (landscape) KEY_OVERLAY_BUTTON_Y_LAND else KEY_OVERLAY_BUTTON_Y_PORT
+        return settingsStore.getString(key, null)?.toFloatOrNull()?.coerceIn(0f, 1f) ?: overlayButtonY
+    }
+
+    fun saveOverlayButtonPositionFor(landscape: Boolean, onLeft: Boolean, yFraction: Float) {
+        val clamped = yFraction.coerceIn(0f, 1f)
+        overlayButtonOnLeft = onLeft
+        overlayButtonY = clamped
+        val leftKey = if (landscape) KEY_OVERLAY_BUTTON_LEFT_LAND else KEY_OVERLAY_BUTTON_LEFT_PORT
+        val yKey = if (landscape) KEY_OVERLAY_BUTTON_Y_LAND else KEY_OVERLAY_BUTTON_Y_PORT
+        settingsStore.putBoolean(leftKey, onLeft)
+        settingsStore.putString(yKey, clamped.toString())
+    }
+
+    /**
+     * Opacity of the floating OZ button after a few seconds untouched. It never goes below
+     * [OVERLAY_BUTTON_MIN_IDLE_ALPHA]: the button is the way into the menu, so it can't vanish.
+     */
+    var overlayButtonIdleAlpha: Float
+        get() = settingsStore.getString(KEY_OVERLAY_BUTTON_IDLE_ALPHA, "0.45")?.toFloatOrNull()
+            ?.coerceIn(OVERLAY_BUTTON_MIN_IDLE_ALPHA, 1f) ?: 0.45f
+        set(value) = settingsStore.putString(KEY_OVERLAY_BUTTON_IDLE_ALPHA, value.coerceIn(OVERLAY_BUTTON_MIN_IDLE_ALPHA, 1f).toString())
+
+    /**
+     * Last real evidence about RetroArch's command port: "ok" (GET_STATUS answered during a game)
+     * or "not_listening" (it never answered). Null until a game has been played with OZ.
+     */
+    var retroArchCommandsLastResult: String?
+        get() = settingsStore.getString(KEY_RA_COMMANDS_LAST_RESULT, null)?.takeIf { it.isNotBlank() }
+        set(value) = settingsStore.putString(KEY_RA_COMMANDS_LAST_RESULT, value)
+
+    /** When [retroArchCommandsLastResult] was recorded (epoch millis), 0 if never. */
+    var retroArchCommandsLastCheckedAt: Long
+        get() = settingsStore.getString(KEY_RA_COMMANDS_LAST_AT, null)?.toLongOrNull() ?: 0L
+        set(value) = settingsStore.putString(KEY_RA_COMMANDS_LAST_AT, value.toString())
+
+    fun recordRetroArchCommands(answered: Boolean, now: Long = System.currentTimeMillis()) {
+        retroArchCommandsLastResult = if (answered) RA_COMMANDS_OK else RA_COMMANDS_NOT_LISTENING
+        retroArchCommandsLastCheckedAt = now
+    }
 
     var onboardingCompleted: Boolean
         get() = settingsStore.getBoolean(KEY_ONBOARDING_COMPLETED, false)
         set(value) = settingsStore.putBoolean(KEY_ONBOARDING_COMPLETED, value)
+
+    var onboardingStep: Int
+        get() = settingsStore.getInt(KEY_ONBOARDING_STEP, 0)
+        set(value) = settingsStore.putInt(KEY_ONBOARDING_STEP, value.coerceAtLeast(0))
 
     fun cachedLogoUrl(gameId: String): String? =
         settingsStore.getString(KEY_CACHED_LOGO_URL + gameId, null)?.takeIf { it.isNotBlank() }
@@ -777,6 +1000,8 @@ class AppPreferences(context: Context) {
         internal const val KEY_HERO_MEDIA_AUDIO = "hero_media_audio_"
         internal const val KEY_SURFACE_PLACEMENT = "surface_placement_"
         internal const val KEY_STEAMGRIDDB_API_KEY = "steamgriddb_api_key"
+        internal const val KEY_RA_USER = "retroachievements_user"
+        internal const val KEY_RA_API_KEY = "retroachievements_api_key"
         internal const val KEY_GAME_ARTWORK_MODE = "game_artwork_mode_"
         internal const val KEY_CUSTOM_ARTWORK_URL = "custom_artwork_url_"
         internal const val KEY_CUSTOM_ARTWORK_URI = "custom_artwork_uri_"
@@ -784,12 +1009,14 @@ class AppPreferences(context: Context) {
         internal const val KEY_SYNCED_ARTWORK_REPO = "synced_artwork_repo_"
         internal const val KEY_SYNCED_ARTWORK_LOCAL_URI = "synced_artwork_local_uri_"
         internal const val KEY_SYNCED_GAME_ICON_LOCAL_URI = "synced_game_icon_local_uri_"
+        internal const val KEY_STEAMGRID_ICONS_CLEARED = "steamgrid_icons_cleared_v1"
         internal const val KEY_STEAMGRIDDB_GAME_ID = "steamgriddb_game_id_"
         internal const val KEY_COLLECTION_ARTWORK_SYNC_RESOLVED = "collection_artwork_sync_resolved_"
         internal const val KEY_COLLECTION_ARTWORK_SYNC_TOTAL = "collection_artwork_sync_total_"
         internal const val KEY_COLLECTION_ARTWORK_SYNC_AT = "collection_artwork_sync_at_"
         internal const val KEY_SOURCE = "authorized_source_"
         internal const val KEY_SOURCE_FILENAME = "authorized_source_filename_"
+        internal const val KEY_MULTIDISC_SOURCES = "multidisc_sources_"
         internal const val KEY_ROMGI_AUTO = "romgi_auto_enabled"
         internal const val KEY_ROMGI_WIFI_ONLY = "romgi_wifi_only"
         internal const val KEY_ROMGI_TORRENTS = "romgi_torrents_enabled"
@@ -803,13 +1030,28 @@ class AppPreferences(context: Context) {
         internal const val KEY_OVERLAY_VIDEO_SIGNAL = "overlay_video_signal"
         internal const val KEY_OVERLAY_SHADER_PRESET = "overlay_shader_preset"
         internal const val KEY_OVERLAY_ASPECT_RATIO = "overlay_aspect_ratio"
+        internal const val KEY_PLATFORM_SHADER_PRESET = "platform_shader_preset_"
+        internal const val KEY_PLATFORM_ASPECT_PRESET = "platform_aspect_preset_"
+        internal const val KEY_GAME_SHADER_PRESET = "game_shader_preset_"
+        internal const val KEY_GAME_ASPECT_PRESET = "game_aspect_preset_"
         internal const val KEY_OVERLAY_BACKDROP_OPACITY = "overlay_backdrop_opacity"
         internal const val KEY_OVERLAY_AUTO_PAUSE = "overlay_auto_pause"
-        internal const val KEY_OVERLAY_TOUCH_PILL = "overlay_touch_pill"
-        internal const val KEY_OVERLAY_PILL_MODE = "overlay_pill_mode"
+        internal const val KEY_OVERLAY_BUTTON_LEFT = "overlay_button_left"
+        internal const val KEY_OVERLAY_BUTTON_Y = "overlay_button_y"
+        internal const val KEY_OVERLAY_BUTTON_LEFT_LAND = "overlay_button_left_land"
+        internal const val KEY_OVERLAY_BUTTON_Y_LAND = "overlay_button_y_land"
+        internal const val KEY_OVERLAY_BUTTON_LEFT_PORT = "overlay_button_left_port"
+        internal const val KEY_OVERLAY_BUTTON_Y_PORT = "overlay_button_y_port"
+        internal const val KEY_OVERLAY_BUTTON_IDLE_ALPHA = "overlay_button_idle_alpha"
+        const val OVERLAY_BUTTON_MIN_IDLE_ALPHA = 0.30f
+        internal const val KEY_RA_COMMANDS_LAST_RESULT = "ra_commands_last_result"
+        internal const val KEY_RA_COMMANDS_LAST_AT = "ra_commands_last_at"
+        const val RA_COMMANDS_OK = "ok"
+        const val RA_COMMANDS_NOT_LISTENING = "not_listening"
         internal const val KEY_CUSTOM_LOADING_GIF_URI = "custom_loading_gif_uri"
         internal const val KEY_APP_LANGUAGE = "app_language"
         internal const val KEY_ONBOARDING_COMPLETED = "oz_onboarding_completed"
+        internal const val KEY_ONBOARDING_STEP = "oz_onboarding_step"
         internal const val KEY_CACHED_LOGO_URL = "cached_logo_url_"
         internal const val KEY_AUTO_LAUNCH_AFTER_DOWNLOAD = "auto_launch_after_download"
         internal const val KEY_FTP_TARGETS_JSON = "ftp_targets_json"

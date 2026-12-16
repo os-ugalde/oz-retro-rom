@@ -175,11 +175,15 @@ internal object InternetArchiveDirectResolver {
                 if (normDoc == wantedNorm) score += 200
                 else if (wantedNorm in normDoc) score += 120
                 else if (wantedTokens.all { it in normDoc }) score += 80
-                if ("chd" in blob && sys in setOf("ps1", "psx", "ps2", "psp", "dreamcast", "dc", "saturn")) score += 90
+                if (("chd" in blob || "pbp" in blob) && sys in setOf("ps1", "psx")) score += 140
+                else if ("chd" in blob && sys in setOf("ps2", "psp", "dreamcast", "dc", "saturn")) score += 90
                 if ("redump" in blob || "no-intro" in blob) score += 40
                 if (score > 0) add(DocCandidate(ident, title, score))
             }
         }.sortedByDescending { it.score }.take(4)
+
+        val isPs1 = sys in setOf("ps1", "psx")
+        var fallbackZipCandidate: ResolvedIaFile? = null
 
         for (doc in docCandidates) {
             val metaUrl = "https://archive.org/metadata/${urlEncodePathSegment(doc.id)}/files"
@@ -252,17 +256,33 @@ internal object InternetArchiveDirectResolver {
             }
 
             val best = fileMatches.sortedWith(
-                compareByDescending<FileCand> { it.titleMatch }
-                    .thenBy { it.regionRank }
-                    .thenBy { it.extRank }
-                    .thenByDescending { "disc 1" in it.name.lowercase(Locale.ROOT) || "disc " !in it.name.lowercase(Locale.ROOT) }
-                    .thenByDescending { it.size },
+                if (isPs1) {
+                    compareByDescending<FileCand> { it.titleMatch >= 100 }
+                        .thenBy {
+                            when (it.name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+                                "chd" -> 0
+                                "pbp" -> 1
+                                "iso" -> 2
+                                else -> 3 + it.extRank
+                            }
+                        }
+                        .thenByDescending { it.titleMatch }
+                        .thenBy { it.regionRank }
+                        .thenByDescending { "disc 1" in it.name.lowercase(Locale.ROOT) || "disc " !in it.name.lowercase(Locale.ROOT) }
+                        .thenByDescending { it.size }
+                } else {
+                    compareByDescending<FileCand> { it.titleMatch }
+                        .thenBy { it.regionRank }
+                        .thenBy { it.extRank }
+                        .thenByDescending { "disc 1" in it.name.lowercase(Locale.ROOT) || "disc " !in it.name.lowercase(Locale.ROOT) }
+                        .thenByDescending { it.size }
+                },
             ).firstOrNull()
 
             if (best != null) {
                 val encodedPath = best.name.split('/').joinToString("/") { urlEncodePathSegment(it) }
                 val downloadUrl = "https://archive.org/download/${urlEncodePathSegment(doc.id)}/$encodedPath"
-                return@withContext ResolvedIaFile(
+                val resolved = ResolvedIaFile(
                     identifier = doc.id,
                     title = doc.title,
                     fileName = best.name.substringAfterLast('/'),
@@ -273,9 +293,15 @@ internal object InternetArchiveDirectResolver {
                     sha1 = best.sha1,
                     crc32 = best.crc32,
                 )
+                val bestExt = resolved.fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                if (isPs1 && bestExt == "zip") {
+                    if (fallbackZipCandidate == null) fallbackZipCandidate = resolved
+                    continue
+                }
+                return@withContext resolved
             }
         }
-        null
+        fallbackZipCandidate
     }
 
     private fun detectRegion(name: String): String {

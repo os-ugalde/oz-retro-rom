@@ -22,7 +22,6 @@ import cl.gakuto.kizuna.data.AppPreferences
 import cl.gakuto.kizuna.data.CollectionSummary
 import cl.gakuto.kizuna.data.GameEntity
 import cl.gakuto.kizuna.data.GameListSpec
-import cl.gakuto.kizuna.data.GameTileStyle
 import cl.gakuto.kizuna.data.LibraryOrigin
 import cl.gakuto.kizuna.data.LibraryRepository
 import cl.gakuto.kizuna.data.OzDatabase
@@ -31,7 +30,6 @@ import cl.gakuto.kizuna.launch.CollectionArtworkSyncManager
 import cl.gakuto.kizuna.launch.CollectionBatchStatus
 import cl.gakuto.kizuna.launch.CollectionBatchTaskStore
 import cl.gakuto.kizuna.launch.CollectionDownloadScheduler
-import cl.gakuto.kizuna.launch.SteamGridDbIconSyncManager
 import cl.gakuto.kizuna.ui.compose.CatalogPreparationUi
 import cl.gakuto.kizuna.ui.compose.CollectionArtworkSyncUi
 import cl.gakuto.kizuna.ui.compose.CollectionDownloadUi
@@ -44,6 +42,7 @@ import cl.gakuto.kizuna.util.TextNormalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -289,19 +288,59 @@ class CatalogDomainHolder(
             }
 
             delay(180)
+            val curatedHits = withContext(Dispatchers.IO) {
+                runCatching {
+                    val sysFilter = when (platform) {
+                        "dc" -> "dreamcast"
+                        "gc" -> "gamecube"
+                        "arcade", "mame" -> "arcade-fbneo"
+                        else -> platform
+                    }
+                    val roomQuery = q.take(6).trim()
+                    val candidates = if (sysFilter.isBlank()) {
+                        repository.searchAll(roomQuery).first()
+                    } else {
+                        repository.searchSystem(sysFilter, roomQuery).first()
+                    }
+                    val mapped = candidates
+                        .filter { it.contentUri.isNullOrBlank() }
+                        .map { g ->
+                            CatalogSearchItem(
+                                id = "oz-curated-${g.id}",
+                                title = g.canonicalTitle ?: g.title,
+                                edition = g.region ?: "Catálogo Oz",
+                                platform = if (platform.isNotBlank()) platform else g.systemId,
+                                filename = "${g.canonicalTitle ?: g.title}.${g.virtualExtension ?: "zip"}",
+                                size = 0L,
+                                exactFullPath = g.id,
+                                provider = "Catálogo Oz",
+                                searchText = "${g.canonicalTitle ?: g.title} ${g.title} ${g.region.orEmpty()}".lowercase(),
+                                thumbnailRepo = g.thumbnailRepo.orEmpty(),
+                                coreId = g.coreId.orEmpty(),
+                                virtualExtension = g.virtualExtension ?: "zip",
+                            )
+                        }
+                    VaultCatalogSearchEngine.bucketRank(
+                        mapped,
+                        q.lowercase(),
+                        q.lowercase().split(Regex("[\\s\\-]+")).filter { it.isNotBlank() },
+                    ).take(12)
+                }.getOrDefault(emptyList())
+            }
             val localHits = withContext(Dispatchers.Default) {
                 VaultCatalogSearchEngine.searchLocal(q, platform, limit = 80)
             }
-            _catalogSearchResults.value = localHits
+            val mergedLocal = VaultCatalogSearchEngine.deduplicateAndPrioritizeDirect(curatedHits + localHits)
+            _catalogSearchResults.value = mergedLocal
 
-            val needsRemote = localHits.size < 12 || platform in setOf("nds", "psp", "dc", "gc", "wii", "ps2", "gb", "gbc", "saturn")
+            val needsRemote = mergedLocal.size < 12 || platform in setOf("nds", "psp", "dc", "gc", "wii", "ps2", "gb", "gbc", "saturn", "ps1")
             if (needsRemote) {
                 _catalogSearching.value = true
                 val remoteHits = runCatching {
                     VaultCatalogSearchEngine.searchOnline(q, platform, pcHubUrlProvider())
                 }.getOrDefault(emptyList())
                 if (isActive) {
-                    _catalogSearchResults.value = (localHits + remoteHits).distinctBy { it.id }
+                    _catalogSearchResults.value = VaultCatalogSearchEngine.deduplicateAndPrioritizeDirect(mergedLocal + remoteHits)
                     _catalogSearching.value = false
                 }
             } else {
@@ -311,12 +350,39 @@ class CatalogDomainHolder(
     }
 
     suspend fun materializeCatalogItem(item: CatalogSearchItem): GameEntity = withContext(Dispatchers.IO) {
+        if (item.id.startsWith("oz-curated-") && item.exactFullPath.isNotBlank()) {
+            repository.game(item.exactFullPath)?.let { return@withContext it }
+        }
         val resolved = VaultCatalogSearchEngine.resolveRemoteSourceIfNeeded(item)
         val prototype = VaultCatalogSearchEngine.toGameEntity(resolved)
         val entity = repository.ensureGameForCatalogLaunch(prototype)
         if (entity.contentUri.isNullOrBlank()) {
-            VaultCatalogSearchEngine.toAuthorizedSource(resolved)?.let { src ->
-                preferences.setAuthorizedSource(entity.id, src)
+            if (item.discItems.size >= 2) {
+                val discSources = item.discItems.mapNotNull { discItem ->
+                    val discResolved = VaultCatalogSearchEngine.resolveRemoteSourceIfNeeded(discItem)
+                    val mirror = if (discResolved.archiveUrl.isBlank()) {
+                        VaultCatalogSearchEngine.findDirectHttpMirror(discResolved.filename.substringBeforeLast('.'), discResolved.platform)
+                    } else {
+                        null
+                    }
+                    mirror ?: VaultCatalogSearchEngine.toAuthorizedSource(discResolved)
+                }
+                if (discSources.size >= 2) {
+                    preferences.setMultiDiscSources(entity.id, discSources)
+                    preferences.setAuthorizedSource(entity.id, discSources.first())
+                } else {
+                    discSources.firstOrNull()?.let { preferences.setAuthorizedSource(entity.id, it) }
+                }
+            } else {
+                val directMirror = if (resolved.archiveUrl.isBlank()) {
+                    VaultCatalogSearchEngine.findDirectHttpMirror(prototype.canonicalTitle ?: prototype.title, item.platform)
+                } else {
+                    null
+                }
+                val chosenSource = directMirror ?: VaultCatalogSearchEngine.toAuthorizedSource(resolved)
+                chosenSource?.let { src ->
+                    preferences.setAuthorizedSource(entity.id, src)
+                }
             }
         }
         entity
@@ -547,40 +613,24 @@ class CatalogDomainHolder(
     fun syncSelectedCollectionArtwork() {
         val id = _selectedCollectionId.value ?: return
         if (_artworkSyncUi.value.running) return
-        val compactIcons = preferences.gameTileStyle == GameTileStyle.COMPACT_ICON
         scope.launch {
             _artworkSyncUi.value = CollectionArtworkSyncUi(
                 running = true,
-                stage = if (compactIcons) "Preparando SteamGridDB…" else "Preparando artwork…",
+                stage = "Preparando artwork…",
             )
             runCatching {
-                if (compactIcons) {
-                    val result = SteamGridDbIconSyncManager(application, preferences, database).sync(id) { progress ->
-                        _artworkSyncUi.value = CollectionArtworkSyncUi(
-                            running = true,
-                            stage = progress.stage,
-                            gameTitle = progress.gameTitle,
-                            completed = progress.completed,
-                            total = progress.total,
-                            resolved = progress.resolved,
-                            missing = progress.missing,
-                        )
-                    }
-                    Triple(result.total, result.resolved, result.missing)
-                } else {
-                    val result = CollectionArtworkSyncManager(application, preferences, database).sync(id) { progress ->
-                        _artworkSyncUi.value = CollectionArtworkSyncUi(
-                            running = true,
-                            stage = progress.stage,
-                            gameTitle = progress.gameTitle,
-                            completed = progress.completed,
-                            total = progress.total,
-                            resolved = progress.resolved,
-                            missing = progress.missing,
-                        )
-                    }
-                    Triple(result.total, result.resolved, result.missing)
+                val result = CollectionArtworkSyncManager(application, preferences, database).sync(id) { progress ->
+                    _artworkSyncUi.value = CollectionArtworkSyncUi(
+                        running = true,
+                        stage = progress.stage,
+                        gameTitle = progress.gameTitle,
+                        completed = progress.completed,
+                        total = progress.total,
+                        resolved = progress.resolved,
+                        missing = progress.missing,
+                    )
                 }
+                Triple(result.total, result.resolved, result.missing)
             }.onSuccess { result ->
                 val (total, resolved, missing) = result
                 _artworkSyncUi.value = CollectionArtworkSyncUi(
@@ -591,7 +641,7 @@ class CatalogDomainHolder(
                     missing = missing,
                     syncedAt = System.currentTimeMillis(),
                 )
-                val label = if (compactIcons) "SteamGridDB" else "Artwork Libretro"
+                val label = "Artwork Libretro"
                 messages.emit("$label: $resolved/$total imágenes disponibles${if (missing > 0) " · $missing sin coincidencia" else ""}")
             }.onFailure { error ->
                 _artworkSyncUi.value = CollectionArtworkSyncUi()
@@ -602,12 +652,10 @@ class CatalogDomainHolder(
 
     fun syncAllArtwork(includePcHub: Boolean = true) {
         if (_artworkSyncUi.value.running) return
-        val useSteamGrid = preferences.gameTileStyle == GameTileStyle.COMPACT_ICON &&
-            preferences.steamGridDbApiKey.trim().isNotBlank()
         scope.launch {
             _artworkSyncUi.value = CollectionArtworkSyncUi(
                 running = true,
-                stage = if (useSteamGrid) "Escaneando iconos SteamGridDB…" else "Buscando carátulas faltantes…",
+                stage = "Buscando carátulas faltantes…",
             )
             runCatching {
                 val targetGames = withContext(Dispatchers.IO) {
@@ -617,20 +665,7 @@ class CatalogDomainHolder(
                     if (pool.isNotEmpty()) pool else repository.moodCandidatesOnce().take(60)
                 }
                 require(targetGames.isNotEmpty()) { "No hay juegos indexados todavía para sincronizar carátulas." }
-                val res = if (useSteamGrid) {
-                    val out = SteamGridDbIconSyncManager(application, preferences, database).syncGames(targetGames) { progress ->
-                        _artworkSyncUi.value = CollectionArtworkSyncUi(
-                            running = true,
-                            stage = progress.stage,
-                            gameTitle = progress.gameTitle,
-                            completed = progress.completed,
-                            total = progress.total,
-                            resolved = progress.resolved,
-                            missing = progress.missing,
-                        )
-                    }
-                    Triple(out.total, out.resolved, out.missing)
-                } else {
+                val res = run {
                     val out = CollectionArtworkSyncManager(application, preferences, database).syncGames(
                         games = targetGames,
                         onlyMissing = true,

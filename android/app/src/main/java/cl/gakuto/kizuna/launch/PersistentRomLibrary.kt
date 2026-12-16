@@ -198,13 +198,51 @@ class PersistentRomLibrary(
             "La carpeta ROMs seleccionada no permite escritura. Vuelve a elegirla en Configuración."
         }
 
-        val destination = if (systemSpecificTree != null) {
+        val baseDestination = if (systemSpecificTree != null) {
             selectedRoot
         } else {
             val folderName = safeFolderName(game.platform.ifBlank { game.systemId })
             selectedRoot.findFile(folderName)?.takeIf { it.isDirectory }
                 ?: selectedRoot.createDirectory(folderName)
                 ?: error("No pude crear la carpeta $folderName dentro de la biblioteca ROMs.")
+        }
+
+        // If prepared is a PS1 .cue descriptor with companion .bin tracks in the same folder,
+        // persist all referenced .bin tracks into a dedicated game subfolder alongside the .cue.
+        val cueCompanions = if (prepared.extension.equals("cue", ignoreCase = true)) {
+            val parent = prepared.parentFile
+            if (parent != null && parent.isDirectory) {
+                val refs = runCatching { RomArchivePreparer.parseCueReferencedFiles(prepared.readText()) }.getOrDefault(emptyList())
+                refs.mapNotNull { ref ->
+                    File(parent, ref).takeIf { it.isFile && it.length() > 0L }
+                }.ifEmpty {
+                    parent.listFiles()?.filter { it.isFile && it.extension.equals("bin", ignoreCase = true) && it.length() > 0L }.orEmpty()
+                }
+            } else {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+
+        val destination = if (cueCompanions.isNotEmpty()) {
+            val bundleFolder = safeFolderName(prepared.nameWithoutExtension.ifBlank { game.title })
+            val subDir = baseDestination.findFile(bundleFolder)?.takeIf { it.isDirectory }
+                ?: baseDestination.createDirectory(bundleFolder)
+                ?: error("No pude crear la subcarpeta $bundleFolder para las pistas del disco.")
+            for (companion in cueCompanions) {
+                val compName = safeFileName(companion.name)
+                val existingComp = subDir.findFile(compName)?.takeIf { it.isFile }
+                if (existingComp == null || existingComp.length() != companion.length()) {
+                    existingComp?.delete()
+                    val compDoc = subDir.createFile(mimeType(compName), compName)
+                        ?: error("No pude guardar la pista $compName del disco PS1.")
+                    writePreparedDurably(compDoc.uri, companion)
+                }
+            }
+            subDir
+        } else {
+            baseDestination
         }
 
         val fileName = safeFileName(prepared.name.ifBlank { "${game.title}.${game.virtualExtension}" })
@@ -544,6 +582,42 @@ class PersistentRomLibrary(
         }
         database.gameDao().updateLocalState(gameId, null, cl.gakuto.kizuna.data.LibraryOrigin.NONE.name)
         return null
+    }
+
+    /** One track file a stored `.cue` needs next to it (found in the folder [persist] wrote it to). */
+    data class CueTrack(val displayName: String, val uri: Uri, val bytes: Long)
+
+    /**
+     * The `.bin` tracks referenced by a stored `.cue`. [persist] keeps them in a game subfolder
+     * next to the cue but does not record them, so whoever copies the game elsewhere (FTP) must
+     * find them here. Empty when [stored] is not a cue or a track is missing.
+     */
+    suspend fun cueTracks(game: GameEntity, stored: StoredRom): List<CueTrack> = withContext(Dispatchers.IO) {
+        if (!stored.displayName.endsWith(".cue", ignoreCase = true)) return@withContext emptyList()
+        val cueText = runCatching {
+            resolver.openInputStream(stored.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+        }.getOrNull() ?: return@withContext emptyList()
+        val refs = RomArchivePreparer.parseCueReferencedFiles(cueText)
+        if (refs.isEmpty()) return@withContext emptyList()
+        val root = DocumentFile.fromTreeUri(appContext, stored.treeUri) ?: return@withContext emptyList()
+        val base = if (preferences.systemRomTreeUri(game.systemId) == stored.treeUri) root else
+            root.findFile(safeFolderName(game.platform.ifBlank { game.systemId }))?.takeIf { it.isDirectory } ?: root
+        val folders = CueBundleLocator.bundleFolders(
+            context = appContext,
+            treeUri = stored.treeUri,
+            cueUri = stored.uri,
+            cueDisplayName = stored.displayName,
+            gameTitle = game.title,
+            baseDirs = emptyList(),
+        ) + CueBundleLocator.folderNameCandidates(stored.displayName, game.title)
+            .mapNotNull { name -> base.findFile(name)?.takeIf { it.isDirectory } }
+        // The folder that holds every referenced track wins; a partial match is not a disc.
+        folders.distinctBy { it.uri }.firstNotNullOfOrNull { bundle ->
+            refs.map { ref ->
+                val doc = bundle.findFile(safeFileName(ref))?.takeIf { it.isFile } ?: return@firstNotNullOfOrNull null
+                CueTrack(displayName = doc.name ?: ref, uri = doc.uri, bytes = doc.length())
+            }
+        } ?: emptyList()
     }
 
     private fun canRead(uri: Uri): Boolean = runCatching {

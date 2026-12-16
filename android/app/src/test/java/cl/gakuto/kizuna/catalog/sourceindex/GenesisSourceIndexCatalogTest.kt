@@ -38,7 +38,7 @@ class GenesisSourceIndexCatalogTest {
         assertSame(GenesisSourceIndexCatalog, SourceIndexCatalogs.forSystem("genesis"))
         assertNull(SourceIndexCatalogs.forSystem("sega-32x"))
         assertSame(GenesisSourceIndexCatalog, SourceIndexCatalogs.acquisitionForProjection(projection))
-        assertEquals(UnresolvedGameSourceRoute.SOURCE_INDEX, SourceIndexCatalogs.unresolvedSourceRoute(projection, romgiEnabled = true))
+        assertEquals(UnresolvedGameSourceRoute.SOURCE_INDEX, SourceIndexCatalogs.unresolvedSourceRoute(projection, autoEnabled = true))
     }
 
     @Test fun exact240pProgramCandidateResolvesWithoutPayloadAccess() {

@@ -75,8 +75,10 @@ fun OzActivityFloatingSheet(
     val activeInline = remember(inlineDownloads) {
         inlineDownloads.values.filter { it.active }
     }
+    // Finished sends stay here (with their result) until cleared in the FTP screen, so a
+    // failure is never lost when the send dialog is closed.
     val activeFtp = remember(ftpJobs) {
-        ftpJobs.filter { it.state == FtpTransferState.QUEUED || it.state == FtpTransferState.UPLOADING }
+        ftpJobs.filter { it.state != FtpTransferState.CANCELLED }
     }
     val hasActiveWork = activeInline.isNotEmpty() ||
         downloadUi.running ||
@@ -112,7 +114,11 @@ fun OzActivityFloatingSheet(
         isApplyingPatch -> "Aplicando traducción…" to 0.5f
         activeFtp.isNotEmpty() -> {
             val first = activeFtp.first()
-            "FTP → ${first.targetName}: ${first.title} (${first.progressPct}%)" to (first.progressPct / 100f)
+            if (first.state == FtpTransferState.QUEUED || first.state == FtpTransferState.UPLOADING) {
+                "FTP → ${first.targetName}: ${first.title} (${first.progressPct}%)" to (first.progressPct / 100f)
+            } else {
+                "FTP → ${first.targetName}: ${first.message}" to 1f
+            }
         }
         else -> {
             val p = if (catalogPreparation.totalSystems > 0) {
@@ -289,7 +295,7 @@ fun OzActivityFloatingSheet(
                         title = "FTP · ${job.title} → ${job.targetName}",
                         subtitle = "${job.message} (${job.progressPct}%)",
                         progress = (job.progressPct / 100f).coerceIn(0f, 1f),
-                        accent = OzColors.AccentSecondary,
+                        accent = if (job.state == FtpTransferState.ERROR || job.state == FtpTransferState.UNVERIFIED) OzColors.Warning else OzColors.AccentSecondary,
                     )
                 }
                 if (ftpJobs.isNotEmpty()) {

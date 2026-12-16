@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -103,9 +104,7 @@ fun OzSearchAddScreen(
     var moodRollOffset by remember { mutableStateOf(0) }
     val favoriteIds = remember(favorites) { favorites.mapTo(hashSetOf()) { it.id } }
 
-    LaunchedEffect(focusCommand) {
-        if (focusCommand > 0) runCatching { focusRequester.requestFocus() }
-    }
+    // Do not auto-open IME on gamepad navigation into Search; user opens keyboard explicitly via A or touch.
     LaunchedEffect(Unit) {
         if (moodPicks.isEmpty()) viewModel.rollMoodPicks(GameMood.QUICK, 0)
     }
@@ -142,7 +141,8 @@ fun OzSearchAddScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(OzColors.Bg),
+            .background(OzColors.Bg)
+            .imePadding(),
     ) {
         val wide = maxWidth >= 780.dp
 
@@ -310,7 +310,7 @@ fun OzSearchAddScreen(
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = OzColors.AccentPrimary)
-                        Text("Consultando índice MiNERVA…", style = OzTypography.meta, color = OzColors.AccentPrimary)
+                        Text("Buscando en Catálogo, MiNERVA y Myrient…", style = OzTypography.meta, color = OzColors.AccentPrimary)
                     }
                 }
             }
@@ -337,7 +337,11 @@ fun OzSearchAddScreen(
                     SearchHorizontalRow(
                         title = item.title,
                         platformLabel = meta.shortLabel,
-                        subtitle = "${item.provider} · ${formatCatalogSize(item.size)}",
+                        subtitle = listOfNotNull(
+                            item.provider,
+                            item.edition.takeIf { it.isNotBlank() && !it.equals(item.provider, ignoreCase = true) },
+                            formatCatalogSize(item.size).takeIf { item.size > 0L },
+                        ).joinToString(" · "),
                         candidates = coverCandidates,
                         systemId = item.platform,
                         isFavorite = false,

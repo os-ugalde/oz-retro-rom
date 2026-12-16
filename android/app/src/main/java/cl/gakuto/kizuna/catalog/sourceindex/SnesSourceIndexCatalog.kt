@@ -29,7 +29,7 @@ internal data class SourceIndexCatalogPage(
     val exhausted: Boolean,
 )
 
-internal enum class UnresolvedGameSourceRoute { SOURCE_INDEX, ROMGI, SOURCE_REQUIRED }
+internal enum class UnresolvedGameSourceRoute { SOURCE_INDEX, AUTOMATIC, SOURCE_REQUIRED }
 
 internal data class SourceIndexCatalogConfig(
     val platformId: String,
@@ -170,9 +170,9 @@ internal open class CartridgeSourceIndexCatalog(private val config: SourceIndexC
 
     fun acquisitionEnabled(game: GameEntity): Boolean = isProjection(game) && config.acquisitionEnabled
 
-    internal fun unresolvedSourceRoute(game: GameEntity, romgiEnabled: Boolean): UnresolvedGameSourceRoute = when {
+    internal fun unresolvedSourceRoute(game: GameEntity, autoEnabled: Boolean): UnresolvedGameSourceRoute = when {
         isProjection(game) -> UnresolvedGameSourceRoute.SOURCE_INDEX
-        romgiEnabled -> UnresolvedGameSourceRoute.ROMGI
+        autoEnabled -> UnresolvedGameSourceRoute.AUTOMATIC
         else -> UnresolvedGameSourceRoute.SOURCE_REQUIRED
     }
 
@@ -340,10 +340,10 @@ internal object SourceIndexCatalogs {
     fun acquisitionForProjection(game: GameEntity): CartridgeSourceIndexCatalog? = forProjection(game)
         ?.takeIf { it.acquisitionEnabled(game) }
 
-    fun unresolvedSourceRoute(game: GameEntity, romgiEnabled: Boolean): UnresolvedGameSourceRoute = when {
+    fun unresolvedSourceRoute(game: GameEntity, autoEnabled: Boolean): UnresolvedGameSourceRoute = when {
         acquisitionForProjection(game) != null -> UnresolvedGameSourceRoute.SOURCE_INDEX
         forProjection(game) != null -> UnresolvedGameSourceRoute.SOURCE_REQUIRED
-        romgiEnabled -> UnresolvedGameSourceRoute.ROMGI
+        autoEnabled -> UnresolvedGameSourceRoute.AUTOMATIC
         else -> UnresolvedGameSourceRoute.SOURCE_REQUIRED
     }
 }

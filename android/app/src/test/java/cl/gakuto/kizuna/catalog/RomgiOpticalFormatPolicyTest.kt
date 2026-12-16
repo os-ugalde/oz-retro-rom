@@ -19,4 +19,17 @@ class RomgiOpticalFormatPolicyTest {
             assertFalse(format in RomgiCatalog.UNSUPPORTED_MULTI_FILE_DISC_FORMATS)
         }
     }
+
+    @Test
+    fun singleDiscCueBinIsAcceptedOnlyWhereOzPersistsTheWholeDisc() {
+        listOf("ps1", "scd", "tgcd", "pcfx", "sat", "dc").forEach { platform ->
+            assertFalse(platform, RomgiCatalog.rejectsDiscFormat(platform, "bin/cue", multiDisc = false))
+            // Multi-disc CUE/BIN editions still can't become one playable set.
+            assertTrue(platform, RomgiCatalog.rejectsDiscFormat(platform, "bin/cue", multiDisc = true))
+            assertTrue(platform, RomgiCatalog.rejectsDiscFormat(platform, "gdi", multiDisc = false))
+            assertTrue(platform, RomgiCatalog.rejectsDiscFormat(platform, "bin", multiDisc = false))
+        }
+        assertTrue(RomgiCatalog.rejectsDiscFormat("ps2", "bin/cue", multiDisc = false))
+        assertFalse(RomgiCatalog.rejectsDiscFormat("scd", "chd", multiDisc = true))
+    }
 }

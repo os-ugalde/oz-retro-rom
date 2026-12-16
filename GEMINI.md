@@ -26,6 +26,9 @@ Monorepo de **OZ Retro ROM** (`F:\OzretroRom`). Sigue una arquitectura modular p
 - **Capturas visuales Roborazzi:** `cd android && .\gradlew.bat recordRoborazziDebug --no-daemon`
 - **Tests Python:** `cd python-hub && pytest`
 
+## Publicación en Google Drive por Sprint
+- Al finalizar cada sprint con build en verde, subir la APK compilada (`app-debug.apk` renombrada con el sprint) y su archivo `.md` de cambios a Google Drive dentro de la carpeta del proyecto `OzretroRom` (`1gF7B4CunoN60QSTlilGbfSmVp6wULXQ1`) → subcarpeta `APK-Sprints/<Sprint>/`, para acceso remoto desde el teléfono.
+
 ## Contexto Bajo Demanda (Progressive Disclosure)
 No cargues documentación extensa por defecto. Lee estos recursos solo cuando la tarea lo requiera:
 - **Auditoría visual / UI / Compose:** Activa el skill `oz-ui-auditor` (incluye la guía de composición visual).

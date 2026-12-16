@@ -24,6 +24,8 @@ import cl.gakuto.kizuna.data.OzDatabase
 import cl.gakuto.kizuna.data.SeedLoader
 import cl.gakuto.kizuna.hub.GameVaultHubClient
 import cl.gakuto.kizuna.launch.SessionCleanupWorker
+import cl.gakuto.kizuna.sagas.SagasRepository
+import cl.gakuto.kizuna.util.ArtworkResolver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,8 +73,11 @@ class OzApplication : Application(), SingletonImageLoader.Factory {
             },
         )
         appScope.launch {
+            SagasRepository.preload()
+            prefs.localArtworkTreeUri?.let { ArtworkResolver.warmLocalIndexAsync(this@OzApplication, it) }
             SeedLoader(this@OzApplication, database).seedIfNeeded()
             LegacyDataMigrator(this@OzApplication, database).migrateIfNeeded()
+            runCatching { cl.gakuto.kizuna.util.SteamGridIconCleanup.runOnce(this@OzApplication, prefs) }
             val upgrades = getSharedPreferences(UPGRADE_PREFS, MODE_PRIVATE)
             if (upgrades.getInt(KEY_GBA_SEMANTIC_REPAIR, 0) < GBA_SEMANTIC_REPAIR_VERSION) {
                 database.gameDao().clearLegacyGbaLaunchValidation()

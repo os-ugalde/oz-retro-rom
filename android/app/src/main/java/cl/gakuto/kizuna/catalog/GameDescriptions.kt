@@ -77,34 +77,138 @@ object GameDescriptions {
         return "Título de $genrePart para ${game.platform}$yearPart$regionPart. Listo en Game Vault para descargar, parchear al español o ejecutar en RetroArch."
     }
 
+    private val PLATFORM_TOKENS: Map<String, List<String>> = mapOf(
+        "ps1" to listOf("playstation", "ps1", "psx"),
+        "psx" to listOf("playstation", "ps1", "psx"),
+        "ps2" to listOf("playstation 2", "ps2"),
+        "psp" to listOf("playstation portable", "psp"),
+        "nes" to listOf("nintendo entertainment system", "nes", "famicom"),
+        "snes" to listOf("super nintendo", "snes", "super famicom"),
+        "n64" to listOf("nintendo 64", "n64"),
+        "gc" to listOf("gamecube"),
+        "gamecube" to listOf("gamecube"),
+        "gb" to listOf("game boy"),
+        "gbc" to listOf("game boy color", "gbc"),
+        "gba" to listOf("game boy advance", "gba"),
+        "nds" to listOf("nintendo ds", "nds"),
+        "genesis" to listOf("mega drive", "genesis"),
+        "md" to listOf("mega drive", "genesis"),
+        "dreamcast" to listOf("dreamcast"),
+        "dc" to listOf("dreamcast"),
+        "saturn" to listOf("sega saturn", "saturn"),
+        "gg" to listOf("game gear"),
+        "game-gear" to listOf("game gear"),
+        "arcade" to listOf("arcade", "recreativa", "neo geo", "capcom", "konami"),
+        "fbneo" to listOf("arcade", "recreativa", "neo geo", "capcom", "konami"),
+        "arcade-fbneo" to listOf("arcade", "recreativa", "neo geo", "capcom", "konami"),
+    )
+
+    private val EXCLUSIVE_CROSS_PLATFORM_MARKERS: Map<String, List<String>> = mapOf(
+        "gbc" to listOf("game boy color"),
+        "gba" to listOf("game boy advance"),
+        "nds" to listOf("nintendo ds"),
+        "3ds" to listOf("nintendo 3ds"),
+        "gg" to listOf("game gear"),
+        "ps1" to listOf("playstation"),
+        "ps2" to listOf("playstation 2"),
+        "n64" to listOf("nintendo 64"),
+        "snes" to listOf("super nintendo", "super famicom"),
+        "dreamcast" to listOf("dreamcast"),
+    )
+
+    private val MODERN_PLATFORM_REJECT_MARKERS = listOf(
+        "playstation 3", "playstation 4", "playstation 5",
+        "ps3", "ps4", "ps5",
+        "xbox one", "xbox series", "xbox 360",
+        "nintendo switch", "wii u", "insomniac games",
+    )
+
+    private val PRE_2012_SYSTEMS = setOf(
+        "ps1", "psx", "ps2", "psp", "nes", "snes", "n64", "gc", "gamecube",
+        "gb", "gbc", "gba", "nds", "genesis", "md", "dreamcast", "dc",
+        "saturn", "segacd", "gg", "game-gear", "arcade", "fbneo", "arcade-fbneo",
+    )
+
+    private val MODERN_YEAR_REGEX = Regex("\\b20(1[3-9]|2[0-9])\\b")
+    private val PS1_EXACT_REGEX = Regex("\\bplaystation\\b(?!\\s*[2345]|\\s+portable|\\s+vita)")
+
+    /**
+     * Guards against cross-console metadata pollution (e.g. a PS1 game showing a
+     * PS4 2018 or Game Boy Color synopsis). Returns false when [text] explicitly names
+     * a modern/different platform or post-era year for retro systems.
+     */
+    fun isDescriptionCompatibleWithSystem(text: String, systemId: String): Boolean {
+        val normSys = SagasRepository.normalizeConsoleKey(systemId)
+        val lower = text.lowercase(Locale.ROOT)
+
+        if (normSys in PRE_2012_SYSTEMS) {
+            if (MODERN_PLATFORM_REJECT_MARKERS.any { it in lower }) return false
+            if (MODERN_YEAR_REGEX.containsMatchIn(lower) && normSys != "nds") return false
+        }
+
+        if (normSys == "ps1" || normSys == "psx") {
+            if (PS1_EXACT_REGEX.containsMatchIn(lower) || "\\bps1\\b".toRegex().containsMatchIn(lower) || "\\bpsx\\b".toRegex().containsMatchIn(lower)) {
+                return true
+            }
+            if ("playstation 2" in lower || "\\bps2\\b".toRegex().containsMatchIn(lower)) return false
+        }
+
+        val ownTokens = PLATFORM_TOKENS[normSys].orEmpty()
+        if (normSys != "ps1" && normSys != "psx" && ownTokens.any { lower.contains(it) }) return true
+
+        val conflictingMarkers = EXCLUSIVE_CROSS_PLATFORM_MARKERS
+            .filterKeys { SagasRepository.normalizeConsoleKey(it) != normSys }
+            .values
+            .flatten()
+        return conflictingMarkers.none { lower.contains(it) }
+    }
+
     suspend fun resolve(
         game: GameEntity,
         preferences: AppPreferences,
     ): GameSynopsis = withContext(Dispatchers.IO) {
-        preferences.cachedDescription(game.id)?.let { cached ->
+        val cached = preferences.cachedDescription(game.id)
+            ?.takeIf { isDescriptionCompatibleWithSystem(it, game.systemId) }
+        if (cached != null && !(cached.length <= 345 && cached.endsWith("…"))) {
             return@withContext GameSynopsis(cached, "cache")
         }
         val cleanTitle = SagasRepository.cleanTitle(game.title)
-        lookupCurated(cleanTitle)?.let { desc ->
-            preferences.setCachedDescription(game.id, desc)
-            return@withContext GameSynopsis(desc, "curated-es")
-        }
+        lookupCurated(cleanTitle)
+            ?.takeIf { isDescriptionCompatibleWithSystem(it, game.systemId) }
+            ?.let { desc ->
+                preferences.setCachedDescription(game.id, desc)
+                return@withContext GameSynopsis(desc, "Archivo OZ")
+            }
 
-        // Optional remote Wikipedia summary (HTTPS only)
-        val wiki = fetchWikipediaSummary("es", cleanTitle) ?: fetchWikipediaSummary("en", cleanTitle)
-        if (!wiki.isNullOrBlank()) {
-            preferences.setCachedDescription(game.id, wiki)
-            return@withContext GameSynopsis(wiki, "wikipedia")
+        // Optional remote Wikipedia summary (HTTPS only, ES -> EN, up to ~1600 chars)
+        val wikiEs = fetchWikipediaSummary("es", cleanTitle, game.systemId, game.platform)
+        if (!wikiEs.isNullOrBlank() && isDescriptionCompatibleWithSystem(wikiEs, game.systemId)) {
+            preferences.setCachedDescription(game.id, wikiEs)
+            return@withContext GameSynopsis(wikiEs, "Wikipedia ES")
+        }
+        val wikiEn = fetchWikipediaSummary("en", cleanTitle, game.systemId, game.platform)
+        if (!wikiEn.isNullOrBlank() && isDescriptionCompatibleWithSystem(wikiEn, game.systemId)) {
+            preferences.setCachedDescription(game.id, wikiEn)
+            return@withContext GameSynopsis(wikiEn, "Wikipedia EN")
         }
 
         val fallback = synthesizeFallback(game)
         GameSynopsis(fallback, "local")
     }
 
-    private fun fetchWikipediaSummary(lang: String, cleanTitle: String): String? = runCatching {
+    private fun fetchWikipediaSummary(
+        lang: String,
+        cleanTitle: String,
+        systemId: String,
+        platform: String,
+    ): String? = runCatching {
         if (cleanTitle.length < 3) return@runCatching null
-        val q = URLEncoder.encode(if (lang == "es") "$cleanTitle videojuego" else "$cleanTitle video game", "UTF-8")
-        val searchUrl = URL("https://$lang.wikipedia.org/w/api.php?action=query&list=search&srsearch=$q&format=json&srlimit=2")
+        val platformHint = platform.takeIf { it.isNotBlank() } ?: systemId
+        val q = URLEncoder.encode(
+            if (lang == "es") "$cleanTitle $platformHint videojuego" else "$cleanTitle $platformHint video game",
+            "UTF-8",
+        )
+        val searchUrl = URL("https://$lang.wikipedia.org/w/api.php?action=query&list=search&srsearch=$q&format=json&srlimit=6")
         val searchConn = (searchUrl.openConnection() as HttpURLConnection).apply {
             connectTimeout = 4_000
             readTimeout = 4_000
@@ -127,12 +231,17 @@ object GameDescriptions {
             val looksGame = listOf("videojuego", "video game", "arcade", "nintendo", "sega", "playstation", "super nintendo", "konami", "capcom")
                 .any { it in snippet || it in t.lowercase(Locale.ROOT) }
             val nt = SagasRepository.norm(t).split(' ').toSet()
-            if (looksGame && (normQ intersect nt).isNotEmpty()) {
+            if (looksGame && (normQ intersect nt).isNotEmpty() && isDescriptionCompatibleWithSystem("$t $snippet", systemId)) {
                 chosen = t
                 break
             }
         }
         if (chosen.isBlank()) return@runCatching null
+
+        val longExtract = fetchWikipediaLongExtract(lang, chosen)
+        if (!longExtract.isNullOrBlank() && longExtract.length >= 40 && isDescriptionCompatibleWithSystem(longExtract, systemId)) {
+            return@runCatching if (longExtract.length <= 1600) longExtract else longExtract.take(1596).substringBeforeLast(' ') + "…"
+        }
 
         val slug = URLEncoder.encode(chosen.replace(' ', '_'), "UTF-8").replace("+", "%20")
         val sumConn = (URL("https://$lang.wikipedia.org/api/rest_v1/page/summary/$slug").openConnection() as HttpURLConnection).apply {
@@ -148,7 +257,34 @@ object GameDescriptions {
         }
         val extract = JSONObject(sumBody).optString("extract").trim()
         if (extract.length < 40) return@runCatching null
-        if (extract.length <= 340) extract else extract.take(336).substringBeforeLast(' ') + "…"
+        if (!isDescriptionCompatibleWithSystem(extract, systemId)) return@runCatching null
+        if (extract.length <= 1600) extract else extract.take(1596).substringBeforeLast(' ') + "…"
+    }.getOrNull()
+
+    private fun fetchWikipediaLongExtract(lang: String, pageTitle: String): String? = runCatching {
+        val encoded = URLEncoder.encode(pageTitle, "UTF-8")
+        val url = URL(
+            "https://$lang.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=true&explaintext=true&exchars=1600&titles=$encoded&format=json",
+        )
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 4_500
+            readTimeout = 4_500
+            setRequestProperty("User-Agent", "GameVaultAndroid/0.6.0")
+        }
+        val body = try {
+            if (conn.responseCode !in 200..299) return@runCatching null
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+        val pages = JSONObject(body).optJSONObject("query")?.optJSONObject("pages") ?: return@runCatching null
+        val keys = pages.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val text = pages.optJSONObject(k)?.optString("extract")?.trim().orEmpty()
+            if (text.isNotBlank()) return@runCatching text
+        }
+        null
     }.getOrNull()
 }
 

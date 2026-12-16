@@ -16,12 +16,10 @@ object RomPreparedFileValidator {
         RomPayloadPolicy.requireNotHtml(file, "El archivo preparado")
         RomPreparedPayloadValidator.validate(file, game.systemId)
         if (RomArchivePreparer.needsNativeExtraction(game.systemId, file.extension)) {
-            require(!file.extension.equals("zip", true)) {
-                "El ZIP no pudo convertirse a la ROM nativa requerida por ${game.platform}. Oz detuvo el lanzamiento para proteger el core."
-            }
-            require(!file.extension.equals("7z", true)) {
-                "La fuente disponible está comprimida en 7z. Oz todavía no puede extraer este formato de forma verificada para ${game.platform}; elige otra fuente o un archivo propio."
-            }
+            // ZIP and 7z are extracted by RomArchivePreparer; reaching here means that failed.
+            throw IllegalArgumentException(
+                "El ${file.extension.uppercase()} no pudo convertirse a la ROM nativa requerida por ${game.platform}. Oz detuvo el lanzamiento para proteger el core.",
+            )
         }
         if (game.systemId == "arcade-fbneo" && file.extension.equals("zip", true)) {
             FbneoSupport.expectedArchiveName(game)?.let { expected ->

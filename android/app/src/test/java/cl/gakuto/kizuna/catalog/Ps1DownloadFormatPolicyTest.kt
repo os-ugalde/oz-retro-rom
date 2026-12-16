@@ -19,4 +19,13 @@ class Ps1DownloadFormatPolicyTest {
             assertFalse(Ps1DownloadFormatPolicy.canPrepare("game.$it", "chd"))
         }
     }
+
+    @Test fun aWholeEditionAlsoAcceptsAZipWithCueAndBinTracks() {
+        assertTrue(Ps1DownloadFormatPolicy.canPrepareEdition("game.zip", "bin/cue"))
+        assertTrue(Ps1DownloadFormatPolicy.canPrepareEdition("game.chd", "chd"))
+        assertFalse(Ps1DownloadFormatPolicy.canPrepareEdition("game.bin", "bin/cue"))
+        assertFalse(Ps1DownloadFormatPolicy.canPrepareEdition("game.zip", "gdi"))
+        // Single-source resolution is unchanged: a bin/cue zip stays out there.
+        assertFalse(Ps1DownloadFormatPolicy.canPrepare("game.zip", "bin/cue"))
+    }
 }

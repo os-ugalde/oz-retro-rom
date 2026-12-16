@@ -78,7 +78,7 @@ class OzDatabaseMigration6To7Test {
         }
 
         val migratedDb = Room.databaseBuilder(context, OzDatabase::class.java, dbName)
-            .addMigrations(OzDatabase.MIGRATION_6_7)
+            .addMigrations(OzDatabase.MIGRATION_6_7, OzDatabase.MIGRATION_7_8)
             .allowMainThreadQueries()
             .build()
 
