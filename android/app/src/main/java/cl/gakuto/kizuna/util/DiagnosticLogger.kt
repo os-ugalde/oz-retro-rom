@@ -124,7 +124,7 @@ object DiagnosticLogger {
         logs.drop(MAX_LOGS - 1).forEach { runCatching { it.delete() } }
     }
 
-    private fun sanitize(value: String): String {
+    internal fun sanitize(value: String): String {
         var result = value.replace('\r', ' ').trim()
         val sensitive = Regex(
             "(?i)(token|api[_-]?key|authorization|auth|cookie|password|signature|sig)=([^&\\s]+)",
@@ -147,8 +147,21 @@ object DiagnosticLogger {
             val name = match.value.substringBefore('?').substringAfterLast('/').take(160)
             "<private-path>/${name.ifBlank { "file" }}"
         }
+        // Los diagnósticos se comparten por FileProvider: tampoco deben llevar la red local,
+        // el usuario del equipo ni el número de serie del dispositivo.
+        result = result.replace(PRIVATE_IPV4, "<lan-ip>")
+        result = result.replace(WINDOWS_USER_PATH, "<user-home>")
+        result = result.replace(UNIX_USER_PATH, "<user-home>")
+        result = result.replace(DEVICE_SERIAL) { match -> "${match.groupValues[1]}=<redacted>" }
         return result.take(12_000)
     }
+
+    private val PRIVATE_IPV4 = Regex(
+        """\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b""",
+    )
+    private val WINDOWS_USER_PATH = Regex("""(?i)[A-Z]:[\\/]+Users[\\/]+[^\\/\s"']+""")
+    private val UNIX_USER_PATH = Regex("""(?<![A-Za-z0-9_])/(?:Users|home)/[^/\s"']+""")
+    private val DEVICE_SERIAL = Regex("""(?i)\b(serial(?:no|_number)?|ro\.serialno)\s*[=:]\s*([A-Za-z0-9]{6,})""")
 
     private fun timestamp(): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
         timeZone = TimeZone.getTimeZone("UTC")
