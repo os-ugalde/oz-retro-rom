@@ -1,6 +1,231 @@
 {
   "schema": 1,
-  "generatedUtc": null,
+  "generatedUtc": "2026-12-16T20:10:51.469957+00:00",
   "source": "https://buildbot.libretro.com/nightly/android/latest",
-  "cores": []
+  "cores": [
+    {
+      "abi": "arm64-v8a",
+      "coreName": "a5200_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/a5200_libretro_android.so.zip",
+      "archiveSha256": "c2b5f1c2543f8cc131f10ae947d9522055ab6565f2f0483b33632d291381995f",
+      "librarySha256": "479db6525a62eb5319e70b877f7a6e3a8762cdf3bf415a549f6ef9cb2a133d89"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "bluemsx_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/bluemsx_libretro_android.so.zip",
+      "archiveSha256": "03fdd6ebf1d82d7eae48a841f4c79e5bd8bdcf2a9d4c6c951e805455fcbfc99b",
+      "librarySha256": "f987fb756b9176eb2a80da32ff4ab6ce02fbe1012c85ba649d09df551bed674e"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "dolphin_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/dolphin_libretro_android.so.zip",
+      "archiveSha256": "4af376dff2f009e4d859cd9f60de84b6828332ba5934f341a6b76ab82a3f55c0",
+      "librarySha256": "4068b29c2e3d9147a07676786fb99982ff36ee4efc922d8ffcb2945384f0fe44"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "fbneo_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/fbneo_libretro_android.so.zip",
+      "archiveSha256": "93f5901b542e892e7c2115aa701b2877e4746ee31e9d5ae9119f32b67e67d9a2",
+      "librarySha256": "731cd4096870d708c0949491a743530d2a953b7acc97c435766ac22b56019494"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "flycast_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/flycast_libretro_android.so.zip",
+      "archiveSha256": "f430f224d9dc3ef72342427f6a28a6842402bde7e19977c1ade34a45aec8ff63",
+      "librarySha256": "b9aa06eb4ff6a41f94223fd591519d862396399b25e98998da69c74f279cdb0a"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "gambatte_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/gambatte_libretro_android.so.zip",
+      "archiveSha256": "dfcb5fbe7d6f602afca88447b87aba0ad64d318976a731ff1f032641af0a6132",
+      "librarySha256": "d10b923679f6d117370a7369204fe80d749c8d857b03b30565178d8fcaca8fcc"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "genesis_plus_gx_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/genesis_plus_gx_libretro_android.so.zip",
+      "archiveSha256": "0d7c7f52b40a634e8b7164501a9167841724c6152ad19aa6245a7b336f29d6eb",
+      "librarySha256": "20723c106d23177dc38f69b1415021ed7acec0ac54927dca3cbb0e20937692e1"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "handy_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/handy_libretro_android.so.zip",
+      "archiveSha256": "cfef90b0d89b6e791ffe3c123f997e5e8f4d39d589020e0e7a26a0c779a5a483",
+      "librarySha256": "7b61e69b97499b04f0c8a06dff4352282e2cd2075050897f21044e00ce863af3"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "mednafen_ngp_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_ngp_libretro_android.so.zip",
+      "archiveSha256": "21a54e0555c9941e8a83dabec88bc11a5da938ff255d597fd2975e3a6caf5a46",
+      "librarySha256": "f00e0c5b4915d1d3c0e671aeacfc400dfc4cae018968b50de7212e379421aa47"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "mednafen_pce_fast_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_pce_fast_libretro_android.so.zip",
+      "archiveSha256": "47c19978a532b2a9ed9be104b3b6eaa8490b401462aea359df6aa597475f1abf",
+      "librarySha256": "1e6c2bd185203b652eca55f4b34178ab97f43213532d810efaae2155f37be52b"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "mednafen_pcfx_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_pcfx_libretro_android.so.zip",
+      "archiveSha256": "c6bcf5bdc8cc1b05cb97eeae24b51b43d7e8960be7bc485496fcc03dc7a0f615",
+      "librarySha256": "fa9ab7aa87e91bcadf52aac473de1425367a10ae8142dcf5b05904d02c65b84e"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "mednafen_saturn_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_saturn_libretro_android.so.zip",
+      "archiveSha256": "e0ad866d387276c58a8be11fe3605c38b9c2c7566c3744ea7f1adac9395c4542",
+      "librarySha256": "6137ddcd28e7c312015ba93389a7f13a58630f78b56f78f9a6814486fbe5d371"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "mednafen_vb_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_vb_libretro_android.so.zip",
+      "archiveSha256": "b92f12ff9c18422d1f36c84d41baf3bd57a854aa7c7960bdcd1573fc2d98436f",
+      "librarySha256": "b444d8d0df7642e83621fe60af07b77bcaac2e71306770892f26ae3ce214c8ba"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "mednafen_wswan_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_wswan_libretro_android.so.zip",
+      "archiveSha256": "115cba13d79638d178f4a30a0c409d986dbffc8b01f5bad7ab53ff35a41cba52",
+      "librarySha256": "ffa49f8984a9afc72af507cab13a50a34fd1c22f035e2f35b4120747a69a29b7"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "melonds_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/melonds_libretro_android.so.zip",
+      "archiveSha256": "011bc382809c057811e2e7418a66cdcb1fad3df80a24ffa70863ab26c774776e",
+      "librarySha256": "4fe3b85a39ee804dd22c9602cb36cddfb5752eaf4db11e3dae6391c68bdbcb3d"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "mesen_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mesen_libretro_android.so.zip",
+      "archiveSha256": "8a0997d000694d394f41ea675a9b5c925a54d32d17ede319f7e5e84ddc27c4dc",
+      "librarySha256": "07eb9f3cefa264ce8f4d1b9f0abc3ae4bf3ee2adcfafa64f05ceff42b4b985cc"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "mgba_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mgba_libretro_android.so.zip",
+      "archiveSha256": "63dcfc6beaf6375f533fa81d8b7ed6c7d80973ecb6c4ebfab3b5756661a5d762",
+      "librarySha256": "a1ff030b245016dea59a8cb56d56d7810491af07bc11a1b20ac4dce2908194be"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "mupen64plus_next_gles3_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mupen64plus_next_gles3_libretro_android.so.zip",
+      "archiveSha256": "79f62c9c5842b812924e7807ca1ba272b72cd0a78163a26805d6243e7e11d472",
+      "librarySha256": "41e3733bab6c5cda6e6d883c7599635f2e05285572d6a7e68d8b3f95c5df2815"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "panda3ds_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/panda3ds_libretro_android.so.zip",
+      "archiveSha256": "206b196e51cca652a7349a6e2acbdf7be77d88a42094d68268faa3a02e9f080c",
+      "librarySha256": "fc71fac6a92918faa75925cb08a2a0713cb3b8d028356efb7c0d9122fe0d083b"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "pcsx_rearmed_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/pcsx_rearmed_libretro_android.so.zip",
+      "archiveSha256": "89293a0388f7db631a54b8f0a0a881eb1affaf98b19c49453f0354bb583d1cde",
+      "librarySha256": "e76dbbfe786b25d1ea43cf7aa6f85d533267949714ce3f1fee4d5794bc7b5550"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "picodrive_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/picodrive_libretro_android.so.zip",
+      "archiveSha256": "e6fda4f3610843fba32e98d143beaf37e1c51bd159a0b8d05c6c39f833c0fbdb",
+      "librarySha256": "92d28b94fd9381a9dea670e57d58a0f3252a99d0ffde8d310add41f81f90a4fd"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "play_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/play_libretro_android.so.zip",
+      "archiveSha256": "a25bb35c732b14fb59debffc241ed922a870c39f7b12e88993acb3cdbb6a1407",
+      "librarySha256": "98e098148056c5c190679a3661bffdd1cce1bdf2117653623ef37b823c4762a2"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "pokemini_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/pokemini_libretro_android.so.zip",
+      "archiveSha256": "2a5f4ab695005e6a61e38ce2ba3e4195c9b5050c8b0e99fb74c124c2fcb541ed",
+      "librarySha256": "2f16388be8c3e9523c1e00a3beec3a36b9492ab3a0d0d03b372605d6bde09ed9"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "ppsspp_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/ppsspp_libretro_android.so.zip",
+      "archiveSha256": "21c2f3613f9e70fa200441766cced148cb612902681376e89f3e1ac8d44e7640",
+      "librarySha256": "63959bc1682ba58f3b167c0e263b8eee85b939dfabf9ac5bb14ffa2ae0dc920d"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "prosystem_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/prosystem_libretro_android.so.zip",
+      "archiveSha256": "52ae11c731eabe767ceec10784374120bb18f9fad7bab185ac4381c8221f8d38",
+      "librarySha256": "87335c02fdfb0c45d2a386b5f8d2ee6c220115f69ba9a0b7a9949aa7fb85bf55"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "puae_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/puae_libretro_android.so.zip",
+      "archiveSha256": "d7f7f2fff12203a29e78314f7db13680a940d644f67cfe74bb7d42aaa7f3b3f9",
+      "librarySha256": "85f253112cce3d14ab498678b2b2d9d5940e7d8b398962a7b2beb5a05ee91a15"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "scummvm_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/scummvm_libretro_android.so.zip",
+      "archiveSha256": "8a4a08e1055a80ddb412de843cb10054129a07d1fe6664108165e3ebbf3fd589",
+      "librarySha256": "2e12018a92ce2f1cb2d65c1c674d7543970d07a512dade8e92ec1ba2538c1be8"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "snes9x_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/snes9x_libretro_android.so.zip",
+      "archiveSha256": "1143438169f28adc604ab4c62f10a5e3e492e31f7289154ec05d4957cea247e4",
+      "librarySha256": "59a0f4c1c5067467e6ef132a6764da2758f7687e05ee3c2d386cfbade99951c5"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "stella_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/stella_libretro_android.so.zip",
+      "archiveSha256": "1757f147b1f853b551d6008d223a450a97ecb4577e047ee85bd2a38bb8c62979",
+      "librarySha256": "2d174f1c3f0da6a16f8cea3e6498d3de3de80268894462cced27e364126bce75"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "swanstation_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/swanstation_libretro_android.so.zip",
+      "archiveSha256": "4076c0d189ea0635d55366fc8d943897b66459793abe3576ccc86a92d461b555",
+      "librarySha256": "f821dced76e10a183f93b7c43fd794aff8a6066b361901b4022940ba51a8f494"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "vice_x64_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/vice_x64_libretro_android.so.zip",
+      "archiveSha256": "c40b538bd34ee14ecd85bbd15e4cbb9e11e3756c650f89c480428c1dc4265457",
+      "librarySha256": "6f21f2b9bc39220a7fe3166fa8f1603a6f6c253941335041c47187edc043c1a2"
+    },
+    {
+      "abi": "arm64-v8a",
+      "coreName": "virtualjaguar_libretro_android.so",
+      "url": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/virtualjaguar_libretro_android.so.zip",
+      "archiveSha256": "68cc7837b95363ca7632eefe762f779617a8ec5532efb4bba18b8bb83d8ca25b",
+      "librarySha256": "8a7f2b182440d5daa8e798b52fa84e4991192513418af8188779432cf52a81fd"
+    }
+  ]
 }
