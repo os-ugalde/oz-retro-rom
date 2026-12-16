@@ -41,7 +41,10 @@ android {
     }
     buildTypes {
         debug {
-            buildConfigField("String", "CORE_DOWNLOAD_POLICY", "\"development\"")
+            // Por defecto el APK debug también verifica los cores con SHA-256 (trusted_cores.json).
+            // Solo se descargan cores sin verificar si se compila a propósito con -PozDevCores=true.
+            val devCores = (project.findProperty("ozDevCores") as String?)?.toBoolean() == true
+            buildConfigField("String", "CORE_DOWNLOAD_POLICY", if (devCores) "\"development\"" else "\"pinned\"")
         }
         release {
             isDebuggable = false
