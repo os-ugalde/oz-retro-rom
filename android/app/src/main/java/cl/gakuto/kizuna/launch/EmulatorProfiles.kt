@@ -106,6 +106,10 @@ object EmulatorProfiles {
 
     val all: List<EmulatorProfile> = listOf(
         profile("nes", "NES", "mesen_libretro_android.so", setOf("nes", "fds", "unf", "unif", "zip"), "FDS requiere disksys.rom", rationale = "Mesen ofrece alta precisión; RetroArch es la ruta estable."),
+        profile("fds", "Famicom Disk System", "mesen_libretro_android.so", setOf("fds", "zip"), "disksys.rom requerida", rationale = "Mesen emula el Disk System; sin disksys.rom el disco no arranca. No validado en dispositivo."),
+        profile("n64dd", "Nintendo 64DD", "mupen64plus_next_gles3_libretro_android.so", setOf("ndd", "zip"), "IPL del 64DD requerida", rationale = "Mupen64Plus-Next declara soporte 64DD; no está verificado en Android. No validado en dispositivo."),
+        profile("pokemon-mini", "Pokémon Mini", "pokemini_libretro_android.so", setOf("min", "zip"), "bios.min opcional", rationale = "PokeMini es el core de RetroArch para este sistema. No validado en dispositivo."),
+        profile("virtual-boy", "Virtual Boy", "mednafen_vb_libretro_android.so", setOf("vb", "vboy", "zip"), "No requerida", rationale = "Beetle VB es el core de RetroArch para este sistema. No validado en dispositivo."),
         profile("snes", "Super Nintendo", "snes9x_libretro_android.so", setOf("sfc", "smc", "fig", "zip"), "No obligatoria para el catálogo estándar", rationale = "Snes9x equilibra compatibilidad y rendimiento ARM64."),
         profile("gb", "Game Boy", "gambatte_libretro_android.so", setOf("gb", "zip"), "No requerida", rationale = "Gambatte es estable y preciso."),
         profile("gbc", "Game Boy Color", "gambatte_libretro_android.so", setOf("gbc", "gb", "zip"), "No requerida", rationale = "Gambatte es estable y preciso."),
