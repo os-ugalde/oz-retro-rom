@@ -271,7 +271,7 @@
 
         <TextView
             style="@style/OzBodyText"
-            android:text="Oz RetroRom puede abrir RetroArch directamente, sin iiSU. En versiones compartidas solo instalará cores incluidos en el catálogo SHA-256 firmado dentro de la APK. Los demás deben instalarse desde RetroArch. iiSU conserva su integración avanzada." />
+            android:text="Oz RetroRom puede abrir RetroArch directamente. En versiones compartidas solo instalará cores incluidos en el catálogo SHA-256 firmado dentro de la APK. Los demás deben instalarse desde RetroArch. iiSU conserva su integración avanzada." />
 
         <TextView
             android:id="@+id/retroArchStatusText"
