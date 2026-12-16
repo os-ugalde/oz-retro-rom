@@ -128,25 +128,9 @@
             android:paddingHorizontal="12dp" />
 
         <TextView
-            style="@style/OzSectionTitle"
-            android:text="iiSU · puente avanzado (compatibilidad)" />
-
-        <TextView
-            android:id="@+id/globalVirtualUriText"
-            style="@style/OzBodyText"
-            android:text="Sin carpeta global seleccionada" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/globalVirtualFolderButton"
-            style="@style/Widget.Oz.Button.Secondary"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Elegir carpeta de puente global" />
-
-        <TextView
             style="@style/OzBodyText"
             android:layout_marginTop="12dp"
-            android:text="El Bridge usa una sola raíz global. Elige abajo el sistema solo para opciones específicas de ROMs, cores y emulación." />
+            android:text="Elige el sistema para ajustar sus ROMs, cores y emulación." />
 
         <Spinner
             android:id="@+id/systemSpinner"
@@ -209,51 +193,6 @@
                 android:text="Usar global" />
         </LinearLayout>
 
-        </LinearLayout>
-
-        <TextView
-            style="@style/OzSectionTitle"
-            android:text="Sincronización iiSU" />
-
-        <TextView
-            android:id="@+id/iisuAssetsUriText"
-            style="@style/OzBodyText"
-            android:text="Carpeta de assets opcional" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/iisuAssetsFolderButton"
-            style="@style/Widget.Oz.Button.Secondary"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Elegir carpeta de assets de iiSU" />
-
-        <TextView
-            android:id="@+id/iisuCommandText"
-            style="@style/OzBodyText"
-            android:fontFamily="monospace"
-            android:textIsSelectable="true"
-            android:text="cl.gakuto.kizuna/cl.gakuto.kizuna.launch.SessionActivity -a cl.gakuto.kizuna.action.PLAY -e ROM &quot;%ROM%&quot; --activity-clear-top" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/copyIisuCommandButton"
-                style="@style/Widget.Oz.Button.Primary"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Copiar comando" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/exportIisuPackButton"
-                style="@style/Widget.Oz.Button.Secondary"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Exportar pack iiSU" />
         </LinearLayout>
 
         <LinearLayout

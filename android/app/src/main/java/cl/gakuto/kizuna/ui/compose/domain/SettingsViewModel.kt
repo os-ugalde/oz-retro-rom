@@ -16,7 +16,6 @@ import cl.gakuto.kizuna.data.GameEntity
 import cl.gakuto.kizuna.data.GameGridDensity
 import cl.gakuto.kizuna.data.LibraryRepository
 import cl.gakuto.kizuna.data.OzDatabase
-import cl.gakuto.kizuna.integration.IisuExporter
 import cl.gakuto.kizuna.launch.SteamGridDbClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Cohesive domain holder for appearance, Gemini AI, Internet Archive auth, SteamGridDB, and iiSU export. */
+/** Cohesive domain holder for appearance, Gemini AI, Internet Archive auth, and SteamGridDB. */
 class SettingsDomainHolder(
     private val application: Application,
     private val scope: CoroutineScope,
@@ -143,45 +142,6 @@ class SettingsDomainHolder(
     fun disconnectInternetArchive() {
         internetArchiveAuth.clear()
         _internetArchiveState.value = InternetArchiveAuthManager.State.DISCONNECTED
-    }
-
-    fun publishGameToIisu(game: GameEntity) {
-        scope.launch {
-            if (preferences.globalVirtualTreeUri == null) {
-                messages.emit("Primera vez: Configuración → Emulación e integraciones → iiSU → Elegir carpeta de puente.")
-                return@launch
-            }
-            runCatching {
-                preferences.iisuIntegrationEnabled = true
-                withContext(Dispatchers.IO) { IisuExporter(application).exportConfigured(preferences, listOf(game)) }
-            }.onSuccess { res ->
-                preferences.recordIisuSync(res.descriptors, res.systems)
-                messages.emit("iiSU: ${game.title} publicado en tu frontend.")
-            }.onFailure { err ->
-                messages.emit(err.message ?: "No se pudo publicar el juego en iiSU")
-            }
-        }
-    }
-
-    fun syncSelectedCollectionWithIisu(selectedCollectionId: String?) {
-        val id = selectedCollectionId ?: return
-        scope.launch {
-            runCatching {
-                val games = repository.collectionGamesOnce(id)
-                require(games.isNotEmpty()) { "La colección no contiene juegos." }
-                val hasTarget = preferences.globalVirtualTreeUri != null
-                require(hasTarget) {
-                    "Primera vez: Configuración → Emulación e integraciones → iiSU → Elegir carpeta de puente. Luego importa esa carpeta como ROM folder en iiSU."
-                }
-                preferences.iisuIntegrationEnabled = true
-                withContext(Dispatchers.IO) { IisuExporter(application).exportConfigured(preferences, games) }
-            }.onSuccess { result ->
-                preferences.recordIisuSync(result.descriptors, result.systems)
-                messages.emit("iiSU: ${result.descriptors} accesos virtuales publicados · ${result.systems} sistemas. Actualiza la plataforma en iiSU.")
-            }.onFailure { error ->
-                messages.emit(error.message ?: "No se pudo publicar la colección en iiSU")
-            }
-        }
     }
 
     fun fetchArtworkCandidates(game: GameEntity, style: String) {

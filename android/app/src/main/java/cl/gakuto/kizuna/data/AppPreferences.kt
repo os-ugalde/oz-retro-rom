@@ -1,6 +1,7 @@
 package cl.gakuto.kizuna.data
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -219,7 +220,42 @@ class AppPreferences(context: Context) {
 
     init {
         migrateLegacyKizunaIfNeeded(context)
+        removeLegacyIisuIfNeeded(context)
         migrateDefaultThemeToCyberVaultIfNeeded()
+    }
+
+    /**
+     * iiSU ya no forma parte de Oz. Una sola vez: suelta los permisos SAF que solo usaba esa
+     * integración y borra sus claves. Un árbol se conserva si otra función de Oz sigue usándolo
+     * (el usuario pudo elegir la misma carpeta para ROMs, carátulas, BIOS o RetroArch). Los
+     * accesos .ozr ya exportados son archivos del usuario: no se tocan.
+     */
+    private fun removeLegacyIisuIfNeeded(context: Context) {
+        if (settingsStore.getBoolean(KEY_IISU_REMOVED_MIGRATED, false)) return
+        val systemTreeKeys = settingsStore.keysStartingWith(LEGACY_IISU_TREE_KEYS_PREFIX)
+        val iisuTreeKeys = LEGACY_IISU_TREE_KEYS + systemTreeKeys
+        val inUse = buildSet {
+            listOf(
+                KEY_GLOBAL_ROM_TREE, KEY_LOCAL_ARTWORK_TREE, KEY_FBNEO_BIOS_TREE,
+                KEY_RETROARCH_CORE_TREE, KEY_RETROARCH_SYSTEM_TREE, KEY_RETROARCH_OVERLAY_TREE,
+            ).forEach { key -> settingsStore.getString(key, null)?.let(::add) }
+            settingsStore.keysStartingWith(KEY_SYSTEM_ROM_TREE).forEach { key ->
+                settingsStore.getString(key, null)?.let(::add)
+            }
+        }
+        iisuTreeKeys.mapNotNull { key -> settingsStore.getString(key, null) }
+            .filter { it !in inUse }
+            .distinct()
+            .forEach { stored ->
+                runCatching {
+                    context.contentResolver.releasePersistableUriPermission(
+                        Uri.parse(stored),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }
+            }
+        settingsStore.removeAll(iisuTreeKeys + LEGACY_IISU_VALUE_KEYS)
+        settingsStore.putBoolean(KEY_IISU_REMOVED_MIGRATED, true)
     }
 
     private fun migrateDefaultThemeToCyberVaultIfNeeded() {
@@ -237,18 +273,6 @@ class AppPreferences(context: Context) {
         }
     }
 
-    var globalVirtualTreeUri: Uri?
-        get() = settingsStore.getString(KEY_GLOBAL_VIRTUAL_TREE, null)?.let(Uri::parse)
-        set(value) = settingsStore.putString(KEY_GLOBAL_VIRTUAL_TREE, value?.toString())
-
-    fun systemVirtualTreeUri(systemId: String): Uri? =
-        settingsStore.getString("$KEY_SYSTEM_VIRTUAL_TREE$systemId", null)?.let(Uri::parse)
-
-    fun setSystemVirtualTreeUri(systemId: String, value: Uri?) =
-        settingsStore.putString("$KEY_SYSTEM_VIRTUAL_TREE$systemId", value?.toString())
-
-    fun virtualTreeUriFor(systemId: String): Uri? = systemVirtualTreeUri(systemId) ?: globalVirtualTreeUri
-
     var globalRomTreeUri: Uri?
         get() = settingsStore.getString(KEY_GLOBAL_ROM_TREE, null)?.let(Uri::parse)
         set(value) = settingsStore.putString(KEY_GLOBAL_ROM_TREE, value?.toString())
@@ -260,36 +284,6 @@ class AppPreferences(context: Context) {
         settingsStore.putString("$KEY_SYSTEM_ROM_TREE$systemId", value?.toString())
 
     fun romTreeUriFor(systemId: String): Uri? = systemRomTreeUri(systemId) ?: globalRomTreeUri
-
-    var iisuAssetsTreeUri: Uri?
-        get() = settingsStore.getString(KEY_IISU_ASSETS_TREE, null)?.let(Uri::parse)
-        set(value) = settingsStore.putString(KEY_IISU_ASSETS_TREE, value?.toString())
-
-    var iisuIntegrationEnabled: Boolean
-        get() = if (settingsStore.contains(KEY_IISU_INTEGRATION_ENABLED)) {
-            settingsStore.getBoolean(KEY_IISU_INTEGRATION_ENABLED, false)
-        } else {
-            globalVirtualTreeUri != null || settingsStore.keysStartingWith(KEY_SYSTEM_VIRTUAL_TREE).isNotEmpty()
-        }
-        set(value) = settingsStore.putBoolean(KEY_IISU_INTEGRATION_ENABLED, value)
-
-    var iisuLastSyncAt: Long
-        get() = settingsStore.getLong(KEY_IISU_LAST_SYNC_AT, 0L)
-        set(value) = settingsStore.putLong(KEY_IISU_LAST_SYNC_AT, value)
-
-    var iisuLastSyncDescriptors: Int
-        get() = settingsStore.getInt(KEY_IISU_LAST_SYNC_DESCRIPTORS, 0)
-        set(value) = settingsStore.putInt(KEY_IISU_LAST_SYNC_DESCRIPTORS, value.coerceAtLeast(0))
-
-    var iisuLastSyncSystems: Int
-        get() = settingsStore.getInt(KEY_IISU_LAST_SYNC_SYSTEMS, 0)
-        set(value) = settingsStore.putInt(KEY_IISU_LAST_SYNC_SYSTEMS, value.coerceAtLeast(0))
-
-    fun recordIisuSync(descriptors: Int, systems: Int, syncedAt: Long = System.currentTimeMillis()) {
-        settingsStore.putLong(KEY_IISU_LAST_SYNC_AT, syncedAt)
-        settingsStore.putInt(KEY_IISU_LAST_SYNC_DESCRIPTORS, descriptors.coerceAtLeast(0))
-        settingsStore.putInt(KEY_IISU_LAST_SYNC_SYSTEMS, systems.coerceAtLeast(0))
-    }
 
     var localArtworkTreeUri: Uri?
         get() = settingsStore.getString(KEY_LOCAL_ARTWORK_TREE, null)?.let(Uri::parse)
@@ -916,12 +910,6 @@ class AppPreferences(context: Context) {
         }
         val legacy = context.getSharedPreferences("gakuto_kizuna", Context.MODE_PRIVATE)
         val cacheUpdates = linkedMapOf<String, Any?>(KEY_LEGACY_MIGRATED to true)
-        legacy.getString("library_tree", null)?.takeIf { !settingsStore.contains(KEY_GLOBAL_VIRTUAL_TREE) }?.let {
-            cacheUpdates[KEY_GLOBAL_VIRTUAL_TREE] = it
-        }
-        legacy.getString("iisu_assets_tree", null)?.takeIf { !settingsStore.contains(KEY_IISU_ASSETS_TREE) }?.let {
-            cacheUpdates[KEY_IISU_ASSETS_TREE] = it
-        }
         legacy.getString("retroarch_package", null)?.takeIf { !settingsStore.contains(KEY_RETROARCH_PACKAGE) }?.let {
             cacheUpdates[KEY_RETROARCH_PACKAGE] = it
         }
@@ -973,15 +961,15 @@ class AppPreferences(context: Context) {
             )
         }
 
-        internal const val KEY_GLOBAL_VIRTUAL_TREE = "global_virtual_tree"
-        internal const val KEY_SYSTEM_VIRTUAL_TREE = "system_virtual_tree_"
         internal const val KEY_GLOBAL_ROM_TREE = "global_rom_tree"
+        /** Claves de la integración iiSU eliminada; solo las usa la migración de limpieza. */
+        private const val LEGACY_IISU_TREE_KEYS_PREFIX = "system_virtual_tree_"
+        private val LEGACY_IISU_TREE_KEYS = setOf("global_virtual_tree", "iisu_assets_tree")
+        private val LEGACY_IISU_VALUE_KEYS = setOf(
+            "iisu_integration_enabled", "iisu_last_sync_at", "iisu_last_sync_descriptors", "iisu_last_sync_systems",
+        )
+        private const val KEY_IISU_REMOVED_MIGRATED = "iisu_removed_migrated_v1"
         internal const val KEY_SYSTEM_ROM_TREE = "system_rom_tree_"
-        internal const val KEY_IISU_ASSETS_TREE = "iisu_assets_tree"
-        internal const val KEY_IISU_INTEGRATION_ENABLED = "iisu_integration_enabled"
-        internal const val KEY_IISU_LAST_SYNC_AT = "iisu_last_sync_at"
-        internal const val KEY_IISU_LAST_SYNC_DESCRIPTORS = "iisu_last_sync_descriptors"
-        internal const val KEY_IISU_LAST_SYNC_SYSTEMS = "iisu_last_sync_systems"
         internal const val KEY_LOCAL_ARTWORK_TREE = "local_artwork_tree"
         internal const val KEY_FBNEO_BIOS_TREE = "fbneo_bios_tree"
         internal const val KEY_ARTWORK_MODE = "artwork_mode"
