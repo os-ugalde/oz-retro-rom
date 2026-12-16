@@ -106,7 +106,6 @@ class SessionActivity : AppCompatActivity() {
     private var backgroundMonitorJob: Job? = null
     private var activityVisible = false
     private var lastBackgroundTaskHandled: String? = null
-    private var returnToExternalLauncher = false
     private var emulationStartedAtMs: Long = 0L
     private var activePlayedGameId: String? = null
     private lateinit var sessionId: String
@@ -172,7 +171,6 @@ class SessionActivity : AppCompatActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         preferences = AppPreferences(this)
-        returnToExternalLauncher = isExternalBridgeLaunch(intent)
         applySessionOrientation()
         applyImmersiveSessionBars()
         setContent {
@@ -201,10 +199,6 @@ class SessionActivity : AppCompatActivity() {
         diagnostics = DiagnosticLogger.startSession(this, sessionId)
         store = SessionFileStore(this, sessionId)
         publicStore = PublicSessionStore(this, sessionId)
-        diagnostics.info(
-            "SESSION_ORIGIN",
-            if (returnToExternalLauncher) "iiSU bridge" else "Oz",
-        )
         // B / Back cancels a launch in progress (replaces the bottom button while preparing).
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -217,7 +211,6 @@ class SessionActivity : AppCompatActivity() {
             // Android killed Oz while the game was running in the emulator. Never relaunch the game
             // automatically on return; let onResume() close this session cleanly back to Oz.
             diagnostics.info("SESSION_RESTORED_AFTER_EMULATOR", "relaunch skipped")
-            returnToExternalLauncher = state.getBoolean(STATE_RETURN_TO_EXTERNAL, returnToExternalLauncher)
             emulatorLaunched = true
             emulatorCoveredActivity = true
             return
@@ -276,10 +269,7 @@ class SessionActivity : AppCompatActivity() {
             }
             // Start sleek disc/cartridge launch loader immediately instead of legacy XML "Buscando biblioteca local o ROMgi..."
             startRetroPreparation()
-            val incoming = request.source?.takeIf { candidate ->
-                !candidate.isFilePath || File(Uri.decode(candidate.value).trim('\"', '\'')).canRead()
-            }
-            // A real ROM persisted by Oz is the source of truth. Older iiSU bridge revisions could
+            // A real ROM persisted by Oz is the source of truth. Older bridge revisions (removed) could
             // accidentally save a tiny virtual descriptor as an authorized ROM source; if that
             // stale preference survives an update, RetroArch may receive JSON bytes with a .sfc,
             // .gba, etc. extension and the native core can crash inside core_load_game().
@@ -288,7 +278,7 @@ class SessionActivity : AppCompatActivity() {
                 if (isOzVirtualDescriptorReference(saved.value)) {
                     preferences.setAuthorizedSource(loaded.id, null)
                     diagnostics.info(
-                        "IISU_STALE_DESCRIPTOR_SOURCE_CLEARED",
+                        "LEGACY_DESCRIPTOR_SOURCE_CLEARED",
                         "game_id=${loaded.id} source=${saved.expectedFileName.orEmpty()}",
                     )
                     null
@@ -296,7 +286,7 @@ class SessionActivity : AppCompatActivity() {
                     saved
                 }
             }
-            if (incoming == null && downloaded?.isMultiDisc == true) {
+            if (downloaded?.isMultiDisc == true) {
                 runCatching { launchStoredMultiDisc(loaded, downloaded, fresh = false) }
                     .onFailure { error ->
                         diagnostics.error("MULTIDISC_LIBRARY_LAUNCH_FAILED", error)
@@ -314,15 +304,11 @@ class SessionActivity : AppCompatActivity() {
                 )
                 null
             }
-            val source = incoming
-                ?: downloaded?.asSource()
+            val source = downloaded?.asSource()
                 ?: remembered
                 ?: legacyLibrarySource
             when {
                 source != null -> {
-                    if (incoming != null && !isOzVirtualDescriptorReference(incoming.value)) {
-                        preferences.setAuthorizedSource(loaded.id, incoming)
-                    }
                     val savedDiscs = if (downloaded == null) preferences.multiDiscSources(loaded.id) else emptyList()
                     val multiDiscSet = if (savedDiscs.size >= 2) {
                         RomDownloadSet(
@@ -366,7 +352,6 @@ class SessionActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_SESSION_ID, sessionId)
         outState.putBoolean(STATE_EMULATOR_LAUNCHED, emulatorLaunched)
-        outState.putBoolean(STATE_RETURN_TO_EXTERNAL, returnToExternalLauncher)
     }
 
     override fun onStart() {
@@ -394,7 +379,6 @@ class SessionActivity : AppCompatActivity() {
     override fun onNewIntent(newIntent: Intent) {
         super.onNewIntent(newIntent)
         setIntent(newIntent)
-        returnToExternalLauncher = isExternalBridgeLaunch(newIntent)
         applySessionOrientation()
         val requestedGameId = SessionLaunchValidator.validatedGameId(newIntent.getStringExtra(EXTRA_GAME_ID))
         val current = game
@@ -1050,7 +1034,6 @@ class SessionActivity : AppCompatActivity() {
                 source,
                 biosSources,
                 resolvedRegion,
-                externalLauncher = returnToExternalLauncher,
                 downloadSet = downloadSet,
                 sourcePlan = sourcePlan,
             )
@@ -1087,8 +1070,8 @@ class SessionActivity : AppCompatActivity() {
                     RomDownloadStatus.SUCCESS -> {
                         if (activityVisible && lastBackgroundTaskHandled != snapshot.taskId) {
                             lastBackgroundTaskHandled = snapshot.taskId
-                            val shouldAutoLaunch = returnToExternalLauncher ||
-                                (!intent.getBooleanExtra(EXTRA_DOWNLOAD_ONLY, false) && preferences.autoLaunchAfterDownload)
+                            val shouldAutoLaunch =
+                                !intent.getBooleanExtra(EXTRA_DOWNLOAD_ONLY, false) && preferences.autoLaunchAfterDownload
                             resumeCompletedBackgroundDownload(current, autoLaunch = shouldAutoLaunch)
                         }
                         return@launch
@@ -2116,9 +2099,9 @@ class SessionActivity : AppCompatActivity() {
         val file = File(entry.absolutePath)
         require(file.exists() && file.isFile) { "La copia compatible con RetroArch no está disponible." }
         require(file.length() > 0L) { "El archivo de juego está vacío." }
-        // Final safety gate before entering native emulator code. A virtual iiSU descriptor is a
+        // Final safety gate before entering native emulator code. A legacy virtual descriptor is a
         // launcher token, never emulation content, even when its filename intentionally mimics the
-        // platform extension so iiSU can classify it under the correct console.
+        // platform extension.
         RomPreparedFileValidator.validate(current, file, diagnostics)
         entry.mediaUri?.let { uri ->
             val readable = runCatching {
@@ -2222,7 +2205,7 @@ class SessionActivity : AppCompatActivity() {
 
     private fun showRetroArchInstallRequired() {
         ui.statusText.text = "RetroArch no está instalado"
-        ui.fileInfoText.text = "Instala RetroArch y vuelve a Oz. La sesión continuará y iiSU seguirá disponible como integración avanzada."
+        ui.fileInfoText.text = "Instala RetroArch y vuelve a Oz. La sesión continuará al volver."
         ui.progressBar.isIndeterminate = false
         SessionDialogBuilder(ui)
             .setTitle("Instalar RetroArch")
@@ -2297,22 +2280,7 @@ class SessionActivity : AppCompatActivity() {
         finishSessionToOrigin()
     }
 
-    private fun isExternalBridgeLaunch(value: Intent): Boolean =
-        value.getBooleanExtra(EXTRA_EXTERNAL_LAUNCHER, false) ||
-            (!value.getStringExtra(EXTRA_IIISU_ROM).isNullOrBlank() &&
-                value.getStringExtra(EXTRA_GAME_ID).isNullOrBlank())
-
-    /**
-     * iiSU is a landscape-first launcher on the handheld flow we support. SessionActivity used
-     * to be hard-locked to portrait in the manifest, which rotated the device exactly while a
-     * virtual game was being resolved/downloaded. Remove that manifest lock and choose the
-     * orientation from the launch origin instead. sensorLandscape keeps either landscape side
-     * available; internal Oz sessions retain the portrait UX used by the app itself.
-     *
-     * Android can ignore orientation requests on some large-screen configurations. That is fine:
-     * SessionActivity now has fixed adaptive portrait/landscape layouts and the request is only a
-     * phone/handheld hint; the progress screen never depends on an internal ScrollView.
-     */
+    /** Orientation follows the user's app setting; sensor variants keep both sides available. */
     private fun applySessionOrientation() {
         requestedOrientation = when (preferences.appOrientationMode) {
             cl.gakuto.kizuna.data.AppOrientationMode.AUTOMATIC ->
@@ -2324,23 +2292,9 @@ class SessionActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * When iiSU is the launcher, SessionActivity is a transient bridge. Finishing only this
-     * activity can reveal Oz's existing MainActivity because Android preserves the task back
-     * stack. finishAffinity() removes Oz activities with the same affinity from that foreground
-     * task, allowing the previously active launcher task (iiSU) to resume. Internal Oz launches
-     * keep normal finish() semantics.
-     */
     private fun finishSessionToOrigin() {
-        diagnostics.info(
-            "SESSION_RETURN_TARGET",
-            if (returnToExternalLauncher) "external launcher" else "Oz",
-        )
-        if (returnToExternalLauncher) {
-            runCatching { finishAffinity() }.onFailure { finish() }
-        } else {
-            finish()
-        }
+        diagnostics.info("SESSION_RETURN_TARGET", "Oz")
+        finish()
     }
 
     private fun showFatal(title: String, message: String) {
@@ -2363,58 +2317,12 @@ class SessionActivity : AppCompatActivity() {
             .show()
     }
 
-    private data class LaunchRequest(val gameId: String, val source: AuthorizedSource? = null)
+    private data class LaunchRequest(val gameId: String)
 
-    private suspend fun resolveLaunchRequest(): LaunchRequest? {
-        SessionLaunchValidator.requireAllowedAction(intent)
-
-        SessionLaunchValidator.validatedGameId(intent.getStringExtra(EXTRA_GAME_ID))?.let {
-            return LaunchRequest(it)
-        }
-
-        val rawReference = intent.getStringExtra(EXTRA_IIISU_ROM)?.takeIf { it.isNotBlank() }
-            ?: intent.data?.toString()?.takeIf { it.isNotBlank() }
-            ?: return null
-        val dao = (application as OzApplication).database.gameDao()
-
-        // iiSU normally supplies a raw filesystem path. With scoped storage Oz may not be allowed
-        // to open that raw path even though iiSU can. Bridge descriptors use the stable game ID as
-        // their filename, so resolve that identity BEFORE requiring filesystem readability.
-        val rawCleaned = Uri.decode(rawReference).substringBefore('?').substringBefore('#').trim('\"', '\'')
-        val rawFileName = rawCleaned.substringAfterLast('/').substringAfterLast('\\')
-        val rawBaseName = rawFileName.substringBeforeLast('.')
-        val rawExtension = rawFileName.substringAfterLast('.', missingDelimiterValue = "")
-        if (rawBaseName.isNotBlank() && rawExtension.isNotBlank()) {
-            dao.byId(rawBaseName)?.let { bridgeGame ->
-                val expectedExtension = bridgeGame.virtualExtension.ifBlank { "ozr" }
-                if (rawExtension.equals(expectedExtension, ignoreCase = true)) {
-                    diagnostics.info("IISU_BRIDGE_ID_RESOLVED", "game_id=${bridgeGame.id} file=$rawFileName")
-                    return LaunchRequest(bridgeGame.id)
-                }
-            }
-        }
-
-        val reference = SessionLaunchValidator.validatedReference(this, intent, rawReference)
-
-        descriptorFromReference(reference)
-            ?.optString("gameId")
-            ?.let(SessionLaunchValidator::validatedGameId)
-            ?.let { return LaunchRequest(it) }
-
-        val cleaned = Uri.decode(reference).substringBefore('?').substringBefore('#').trim('\"', '\'')
-        val fileName = cleaned.substringAfterLast('/').substringAfterLast('\\')
-        val baseName = fileName.substringBeforeLast('.')
-        if (baseName.isBlank()) return null
-        val loaded = dao.byId(baseName)
-            ?: dao.byRomSet(baseName)
-            ?: dao.bestLegacyReference(TextNormalizer.slug(baseName))
-        return loaded?.let { game ->
-            val virtualDescriptor = baseName.equals(game.id, ignoreCase = true)
-            LaunchRequest(
-                gameId = game.id,
-                source = if (virtualDescriptor) null else AuthorizedSource(reference, fileName, sourceLabel = "iiSU"),
-            )
-        }
+    /** SessionActivity no está exportada: solo Oz la abre, siempre con el id del juego. */
+    private fun resolveLaunchRequest(): LaunchRequest? {
+        SessionLaunchValidator.requireInternalLaunch(intent)
+        return SessionLaunchValidator.validatedGameId(intent.getStringExtra(EXTRA_GAME_ID))?.let(::LaunchRequest)
     }
 
     private fun descriptorFromReference(reference: String): JSONObject? {
@@ -2552,13 +2460,11 @@ class SessionActivity : AppCompatActivity() {
     companion object {
         internal const val STATE_SESSION_ID = "oz.session.id"
         internal const val STATE_EMULATOR_LAUNCHED = "oz.session.emulator_launched"
-        internal const val STATE_RETURN_TO_EXTERNAL = "oz.session.return_to_external"
         private const val PS1_FRESH_PATH_MAX_PROBES = 12
         private const val PS1_FRESH_PATH_STABLE_SAMPLES = 3
         private const val PS1_FRESH_PATH_POLL_MS = 250L
         private const val PS1_FRESH_PATH_SETTLE_MS = 450L
         private const val PS1_FRESH_PROBE_BYTES = 64
-        const val ACTION_PLAY = "cl.gakuto.kizuna.action.PLAY"
         private const val RETROARCH_OPEN_TIMEOUT_MS = 8_000L
         const val EXTRA_GAME_ID = "oz.gameId"
         const val EXTRA_SOURCE_INDEX_RELEASE_ID = "oz.sourceIndexReleaseId"
@@ -2567,8 +2473,6 @@ class SessionActivity : AppCompatActivity() {
         const val EXTRA_DOWNLOAD_ONLY = "oz.downloadOnly"
         const val EXTRA_PATCHED_ROM_PATH = "oz.patchedRomPath"
         const val EXTRA_COVER_URL = "oz.coverUrl"
-        const val EXTRA_EXTERNAL_LAUNCHER = "oz.externalLauncher"
-        const val EXTRA_IIISU_ROM = "ROM"
         private const val MAX_DESCRIPTOR_BYTES = 128 * 1024
         private const val MAX_DESCRIPTOR_ZIP_ENTRIES = 256
     }

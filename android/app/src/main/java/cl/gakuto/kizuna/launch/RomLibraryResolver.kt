@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
 import java.util.ArrayDeque
 
 /**
- * Locates a user-owned ROM in a SAF tree shared with iiSU.
+ * Locates a user-owned ROM in the SAF tree the user chose.
  *
  * The resolver is deliberately deterministic: exact FBNeo romsets win, then exact title/file
  * matches, and finally a bounded canonical-title fallback that ignores No-Intro/Redump region and

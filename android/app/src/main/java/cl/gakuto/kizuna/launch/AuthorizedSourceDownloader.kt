@@ -104,29 +104,29 @@ class AuthorizedSourceDownloader internal constructor(
         source.isFilePath -> copyFilePath(game, source, onProgress)
         source.isHttp -> downloadHttp(game, sourcePlan, recoveryAccess, onProgress)
         source.isMagnet -> downloadTorrent(game, source, onProgress)
-        else -> error("La fuente debe ser un archivo del dispositivo, una ruta compartida por iiSU, una URL HTTP/HTTPS o un magnet autorizado.")
+        else -> error("La fuente debe ser un archivo del dispositivo, una ruta compartida, una URL HTTP/HTTPS o un magnet autorizado.")
         }
     }
 
     private suspend fun copyFilePath(game: GameEntity, source: AuthorizedSource, onProgress: suspend (Progress) -> Unit): File =
         withContext(Dispatchers.IO) {
             val selected = File(Uri.decode(source.value).trim('\"', '\''))
-            require(selected.isFile) { "iiSU entregó una ruta que Android no puede abrir: ${selected.absolutePath}" }
+            require(selected.isFile) { "Android no puede abrir la ruta indicada: ${selected.absolutePath}" }
             val expectedArcade = FbneoSupport.expectedArchiveName(game)
             if (expectedArcade != null && !selected.name.equals(expectedArcade, ignoreCase = true)) {
-                error("FBNeo espera el ROM set exacto $expectedArcade, pero iiSU entregó ${selected.name}.")
+                error("FBNeo espera el ROM set exacto $expectedArcade, pero se entregó ${selected.name}.")
             }
             val target = store.file(expectedArcade ?: selected.name)
-            onProgress(Progress("Copiando ROM compartida con iiSU…", 0, selected.length(), fileName = target.name))
+            onProgress(Progress("Copiando ROM compartida…", 0, selected.length(), fileName = target.name))
             selected.inputStream().buffered(BUFFER_SIZE).use { input ->
                 target.outputStream().buffered(BUFFER_SIZE).use { output ->
-                    copyWithProgress(input, output, selected.length(), target.name, "Copiando ROM compartida con iiSU…", onProgress)
+                    copyWithProgress(input, output, selected.length(), target.name, "Copiando ROM compartida…", onProgress)
                 }
             }
             require(RomPayloadPolicy.isPlausibleSize(game.systemId, target.length(), target.extension)) {
-                "La ROM entregada por iiSU está vacía o incompleta."
+                "La ROM entregada está vacía o incompleta."
             }
-            diagnostics.info("IISU_FILE_SOURCE_READY", "file=${target.name} bytes=${target.length()}")
+            diagnostics.info("FILE_SOURCE_READY", "file=${target.name} bytes=${target.length()}")
             target
         }
 

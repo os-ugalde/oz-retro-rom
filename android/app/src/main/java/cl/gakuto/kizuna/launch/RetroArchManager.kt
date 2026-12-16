@@ -203,7 +203,7 @@ class RetroArchManager(private val context: Context) {
 
     /**
      * Reproduces the parameters prepared by RetroArch's own
-     * MainMenuActivity.startRetroActivity(), so Oz does not depend on iiSU.
+     * MainMenuActivity.startRetroActivity().
      * Always passes RetroArch's own `defaultConfigPath` so the user's `retroarch.cfg` is never
      * wiped or bypassed under Android 16 Scoped Storage.
      */
