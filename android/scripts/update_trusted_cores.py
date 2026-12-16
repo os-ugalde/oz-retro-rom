@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import re
 import tempfile
 import urllib.request
 import zipfile
@@ -18,6 +19,7 @@ from datetime import datetime, timezone
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SYSTEMS = ROOT / "app/src/main/assets/libretro_systems.json"
+PROFILES = ROOT / "app/src/main/java/cl/gakuto/kizuna/launch/EmulatorProfiles.kt"
 OUTPUT = ROOT / "app/src/main/assets/trusted_cores.json"
 DEFAULT_BASE = "https://buildbot.libretro.com/nightly/android/latest"
 FALLBACKS = {
@@ -51,6 +53,12 @@ def discover_cores() -> list[str]:
         normalized = normalize_core(raw)
         cores.add(normalized)
         cores.update(FALLBACKS.get(normalized, []))
+    # Los perfiles de EmulatorProfiles.kt pueden recomendar un core distinto al del JSON
+    # (p. ej. PS1: swanstation en el perfil, pcsx_rearmed en el catálogo): también deben estar fijados.
+    if PROFILES.exists():
+        for match in re.findall(r'"([a-z0-9_]+_libretro_android\.so)"', PROFILES.read_text(encoding="utf-8")):
+            cores.add(match)
+            cores.update(FALLBACKS.get(match, []))
     return sorted(cores)
 
 

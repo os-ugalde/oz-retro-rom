@@ -28,7 +28,8 @@ class GenesisCoreResolutionContractTest {
             RetroArchManager.resolvedCorePath("/data/user/0/com.retroarch.aarch64", CORE),
         )
         val trusted = JSONObject(asset("trusted_cores.json").readText()).getJSONArray("cores")
-        assertEquals(0, trusted.length())
+        val pinned = (0 until trusted.length()).map { trusted.getJSONObject(it).getString("coreName") }
+        assertTrue("$CORE debe estar fijado con SHA-256", CORE in pinned)
     }
 
     private fun asset(name: String): File = listOf(

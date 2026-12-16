@@ -69,6 +69,9 @@ logs/
 backup/
 data/.oz-ps4/
 *.p12
+*.jks
+*.keystore
+keystore.properties
 *.manifest
 
 # Evidencia de dispositivo: solo se versionan resúmenes (.md) y capturas (.png).
