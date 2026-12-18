@@ -1228,6 +1228,9 @@ private fun GameHeaderMetaBlock(
             if (patchedRom != null) {
                 OzHudTag(text = "VERSIÓN [ES]", accent = OzColors.Warning)
             }
+            if (!game.launchValidated) {
+                OzHudTag(text = "Sin validar en dispositivo", accent = OzColors.Warning)
+            }
         }
     }
 }
