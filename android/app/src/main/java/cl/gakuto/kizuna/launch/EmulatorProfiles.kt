@@ -141,6 +141,7 @@ object EmulatorProfiles {
         profile("atari-2600", "Atari 2600", "stella_libretro_android.so", setOf("a26", "bin", "zip"), "No requerida", rationale = "Stella es el core mantenido y preciso."),
         profile("atari-5200", "Atari 5200", "a5200_libretro_android.so", setOf("a52", "bin", "zip"), "BIOS 5200 requerida", rationale = "a5200 simplifica el mapeo de software del sistema."),
         profile("atari-7800", "Atari 7800", "prosystem_libretro_android.so", setOf("a78", "bin", "zip"), "7800 BIOS opcional según región", rationale = "ProSystem es ligero y compatible."),
+        profile("atari-jaguar", "Atari Jaguar", "virtualjaguar_libretro_android.so", setOf("j64", "jag", "rom", "abs", "zip"), "No requerida", rationale = "Virtual Jaguar es el core de RetroArch para Jaguar. No validado en dispositivo."),
     )
 
     private fun profile(
