@@ -21,5 +21,9 @@ nes, fds (con disksys.rom), snes, n64, n64dd (con IPL; esperado dudoso), gb, gbc
 ## Verificación
 `:app:testDebugUnitTest`: PASS (suite completa). Dispositivo: NOT RUN.
 
-## C) UI/UX
-Pendiente, en rama y PR separados.
+## C) UI/UX (`ag/nintendo-ui`)
+- Hallazgo: `launchValidated` no se mostraba en ninguna pantalla, así que un juego de un sistema sin validar parecía igual a uno validado.
+- Cambio: `GameDetailScreen` muestra la etiqueta "Sin validar en dispositivo" (color de advertencia) cuando `launchValidated=false`. Solo toca `ui/`.
+- Verificación: `:app:compileDebugKotlin` y `:app:testDebugUnitTest` PASS (un aborto intermitente exit 134 del ejecutor, repetido y PASS).
+- Capturas Roborazzi y revisión visual/foco con mando/contraste: NOT RUN (sin dispositivo ni emulador en este entorno).
+- Pendiente para el pase final de UX: ayuda de BIOS por sistema (disksys.rom, IPL 64DD, firmware DSi) en el detalle.
