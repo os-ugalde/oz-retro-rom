@@ -115,10 +115,7 @@ class RetroArchManager(private val context: Context) {
         return runCatching { context.startActivity(intent); true }.getOrDefault(false)
     }
 
-    fun normalizeCoreId(value: String): String = when (value.trim().lowercase(Locale.ROOT)) {
-        "fbneo", "finalburn neo", "finalburnneo" -> "fbneo_libretro_android.so"
-        else -> value.substringAfterLast('/').let { if (it.endsWith(".so")) it else "${it}_libretro_android.so" }
-    }
+    fun normalizeCoreId(value: String): String = normalizeCoreIdOf(value)
 
     fun directCorePath(packageName: String, coreName: String): String {
         val targetInfo = context.packageManager.getApplicationInfoCompat(packageName)
@@ -635,6 +632,11 @@ class RetroArchManager(private val context: Context) {
         }
 
     companion object {
+        internal fun normalizeCoreIdOf(value: String): String = when (value.trim().lowercase(Locale.ROOT)) {
+            "fbneo", "finalburn neo", "finalburnneo" -> "fbneo_libretro_android.so"
+            else -> value.substringAfterLast('/').let { if (it.endsWith(".so")) it else "${it}_libretro_android.so" }
+        }
+
         /** Core pedido más sus alternativas equivalentes (p. ej. azahar no existe en buildbot → panda3ds). */
         internal fun coreCandidatesOf(normalized: String): List<String> = buildList {
             add(normalized)
