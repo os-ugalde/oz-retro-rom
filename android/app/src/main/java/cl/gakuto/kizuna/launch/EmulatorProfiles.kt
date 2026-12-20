@@ -135,6 +135,7 @@ object EmulatorProfiles {
         profile("ngpc", "Neo Geo Pocket Color", "mednafen_ngp_libretro_android.so", setOf("ngc", "ngp", "zip"), "No requerida", rationale = "Beetle NeoPop es la ruta RetroArch estable."),
         profile("pc-engine", "PC Engine / TurboGrafx-16", "mednafen_pce_fast_libretro_android.so", setOf("pce", "zip"), "No requerida para HuCard", rationale = "Beetle PCE Fast ofrece excelente rendimiento en Android."),
         profile("pc-engine-cd", "PC Engine CD / TurboGrafx-CD", "mednafen_pce_fast_libretro_android.so", setOf("cue", "bin", "chd", "m3u"), "syscard3.pce requerida", rationale = "Beetle PCE Fast soporta CD y CHD con System Card."),
+        profile("pc-fx", "NEC PC-FX", "mednafen_pcfx_libretro_android.so", setOf("cue", "bin", "chd", "m3u", "iso"), "pcfx.rom requerida (no validada por Oz)", rationale = "Beetle PC-FX es el core de RetroArch para PC-FX. No validado en dispositivo."),
         profile("wonderswan", "WonderSwan", "mednafen_wswan_libretro_android.so", setOf("ws", "zip"), "No requerida", rationale = "Beetle Cygne es la integración RetroArch madura."),
         profile("wonderswan-color", "WonderSwan Color", "mednafen_wswan_libretro_android.so", setOf("wsc", "ws", "zip"), "No requerida", rationale = "Beetle Cygne es la integración RetroArch madura."),
         profile("atari-lynx", "Atari Lynx", "handy_libretro_android.so", setOf("lnx", "zip"), "lynxboot.img según core/configuración", rationale = "Handy conserva alta compatibilidad en Android."),
