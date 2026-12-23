@@ -78,4 +78,17 @@ class ExternalEntryChooserTest {
         assertEquals(listOf("NetherSX2"), onlyNether.map { it.name })
         assertEquals(emptyList<String>(), ExternalEntryChooser.readyApps(apps, "iso") { false }.map { it.name })
     }
+
+    @Test fun retroArchFormatBlockStopsUnsupportedFormatBeforeOpening() {
+        val exts = EmulatorProfiles.forSystem("3ds")!!.acceptedExtensions
+        assertTrue(ExternalEntryChooser.retroArchFormatBlock("Juego.cia", EngineMode.RETROARCH, externalReady = false, prefersExternal = true, exts))
+        assertTrue(ExternalEntryChooser.retroArchFormatBlock("Juego.cia", EngineMode.AUTO, externalReady = false, prefersExternal = true, exts))
+        assertTrue(ExternalEntryChooser.retroArchFormatBlock("Juego.cia", EngineMode.AUTO, externalReady = true, prefersExternal = false, exts))
+        assertFalse(ExternalEntryChooser.retroArchFormatBlock("Juego.cia", EngineMode.AUTO, externalReady = true, prefersExternal = true, exts))
+        assertFalse(ExternalEntryChooser.retroArchFormatBlock("Juego.cia", EngineMode.EXTERNAL, externalReady = false, prefersExternal = true, exts))
+        assertFalse(ExternalEntryChooser.retroArchFormatBlock("Juego.cia", EngineMode.ASK, externalReady = false, prefersExternal = true, exts))
+        assertFalse(ExternalEntryChooser.retroArchFormatBlock("Juego.3ds", EngineMode.RETROARCH, externalReady = false, prefersExternal = false, exts))
+        assertFalse(ExternalEntryChooser.retroArchFormatBlock("Juego", EngineMode.RETROARCH, externalReady = false, prefersExternal = false, exts))
+        assertFalse(ExternalEntryChooser.retroArchFormatBlock("Juego.cia", EngineMode.RETROARCH, externalReady = false, prefersExternal = false, null))
+    }
 }

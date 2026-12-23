@@ -1044,6 +1044,22 @@ class SessionActivity : AppCompatActivity() {
         downloadSet: RomDownloadSet? = null,
         sourcePlan: DownloadSourcePlan? = null,
     ) {
+        // Same decision as the game page: say it before queuing when the phone cannot hold the game.
+        val spaceCheck = RomPayloadPolicy.spacePreflight(this, current.id, source, downloadSet)
+        diagnostics.info("SPACE_PREFLIGHT", RomPayloadPolicy.describe(spaceCheck))
+        when (spaceCheck) {
+            is RomPayloadPolicy.SpaceCheck.NotEnough -> {
+                showFatal("No hay espacio suficiente", RomPayloadPolicy.noSpaceMessage(spaceCheck.neededBytes, spaceCheck.freeBytes))
+                return
+            }
+            is RomPayloadPolicy.SpaceCheck.MayRunShort ->
+                Toast.makeText(
+                    this,
+                    RomPayloadPolicy.mayRunShortMessage(spaceCheck.expectedBytes, spaceCheck.neededBytes, spaceCheck.freeBytes),
+                    Toast.LENGTH_LONG,
+                ).show()
+            else -> Unit
+        }
         val result = runCatching {
             RomDownloadScheduler.schedule(
                 this,
@@ -1574,6 +1590,28 @@ class SessionActivity : AppCompatActivity() {
             extension in selectedApp.acceptedExtensions &&
             externalEmulatorManager.canLaunch(selectedApp, mediaUri, entry.displayName)
 
+        val prefersExternal = profile?.recommendedEngine == EngineMode.EXTERNAL ||
+            profile?.recommendedEngine == EngineMode.AUTO
+        if (ExternalEntryChooser.retroArchFormatBlock(
+                fileName = entry.displayName,
+                mode = mode,
+                externalReady = externalReady,
+                prefersExternal = prefersExternal,
+                retroArchExtensions = profile?.acceptedExtensions,
+            )
+        ) {
+            val extLabel = extension.ifBlank { "sin extensión" }
+            diagnostics.info(
+                "RETROARCH_FORMAT_BLOCKED_EARLY",
+                "system=${current.systemId} ext=$extLabel mode=${mode.name}",
+            )
+            showFatal(
+                "No puedo abrir este juego",
+                "RetroArch no abre el formato .$extLabel para ${current.platform}.",
+            )
+            return
+        }
+
         when (mode) {
             EngineMode.RETROARCH -> launchRetroArch(current, entry)
             EngineMode.EXTERNAL -> {
@@ -1582,8 +1620,6 @@ class SessionActivity : AppCompatActivity() {
             }
             EngineMode.ASK -> showEngineChooser(current, entry, profile, selectedApp, mediaUri, externalReady)
             EngineMode.AUTO -> {
-                val prefersExternal = profile?.recommendedEngine == EngineMode.EXTERNAL ||
-                    profile?.recommendedEngine == EngineMode.AUTO
                 if (prefersExternal && externalReady) {
                     launchExternal(current, entry, selectedApp!!, mediaUri!!)
                 } else {
@@ -1614,6 +1650,7 @@ class SessionActivity : AppCompatActivity() {
         emulatorLaunched = true
         if (externalEmulatorManager.launch(app, uri, entry.displayName)) {
             markPlayed(current.id)
+            lifecycleScope.launch { showBiosNotice(current, app.name) }
             diagnostics.info("EMULATOR_LAUNCHED", "package=${app.packageName} file=${entry.displayName}")
         } else {
             emulatorLaunched = false
@@ -2215,6 +2252,18 @@ class SessionActivity : AppCompatActivity() {
             }
             require(file.isFile && file.length() > 0L) { "El romset FBNeo no está disponible o está vacío." }
         }
+        if (RetroBiosValidator.isNoticeOnly(current.systemId)) {
+            // D-08: the BIOS notice never blocks. validate() throws without a folder or with files
+            // missing, so notice-only consoles skip it and are only classified.
+            val result = withContext(Dispatchers.IO) { classifyNoticeOnly(current, entry.displayName) }
+            diagnostics.info("RETROARCH_BIOS_NOTICE_ONLY", "system=${current.systemId} result=$result")
+            showBiosNotice(current, "RetroArch")
+            return when (result) {
+                RetroBiosValidator.Ps1Bios.FOUND -> "archivos de ${current.platform} encontrados"
+                RetroBiosValidator.Ps1Bios.MISSING -> "faltan archivos de ${current.platform} (aviso)"
+                RetroBiosValidator.Ps1Bios.UNVERIFIABLE -> "requisito sin comprobar"
+            }
+        }
         val requirements = RetroBiosValidator.requirements(current, entry.displayName)
         if (requirements.isNotEmpty()) {
             val verified = RetroBiosValidator.validate(this, preferences.retroArchSystemTreeUri, requirements)
@@ -2223,6 +2272,9 @@ class SessionActivity : AppCompatActivity() {
                 "system=${current.systemId} files=${verified.matched.joinToString(",")}",
             )
             return "${verified.required} requisito(s) verificado(s) · ${verified.matched.joinToString()}"
+        }
+        if (current.systemId == "ps1" || current.systemId == "gamecube" || current.systemId == "wii") {
+            showBiosNotice(current, "RetroArch")
         }
         if (profile != null && profile.bios.contains("requer", ignoreCase = true)) {
             diagnostics.info(
@@ -2237,6 +2289,37 @@ class SessionActivity : AppCompatActivity() {
             else -> profile.bios
         }
     }
+
+    /** One BIOS notice per console and emulator. Never waits, never blocks, never throws. */
+    private suspend fun showBiosNotice(current: GameEntity, emulatorName: String) {
+        runCatching {
+            // Only RetroArch keeps its files in a folder OZ was given; external apps are never probed.
+            val ps1 = when {
+                current.systemId == "ps1" ->
+                    withContext(Dispatchers.IO) { RetroBiosValidator.probePs1(this@SessionActivity, preferences.retroArchSystemTreeUri) }
+                emulatorName == "RetroArch" && (current.systemId == "gamecube" || current.systemId == "wii") ->
+                    withContext(Dispatchers.IO) {
+                        RetroBiosValidator.classifyDolphinSys(
+                            RetroBiosValidator.probeNames(this@SessionActivity, preferences.retroArchSystemTreeUri),
+                        )
+                    }
+                emulatorName == "RetroArch" && RetroBiosValidator.isNoticeOnly(current.systemId) ->
+                    withContext(Dispatchers.IO) { classifyNoticeOnly(current, "") }
+                else -> RetroBiosValidator.Ps1Bios.UNVERIFIABLE
+            }
+            val text = BiosNotice.decide(current.systemId, emulatorName, ps1, preferences::markBiosNoticeIfFirst)
+                ?: return
+            diagnostics.info("BIOS_NOTICE_SHOWN", "system=${current.systemId} emulator=$emulatorName")
+            Toast.makeText(this@SessionActivity, text, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Reads the System folder (blocking) and checks the console's known requirement files against it. */
+    private fun classifyNoticeOnly(current: GameEntity, displayName: String): RetroBiosValidator.Ps1Bios =
+        RetroBiosValidator.classifyRequired(
+            RetroBiosValidator.probeNames(this, preferences.retroArchSystemTreeUri),
+            RetroBiosValidator.requirements(current, displayName),
+        )
 
     private data class PendingCoreSideload(
         val game: GameEntity,
