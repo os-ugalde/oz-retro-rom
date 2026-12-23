@@ -506,12 +506,35 @@ class AppPreferences(context: Context) {
         return AuthorizedSource(value, settingsStore.getString("$KEY_SOURCE_FILENAME$gameId", null)?.takeIf { it.isNotBlank() })
     }
 
+    /**
+     * The size the catalog gave when the source was remembered; -1 when it did not or the source is
+     * older than this value. Kept apart from [authorizedSource] on purpose: a size there would
+     * change the identity of downloads already in progress. It is only for showing, never to download.
+     */
+    fun authorizedSourceSize(gameId: String): Long =
+        settingsStore.getLong("$KEY_SOURCE_SIZE$gameId", -1L).takeIf { it > 0L } ?: -1L
+
     fun setAuthorizedSource(gameId: String, source: AuthorizedSource?) {
         if (source == null) {
-            settingsStore.removeAll(listOf("$KEY_SOURCE$gameId", "$KEY_SOURCE_FILENAME$gameId"))
+            settingsStore.removeAll(listOf("$KEY_SOURCE$gameId", "$KEY_SOURCE_FILENAME$gameId", "$KEY_SOURCE_SIZE$gameId"))
         } else {
             settingsStore.putString("$KEY_SOURCE$gameId", source.value.trim())
             settingsStore.putString("$KEY_SOURCE_FILENAME$gameId", source.expectedFileName?.trim()?.takeIf { it.isNotBlank() })
+            if (source.expectedSize > 0L) {
+                settingsStore.putLong("$KEY_SOURCE_SIZE$gameId", source.expectedSize)
+            } else {
+                settingsStore.removeAll(listOf("$KEY_SOURCE_SIZE$gameId"))
+            }
+        }
+    }
+
+    /** Atomically marks a BIOS notice key on first display so concurrent launches show it at most once. */
+    fun markBiosNoticeIfFirst(key: String): Boolean = synchronized(BIOS_NOTICE_LOCK) {
+        if (settingsStore.getBoolean(key, false)) {
+            false
+        } else {
+            settingsStore.putBoolean(key, true)
+            true
         }
     }
 
@@ -1017,6 +1040,8 @@ class AppPreferences(context: Context) {
         internal const val KEY_COLLECTION_ARTWORK_SYNC_AT = "collection_artwork_sync_at_"
         internal const val KEY_SOURCE = "authorized_source_"
         internal const val KEY_SOURCE_FILENAME = "authorized_source_filename_"
+        internal const val KEY_SOURCE_SIZE = "authorized_source_size_"
+        private val BIOS_NOTICE_LOCK = Any()
         internal const val KEY_MULTIDISC_SOURCES = "multidisc_sources_"
         internal const val KEY_ROMGI_AUTO = "romgi_auto_enabled"
         internal const val KEY_ROMGI_WIFI_ONLY = "romgi_wifi_only"

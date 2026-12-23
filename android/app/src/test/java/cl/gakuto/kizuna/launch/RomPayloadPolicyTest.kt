@@ -117,4 +117,44 @@ class RomPayloadPolicyTest {
         assertTrue("gg" in RomPayloadPolicy.preferredExtensions("game-gear"))
         assertTrue("32x" in RomPayloadPolicy.preferredExtensions("sega-32x"))
     }
+
+    @Test
+    fun `spacePreflight returns Unknown, NotEnough, MayRunShort, and Enough accurately`() {
+        val mb = 1024L * 1024L
+        assertEquals(
+            RomPayloadPolicy.SpaceCheck.Unknown,
+            RomPayloadPolicy.spacePreflight(expectedBytes = 0L, alreadyDownloaded = 0L, fileName = "g.rvz", viaTorrent = false, freeBytes = 100L * mb),
+        )
+        assertEquals(
+            RomPayloadPolicy.SpaceCheck.Unknown,
+            RomPayloadPolicy.spacePreflight(expectedBytes = 500L * mb, alreadyDownloaded = 0L, fileName = "g.rvz", viaTorrent = false, freeBytes = null),
+        )
+        val notEnough = RomPayloadPolicy.spacePreflight(
+            expectedBytes = 500L * mb,
+            alreadyDownloaded = 0L,
+            fileName = "g.rvz",
+            viaTorrent = false,
+            freeBytes = 100L * mb,
+        )
+        assertTrue(notEnough is RomPayloadPolicy.SpaceCheck.NotEnough)
+
+        // Staging = 500 + 50 = 550 MB; full (direct) = 550 + 500 = 1050 MB.
+        val mayShort = RomPayloadPolicy.spacePreflight(
+            expectedBytes = 500L * mb,
+            alreadyDownloaded = 0L,
+            fileName = "g.rvz",
+            viaTorrent = false,
+            freeBytes = 700L * mb,
+        )
+        assertTrue(mayShort is RomPayloadPolicy.SpaceCheck.MayRunShort)
+
+        val enough = RomPayloadPolicy.spacePreflight(
+            expectedBytes = 500L * mb,
+            alreadyDownloaded = 0L,
+            fileName = "g.rvz",
+            viaTorrent = false,
+            freeBytes = 2000L * mb,
+        )
+        assertEquals(RomPayloadPolicy.SpaceCheck.Enough, enough)
+    }
 }

@@ -392,7 +392,13 @@ fun GameDetailScreen(
     }
     LaunchedEffect(currentGame.id, currentGame.contentUri, currentGame.systemId) {
         val resolved = withContext(Dispatchers.IO) {
-            resolveRomSizeLabel(context, currentGame)
+            val rememberedSource = if (currentGame.contentUri.isNullOrBlank()) {
+                viewModel.preferences.authorizedSource(currentGame.id)
+                    ?.copy(expectedSize = viewModel.preferences.authorizedSourceSize(currentGame.id))
+            } else {
+                null
+            }
+            resolveRomSizeLabel(context, currentGame, rememberedSource)
         }
         romSizeLabel = resolved
     }
@@ -2043,26 +2049,31 @@ private object GameDetailSteamGridCache {
 private fun romFormatLabel(game: GameEntity): String =
     game.virtualExtension.uppercase(Locale.ROOT).takeIf { it.isNotBlank() } ?: "Tamaño sin datos"
 
-private fun resolveRomSizeLabel(context: Context, game: GameEntity): String {
+private fun resolveRomSizeLabel(
+    context: Context,
+    game: GameEntity,
+    rememberedSource: cl.gakuto.kizuna.data.AuthorizedSource? = null,
+): String {
+    if (game.contentUri.isNullOrBlank()) {
+        return cl.gakuto.kizuna.launch.StoredGameSize.beforeDownload(
+            game.virtualExtension,
+            rememberedSource,
+            cl.gakuto.kizuna.launch.StoredGameSize::formatBytesCompact,
+        )
+    }
     val uriStr = game.contentUri
     if (!uriStr.isNullOrBlank()) {
-        val bytes = runCatching {
-            val uri = Uri.parse(uriStr)
-            val queried = context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
-                val idx = c.getColumnIndex(OpenableColumns.SIZE)
-                if (idx >= 0 && c.moveToFirst()) c.getLong(idx) else -1L
-            } ?: -1L
-            if (queried > 0L) queried
-            else androidx.documentfile.provider.DocumentFile.fromSingleUri(context, uri)?.length() ?: -1L
-        }.getOrDefault(-1L)
-        if (bytes > 0L) {
-            val mb = bytes / (1024.0 * 1024.0)
-            val size = if (mb >= 1.0) String.format(Locale.US, "%.1f MB", mb) else "${(bytes / 1024L).coerceAtLeast(1L)} KB"
+        val stored = cl.gakuto.kizuna.launch.StoredGameSize.read(context.contentResolver, Uri.parse(uriStr))
+        val effectiveSize = stored?.sizeBytes?.takeIf { it > 0L }
+            ?: androidx.documentfile.provider.DocumentFile.fromSingleUri(context, Uri.parse(uriStr))?.length()
+            ?: -1L
+        if (effectiveSize > 0L) {
+            val size = cl.gakuto.kizuna.launch.StoredGameSize.formatBytesCompact(effectiveSize)
             val ext = game.virtualExtension.uppercase(Locale.ROOT)
             return if (ext.isBlank()) size else "$size · $ext"
         }
     }
-    return romFormatLabel(game)
+    return "Tamaño sin datos"
 }
 
 private fun resolveDisplayName(resolver: android.content.ContentResolver, uri: Uri): String {

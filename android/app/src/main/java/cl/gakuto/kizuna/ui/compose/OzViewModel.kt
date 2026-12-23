@@ -373,6 +373,29 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                     ) {
                         store.deletePartial(game.id)
                     }
+                    val spaceCheck = cl.gakuto.kizuna.launch.RomPayloadPolicy.spacePreflight(
+                        context = app,
+                        gameId = game.id,
+                        source = source,
+                        downloadSet = null,
+                    )
+                    when (spaceCheck) {
+                        is cl.gakuto.kizuna.launch.RomPayloadPolicy.SpaceCheck.NotEnough -> {
+                            val msg = cl.gakuto.kizuna.launch.RomPayloadPolicy.noSpaceMessage(spaceCheck.neededBytes, spaceCheck.freeBytes)
+                            update(InlineDownloadUi(gameId = game.id, gameTitle = cleanTitle, active = false, error = msg))
+                            messages.emit(msg)
+                            return@launch
+                        }
+                        is cl.gakuto.kizuna.launch.RomPayloadPolicy.SpaceCheck.MayRunShort -> {
+                            val warn = cl.gakuto.kizuna.launch.RomPayloadPolicy.mayRunShortMessage(
+                                spaceCheck.expectedBytes,
+                                spaceCheck.neededBytes,
+                                spaceCheck.freeBytes,
+                            )
+                            messages.emit(warn)
+                        }
+                        else -> Unit
+                    }
                     keepPartialOnNext = false
                     cl.gakuto.kizuna.launch.RomDownloadScheduler.schedule(
                         context = app,

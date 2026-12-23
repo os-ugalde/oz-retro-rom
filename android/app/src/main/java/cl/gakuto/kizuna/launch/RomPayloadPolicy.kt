@@ -90,10 +90,14 @@ object RomPayloadPolicy {
         "ps1", "psx" -> listOf("chd", "pbp", "iso")
         "ps2" -> listOf("chd", "iso")
         "psp" -> listOf("chd", "cso", "iso")
-        "gamecube", "gc", "wii" -> listOf("rvz", "iso", "wbfs", "gcm")
+        // Own lists (NT-05): GameCube has no .wbfs, Wii has no .gcm; each console downloads only what its core opens.
+        "gamecube", "gc" -> listOf("rvz", "iso", "gcm")
+        "wii" -> listOf("rvz", "iso", "wbfs")
         "dreamcast", "dc", "saturn", "sega-cd", "segacd", "pc-engine-cd", "pc-fx" -> listOf("chd", "cdi", "iso")
-        "nds", "dsi" -> listOf("nds", "dsi", "zip")
-        "3ds", "n3ds" -> listOf("3ds", "cci", "cia", "zip")
+        "nds" -> listOf("nds", "zip")
+        "dsi" -> listOf("nds", "dsi", "zip")
+        // No .cia: no engine opens an installable package (Azahar and the 3DS profile list none).
+        "3ds", "n3ds" -> listOf("3ds", "cci", "zip")
         "n64" -> listOf("z64", "n64", "v64", "zip")
         "n64dd" -> listOf("ndd", "zip")
         "snes" -> listOf("sfc", "smc", "zip")
@@ -248,23 +252,112 @@ object RomPayloadPolicy {
         return uncompressedBytes + margin
     }
 
-    fun requireSpace(directory: File, requiredBytes: Long?) {
-        requiredBytes ?: return
-        val dir = generateSequence(directory) { it.parentFile }.firstOrNull { it.exists() } ?: return
+    /**
+     * Free bytes on the volume that holds [directory] (or its nearest existing parent); null when
+     * it cannot be read. Never throws.
+     */
+    fun freeBytes(directory: File): Long? {
+        val dir = generateSequence(directory) { it.parentFile }.firstOrNull { it.exists() } ?: return null
         val stat = runCatching { StatFs(dir.path) }.getOrNull()
         // In JVM unit tests (returnDefaultValues=true), StatFs stubs return 0L for totalBytes; fall back to File.usableSpace.
-        val free = when {
+        return when {
             stat != null && stat.totalBytes > 0L -> stat.availableBytes
             dir.totalSpace > 0L -> dir.usableSpace
-            else -> return
+            else -> null
         }
+    }
+
+    /** The one text for "the phone has no room": the download task and the game page say the same. */
+    fun noSpaceMessage(requiredBytes: Long, freeBytes: Long): String =
+        "No hay espacio suficiente: se necesitan ${formatBytes(requiredBytes)} libres y quedan " +
+            "${formatBytes(freeBytes)}. Libera espacio y vuelve a intentar; lo ya descargado se conserva."
+
+    /** The warning for a download that fits but may run short while OZ prepares and saves the game. */
+    fun mayRunShortMessage(expectedBytes: Long, neededBytes: Long, freeBytes: Long): String =
+        "Puede faltar espacio: este juego pesa ${formatBytes(expectedBytes)} y, mientras OZ lo prepara, " +
+            "puede ocupar hasta ${formatBytes(neededBytes)}. Quedan ${formatBytes(freeBytes)} libres."
+
+    fun requireSpace(directory: File, requiredBytes: Long?) {
+        requiredBytes ?: return
+        val free = freeBytes(directory) ?: return
         if (free < requiredBytes) {
             throw TransferFailureException(
                 failure = TransferFailure.NoSpace,
-                message = "No hay espacio suficiente: se necesitan ${formatBytes(requiredBytes)} libres y quedan " +
-                    "${formatBytes(free)}. Libera espacio y vuelve a intentar; lo ya descargado se conserva.",
+                message = noSpaceMessage(requiredBytes, free),
             )
         }
+    }
+
+    /** What the phone's free space says about a download that has not started yet. */
+    sealed interface SpaceCheck {
+        /** Size or free space unknown: neither warn nor block. */
+        data object Unknown : SpaceCheck
+
+        data object Enough : SpaceCheck
+
+        /** Enough to download, but the copy of the torrent and the final copy may not fit. */
+        data class MayRunShort(val expectedBytes: Long, val neededBytes: Long, val freeBytes: Long) : SpaceCheck
+
+        /** Not even enough to download: the same bytes the download task itself asks for. */
+        data class NotEnough(val neededBytes: Long, val freeBytes: Long) : SpaceCheck
+    }
+
+    /**
+     * Pure decision taken before a download is queued. [NotEnough] uses exactly the figure the
+     * download task checks ([requiredStagingBytes], what is already downloaded discounted), so
+     * nothing that downloads today is stopped here. The full need adds the final copy to the
+     * games folder and, for a torrent, the copy made from the torrent cache; between the two
+     * figures the download goes on with a warning. There is no size limit.
+     */
+    fun spacePreflight(
+        expectedBytes: Long,
+        alreadyDownloaded: Long,
+        fileName: String?,
+        viaTorrent: Boolean,
+        freeBytes: Long?,
+    ): SpaceCheck {
+        if (freeBytes == null || freeBytes < 0L) return SpaceCheck.Unknown
+        val staging = requiredStagingBytes(expectedBytes, alreadyDownloaded, fileName) ?: return SpaceCheck.Unknown
+        if (freeBytes < staging) return SpaceCheck.NotEnough(staging, freeBytes)
+        val remaining = (expectedBytes - alreadyDownloaded).coerceAtLeast(0L)
+        val full = staging + (if (viaTorrent) remaining else 0L) + expectedBytes
+        return if (freeBytes < full) SpaceCheck.MayRunShort(expectedBytes, full, freeBytes) else SpaceCheck.Enough
+    }
+
+    /**
+     * The same question for a game about to be queued by either download route (the game page and
+     * [SessionActivity]): size from the source or the disc set, what an earlier task of the same
+     * source already holds, and the free space where sessions are staged. Disk reads: call off the
+     * main thread.
+     */
+    fun spacePreflight(
+        context: android.content.Context,
+        gameId: String,
+        source: cl.gakuto.kizuna.data.AuthorizedSource,
+        downloadSet: RomDownloadSet?,
+    ): SpaceCheck {
+        val expected = downloadSet?.totalSize?.takeIf { it > 0L } ?: source.expectedSize
+        val previous = runCatching { RomDownloadTaskStore(context).get(gameId) }.getOrNull()
+        val already = previous
+            ?.takeIf { it.source == source && it.downloadSet?.signature == downloadSet?.signature && it.status != RomDownloadStatus.SUCCESS }
+            ?.let { runCatching { RomDownloadTaskStore(context).partialBytes(it) }.getOrDefault(0L) }
+            ?: 0L
+        val sessions = File(context.getExternalFilesDir(null) ?: context.filesDir, "sessions")
+        return spacePreflight(
+            expectedBytes = expected,
+            alreadyDownloaded = already,
+            fileName = source.expectedFileName,
+            viaTorrent = downloadSet?.items?.any { it.source.isMagnet } ?: source.isMagnet,
+            freeBytes = freeBytes(sessions),
+        )
+    }
+
+    /** Result and the three figures, without paths or names (diagnostics log). */
+    fun describe(check: SpaceCheck): String = when (check) {
+        SpaceCheck.Unknown -> "result=unknown"
+        SpaceCheck.Enough -> "result=enough"
+        is SpaceCheck.MayRunShort -> "result=may_run_short expected=${check.expectedBytes} needed=${check.neededBytes} free=${check.freeBytes}"
+        is SpaceCheck.NotEnough -> "result=not_enough needed=${check.neededBytes} free=${check.freeBytes}"
     }
 
     /**
