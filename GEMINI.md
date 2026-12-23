@@ -1,36 +1,47 @@
 # OZ Retro ROM — Contexto y Reglas del Proyecto
 
-Monorepo de **OZ Retro ROM** (`F:\OzretroRom`). Sigue una arquitectura modular pensada para cambios pequeños, verificables y sin sobrecarga de contexto.
+Monorepo de **OZ Retro ROM** (`F:\OzretroRom`). Arquitectura modular para cambios pequeños, coherentes, verificables y con estética de consola real (cero UI genérica de IA).
 
 ## Territorio y Ramas (AntiGravity)
-- **Workspace exclusivo de escritura:** `F:\OzretroRom`. Nunca edites, commitees ni cambies ramas en `F:\OzretroRom - Claude version` (solo lectura de referencia).
-- **Ramas propias:** Trabaja siempre en ramas `ag/<sprint>` (ej. `ag/s1-hub-seguro`). Nunca hagas push directo a `main` ni toques ramas `remake/*`.
-- **Stage controlado:** Nunca uses `git add -A`; agrega archivos uno por uno.
+- **Workspace exclusivo:** `F:\OzretroRom`. Nunca edites, commitees ni cambies ramas en `F:\OzretroRom - Claude version` (solo lectura de referencia).
+- **Ramas propias:** Trabaja en ramas `ag/<sprint>` o `feature/<tema>` / `fix/<tema>` cortadas desde `main`. Nunca hagas push directo a `main` ni toques ramas `remake/*`.
+- **Stage controlado:** Nunca uses `git add -A` ni `git add .`; agrega archivos uno por uno por ruta.
+- **Micro-commits verificables:** No acumules decenas de archivos sueltos de temas distintos. Cada vez que un fix o feature puntual quede en verde (`PASS`), haz un commit limpio y atómico antes de pasar al siguiente problema.
 
 ## Mapa del Monorepo
-- `android/`: App Android en Kotlin + Jetpack Compose (paquete `cl.gakuto.kizuna`).
-- `python-hub/`: Servicios y automatizaciones en Python (tests con `pytest`).
-- `shared/`: Catálogos y contratos compartidos (`sagas_catalog.json`).
+- `android/`: App Android Kotlin + Jetpack Compose (`cl.gakuto.kizuna`). UI en `ui/compose/`, lanzamiento en `launch/`, catálogo en `catalog/`, utilidades de arte en `util/`.
+- `python-hub/`: Servicios FastAPI y automatizaciones (`app/main.py`, tests en `tests/`).
+- `shared/`: Contratos y datos compartidos (`sagas_catalog.json`, `logo_master.jpg`, `splash_hylian.gif`). **Regla crítica:** `android/app/src/main/resources/sagas_catalog.json` y `python-hub/app/data/sagas_catalog.json` deben mantenerse idénticos a `shared/sagas_catalog.json`.
 - `docs/ui-captures/`: Capturas visuales de referencia generadas por Roborazzi.
 
 ## Reglas Operativas (Always-On)
-- **Idioma:** Responde en español claro y directo.
-- **Evidencia primero:** No inventes APIs de Android, cores de RetroArch/libretro, rutas de ROMgi ni endpoints. Verifica siempre en el código fuente antes de proponer o editar.
-- **Alcance acotado:** Trabaja 1 módulo (`android` o `python-hub`) y 1 objetivo verificable por turno. No mezcles refactors no pedidos.
-- **Fronteras protegidas:** Cuando trabajes en UI (`android/.../ui/`), no modifiques `python-hub/`, `catalog/`, `launch/` ni `domain/` salvo autorización explícita.
-- **Seguridad operativa:** No ejecutes comandos Git destructivos (`reset --hard`, `clean -fd`, `push --force`) ni descartes contenido del usuario o estados multidisco recuperables.
-- **Validación real:** Compilar Gradle no equivale a validar UI ni funcionamiento en dispositivo. Reporta siempre el comando ejecutado y su resultado (`PASS`, `FAIL` o `NOT RUN`).
+- **Jerarquía de reglas:** Este archivo manda por encima de `android/AGENTS.md` y `android/docs/ai/`. Esos documentos son solo consulta bajo demanda; **no** cargues plantillas burocráticas ni bloques `[INSTRUCCIONES ENTENDIDAS]` por defecto.
+- **Idioma:** Responde al Director en español claro y directo; el código y commits pueden ir en inglés.
+- **Evidencia primero:** No inventes APIs de Android, Intents, cores de RetroArch/libretro, rutas de ROMgi, URLs de carátulas, identidades de juegos ni logros/puntajes. Si un dato no existe, la UI muestra estado vacío honesto.
+- **Cambios coherentes por objetivo:** Mantén el alcance acotado a un objetivo claro por iteración. Si un arreglo de UI requiere corregir su causa raíz en `util/` o `launch/` (ej. `ArtworkResolver` o `RetroArchManager`), haz el cambio mínimo necesario con tests.
+- **Seguridad operativa:** Prohibido `git reset --hard`, `clean -fd`, `push --force` o descartar descargas parciales, saves o estados multidisco recuperables.
+- **Validación real:** Compilar Gradle no equivale a validar UI ni dispositivo. Reporta siempre comando ejecutado y resultado (`PASS`, `FAIL` o `NOT RUN`).
+- **Regla Anti-Vueltas (Root-Cause 2-Strike):** Si un mismo bug (FTP, descarga, multidisco, Gradle) falla 2 intentos seguidos, **detente**: prohibido seguir parchando a ciegas. Captura el log real (`logcat`, traza FTP/HTTP o `pytest`), explica la causa raíz y propón un cambio de estrategia antes de editar otra vez.
 
 ## Comandos de Verificación
-- **Tests unitarios Android:** `cd android && .\gradlew.bat testDebugUnitTest --no-daemon`
-- **Capturas visuales Roborazzi:** `cd android && .\gradlew.bat recordRoborazziDebug --no-daemon`
-- **Tests Python:** `cd python-hub && pytest`
+- **Build Android:** `cd android; .\gradlew.bat assembleDebug --no-daemon`
+- **Tests unitarios Android:** `cd android; .\gradlew.bat testDebugUnitTest --no-daemon`
+- **Verificar capturas Roborazzi:** `cd android; .\gradlew.bat verifyRoborazziDebug --no-daemon`
+- **Actualizar capturas Roborazzi (solo tras cambio visual intencional):** `cd android; .\gradlew.bat recordRoborazziDebug --no-daemon`
+- **Tests Python Hub:** `cd python-hub; .\.venv\Scripts\python.exe -m pytest tests`
 
-## Publicación en Google Drive por Sprint
-- Al finalizar cada sprint con build en verde, subir la APK compilada (`app-debug.apk` renombrada con el sprint) y su archivo `.md` de cambios a Google Drive dentro de la carpeta del proyecto `OzretroRom` (`1gF7B4CunoN60QSTlilGbfSmVp6wULXQ1`) → subcarpeta `APK-Sprints/<Sprint>/`, para acceso remoto desde el teléfono.
+## Capacidades Nativas de AntiGravity
+- **UI rápida:** Usa `compose-preview` para previsualizar `@Preview` al iterar pantallas antes de correr Roborazzi completo, y `unslop-anything` cuando audites o pulas pantallas para eliminar estética genérica.
+- **Dispositivo real / AVD:** Usa `android-device-hub` / `android` CLI para verificar flujos reales en pantalla cuando el cambio toque lanzamiento, mando o overlay.
+- **Publicación por Sprint:** Al cerrar un sprint con build en verde, sube la APK (`app-debug.apk` renombrada) y su `.md` de cambios a Google Drive (`1gF7B4CunoN60QSTlilGbfSmVp6wULXQ1` → `APK-Sprints/<Sprint>/`) usando `gdrive`.
 
-## Contexto Bajo Demanda (Progressive Disclosure)
-No cargues documentación extensa por defecto. Lee estos recursos solo cuando la tarea lo requiera:
-- **Auditoría visual / UI / Compose:** Activa el skill `oz-ui-auditor` (incluye la guía de composición visual).
-- **Branding / logos / banners:** Activa el skill `oz-brand-architect`.
-- **Gobernanza y contratos detallados de Android:** Consulta `android/docs/` solo al tocar arquitectura o contratos específicos.
+## Skills Bajo Demanda (Progressive Disclosure)
+Carga el skill correspondiente solo cuando la tarea lo requiera:
+- **Auditoría visual / UI / Roborazzi:** `oz-ui-auditor`
+- **Carátulas, logos, fondos y caché:** `oz-artwork-pipeline`
+- **Overlay sobre RetroArch, shaders CRT, UDP y mando:** `oz-ingame-overlay`
+- **Descargas, multidisco (.m3u) y rendimiento FTP:** `oz-downloads-ftp`
+- **Seguridad de APIs, Keystore y Zero-Telemetry:** `oz-security-privacy`
+- **Puente de solo lectura hacia Claude (`worktrees` y commits):** `oz-claude-bridge`
+- **Pruebas en dispositivo real (ADB, APK y logcat):** `oz-device-verify`
+- **Identidad visual, logo y banners:** `oz-brand-architect`
