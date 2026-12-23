@@ -16,6 +16,7 @@ data class ExternalEmulatorApp(
     val contentUriSupported: Boolean,
     val officialStatus: String,
     val acceptedExtensions: Set<String>,
+    val bootExtra: String? = null,
 )
 
 data class EmulatorProfile(
@@ -94,6 +95,25 @@ object EmulatorProfiles {
         officialStatus = "Paquete Android oficial verificado; el proyecto no documenta una API externa estable",
         acceptedExtensions = setOf("iso", "chd", "cso", "cue", "bin", "isz", "elf", "m3u"),
     )
+    private val armsx2 = ExternalEmulatorApp(
+        name = "ARMSX2",
+        packageName = "com.armsx2",
+        activityName = "com.armsx2.Main",
+        launchKind = ExternalLaunchKind.VERIFIED_EXPLICIT_CONTENT,
+        contentUriSupported = true,
+        officialStatus = "Actividad exportada con ACTION_VIEW y content URI, verificada en el manifiesto de la versión 2.8.4",
+        acceptedExtensions = setOf("iso", "chd", "cso", "gz", "bin"),
+    )
+    private val netherSx2 = ExternalEmulatorApp(
+        name = "NetherSX2",
+        packageName = "xyz.aethersx2.android",
+        activityName = "xyz.aethersx2.android.EmulationActivity",
+        launchKind = ExternalLaunchKind.VERIFIED_EXPLICIT_CONTENT,
+        contentUriSupported = true,
+        officialStatus = "Actividad exportada y extra bootPath, verificados en la versión instalada v2.2n",
+        acceptedExtensions = setOf("iso", "chd", "cso", "gz", "bin"),
+        bootExtra = "bootPath",
+    )
     private val yabaSanshiro = ExternalEmulatorApp(
         name = "Yaba Sanshiro 2 Pro",
         packageName = "org.devmiyax.yabasanshioro2.pro",
@@ -123,7 +143,7 @@ object EmulatorProfiles {
         profile("saturn", "Sega Saturn", "mednafen_saturn_libretro_android.so", setOf("cue", "bin", "chd", "m3u", "iso"), "BIOS Saturn recomendada/requerida según motor", listOf(yabaSanshiro), EngineMode.AUTO, "Beetle Saturn prioriza precisión; Yaba Sanshiro 2 Pro queda como opción condicional de rendimiento."),
         profile("dreamcast", "Sega Dreamcast", "flycast_libretro_android.so", setOf("gdi", "chd", "cdi", "cue", "m3u"), "BIOS opcional para Dreamcast; requerida para Naomi/Atomiswave", listOf(flycast), EngineMode.EXTERNAL, "Flycast independiente o core comparten un proyecto mantenido y soporte ARM64."),
         profile("ps1", "Sony PlayStation", "swanstation_libretro_android.so", setOf("cue", "bin", "chd", "m3u", "iso", "pbp"), "BIOS PS1 recomendada", listOf(duckStation), EngineMode.AUTO, "SwanStation es un core de RetroArch; DuckStation es la aplicación independiente relacionada."),
-        profile("ps2", "Sony PlayStation 2", "play_libretro_android.so", setOf("iso", "chd", "cso", "bin", "cue", "isz", "elf", "m3u"), "Play! no exige BIOS externa; otros motores pueden requerirla", listOf(playPs2), EngineMode.RETROARCH, "LRPS2 no está disponible en Android/ARM. El core Play! es la alternativa libretro oficial; la aplicación Play! se detecta, pero Oz no inventa una actividad o intent no documentado. NetherSX2 permanece como referencia no integrada por falta de una API primaria verificable."),
+        profile("ps2", "Sony PlayStation 2", "play_libretro_android.so", setOf("iso", "chd", "cso", "bin", "cue", "isz", "elf", "m3u"), "Play! no exige BIOS externa; otros motores pueden requerirla", listOf(armsx2, netherSx2, playPs2), EngineMode.EXTERNAL, "ARMSX2 y NetherSX2 abren el juego directo si están instalados. Si no, Oz usa el core Play! de RetroArch; LRPS2 no está disponible en Android/ARM."),
         profile("psp", "Sony PSP", "ppsspp_libretro_android.so", setOf("iso", "cso", "chd", "elf", "pbp"), "No requerida", listOf(ppsspp), EngineMode.EXTERNAL, "PPSSPP independiente publica una actividad ACTION_VIEW explícita y soporte content URI."),
         profile("arcade-fbneo", "Arcade / FinalBurn Neo", "fbneo_libretro_android.so", setOf("zip", "7z"), "Depende del romset; BIOS deben pertenecer al mismo set", rationale = "FBNeo exige romset exacto compatible con la versión del core."),
         profile("ngp", "Neo Geo Pocket", "mednafen_ngp_libretro_android.so", setOf("ngp", "ngc", "zip"), "No requerida", rationale = "Beetle NeoPop es la ruta RetroArch estable."),
