@@ -622,7 +622,7 @@ object FtpBackgroundManager {
             dataSock.soTimeout = 90_000
             dataSock.keepAlive = true
             dataSock.tcpNoDelay = true
-            runCatching { dataSock.sendBufferSize = FTP_IO_BUFFER_BYTES }
+            // Socket sendBufferSize is left to the OS so TCP auto-tuning keeps working on wired consoles.
             try {
                 if (offset > 0L) {
                     val restCmd = sendCommand("REST $offset")
