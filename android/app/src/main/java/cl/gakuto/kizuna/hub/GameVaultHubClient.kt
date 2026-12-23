@@ -247,6 +247,7 @@ object GameVaultHubClient {
         .connectionPool(sharedPool)
         .dns(lanDns)
         .addInterceptor(coilHubAuthInterceptor)
+        .addInterceptor(cl.gakuto.kizuna.util.LibretroSymlink.interceptor)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()

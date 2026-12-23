@@ -150,12 +150,43 @@ fun gridColumnsForDensity(
  */
 object OzCoverRuntimeCache {
     private val verifiedUrls = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val sgdbUrls = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val sgdbAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val _revision = kotlinx.coroutines.flow.MutableStateFlow(0)
     val revision: kotlinx.coroutines.flow.StateFlow<Int> = _revision
 
-    fun key(systemId: String, cleanTitle: String): String =
-        "${systemId.trim().lowercase(java.util.Locale.ROOT)}|${cleanTitle.trim().lowercase(java.util.Locale.ROOT)}"
+    /** [variant] keeps two regions or editions of one title from sharing a cover. */
+    fun key(systemId: String, cleanTitle: String, variant: String = ""): String {
+        val base = "${systemId.trim().lowercase(java.util.Locale.ROOT)}|${cleanTitle.trim().lowercase(java.util.Locale.ROOT)}"
+        return if (variant.isBlank()) base else "$base|$variant"
+    }
+
+    /** Name of the first libretro box art of the list; empty when there is none. */
+    fun variantOf(candidates: List<String>): String = candidates.firstOrNull { BOXART in it }
+        ?.substringAfterLast('/')
+        ?.lowercase(java.util.Locale.ROOT)
+        ?.removeSuffix(".png")
+        .orEmpty()
+
+    /**
+     * Order in which a card tries its images: the user's own (everything before the first libretro
+     * one), then the [remembered] one that already loaded, then the rest, and SteamGridDB last.
+     */
+    fun ordered(candidates: List<String>, remembered: String?, steamGrid: String?): List<String> {
+        val own = candidates.takeWhile { LIBRETRO !in it }
+        return (own + listOfNotNull(remembered?.takeIf { it.isNotBlank() }) + candidates +
+            listOfNotNull(steamGrid?.takeIf { it.isNotBlank() })).distinct()
+    }
+
+    /** SteamGridDB is asked by title, so its answer is stored under the key without variant. */
+    fun steamGrid(baseKey: String): String? = sgdbUrls[baseKey]
+
+    fun putSteamGrid(baseKey: String, url: String) {
+        if (url.isNotBlank() && sgdbUrls.put(baseKey, url) != url) notifyUpdated()
+    }
+
+    private const val LIBRETRO = "/libretro-thumbnails/"
+    private const val BOXART = "/Named_Boxarts/"
 
     fun get(cacheKey: String): String? = verifiedUrls[cacheKey]
 
@@ -196,12 +227,15 @@ fun OzCoverImage(
     val context = LocalContext.current
     val consoleVisual = remember(systemId) { ConsolePalette.forSystem(systemId) }
     val cleanTitle = remember(title) { CatalogFilters.displayTitle(title).ifBlank { title } }
-    val cacheKey = remember(systemId, cleanTitle) { OzCoverRuntimeCache.key(systemId, cleanTitle) }
+    val baseKey = remember(systemId, cleanTitle) { OzCoverRuntimeCache.key(systemId, cleanTitle) }
+    val cacheKey = remember(systemId, cleanTitle, candidates) {
+        OzCoverRuntimeCache.key(systemId, cleanTitle, OzCoverRuntimeCache.variantOf(candidates))
+    }
     val cacheRevision by OzCoverRuntimeCache.revision.collectAsState()
     val cachedResolvedUrl = remember(cacheKey, cacheRevision) { OzCoverRuntimeCache.get(cacheKey) }
-    val effectiveCandidates = remember(candidates, cachedResolvedUrl) {
-        val hit = cachedResolvedUrl
-        if (!hit.isNullOrBlank()) (listOf(hit) + candidates).distinct() else candidates
+    val steamGridUrl = remember(baseKey, cacheRevision) { OzCoverRuntimeCache.steamGrid(baseKey) }
+    val effectiveCandidates = remember(candidates, cachedResolvedUrl, steamGridUrl) {
+        OzCoverRuntimeCache.ordered(candidates, cachedResolvedUrl, steamGridUrl)
     }
     var candidateIndex by remember(cacheKey, effectiveCandidates) { mutableStateOf(0) }
     var loaded by remember(cacheKey, cachedResolvedUrl) { mutableStateOf(false) }
@@ -209,10 +243,10 @@ fun OzCoverImage(
 
     // Automatic SteamGridDB fallback whenever Libretro candidates are exhausted (fixes missing covers in Search & Sagas)
     LaunchedEffect(exhausted, cacheKey, cacheRevision) {
-        if (!exhausted || !cachedResolvedUrl.isNullOrBlank()) return@LaunchedEffect
+        if (!exhausted || !cachedResolvedUrl.isNullOrBlank() || !steamGridUrl.isNullOrBlank()) return@LaunchedEffect
         val apiKey = cl.gakuto.kizuna.data.AppPreferences(context).steamGridDbApiKey.trim()
         if (apiKey.isBlank() || cleanTitle.length < 2) return@LaunchedEffect
-        if (!OzCoverRuntimeCache.markSgdbAttempted(cacheKey)) return@LaunchedEffect
+        if (!OzCoverRuntimeCache.markSgdbAttempted(baseKey)) return@LaunchedEffect
         val sgdbUrl = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
                 val query = cl.gakuto.kizuna.launch.SteamGridDbClient.searchableTitle(cleanTitle)
@@ -225,9 +259,7 @@ fun OzCoverImage(
             }.getOrNull()
         }
         if (!sgdbUrl.isNullOrBlank()) {
-            OzCoverRuntimeCache.put(cacheKey, sgdbUrl)
-            exhausted = false
-            candidateIndex = 0
+            OzCoverRuntimeCache.putSteamGrid(baseKey, sgdbUrl)
         }
     }
 
@@ -473,6 +505,7 @@ fun HylianGameCard(
         game.id,
         game.title,
         game.thumbnailRepo,
+        game.contentUri,
         preferences.artworkMode,
         preferences.customArtworkUrl(game.id),
         preferences.syncedArtworkLocalUri(game.id),
@@ -691,7 +724,7 @@ fun OzFourCoverMosaic(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             items.getOrNull(0)?.let { g ->
-                val cands = remember(g.id, g.title, g.thumbnailRepo) {
+                val cands = remember(g.id, g.title, g.thumbnailRepo, g.contentUri) {
                     ArtworkResolver.tileCandidates(context, preferences, g)
                 }
                 OzCoverImage(
@@ -706,7 +739,7 @@ fun OzFourCoverMosaic(
             }
             if (items.size > 1) {
                 val g = items[1]
-                val cands = remember(g.id, g.title, g.thumbnailRepo) {
+                val cands = remember(g.id, g.title, g.thumbnailRepo, g.contentUri) {
                     ArtworkResolver.tileCandidates(context, preferences, g)
                 }
                 OzCoverImage(
@@ -723,7 +756,7 @@ fun OzFourCoverMosaic(
         if (items.size > 2) {
             Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 val g2 = items[2]
-                val cands2 = remember(g2.id, g2.title, g2.thumbnailRepo) {
+                val cands2 = remember(g2.id, g2.title, g2.thumbnailRepo, g2.contentUri) {
                     ArtworkResolver.tileCandidates(context, preferences, g2)
                 }
                 OzCoverImage(
@@ -737,7 +770,7 @@ fun OzFourCoverMosaic(
                 )
                 if (items.size > 3) {
                     val g3 = items[3]
-                    val cands3 = remember(g3.id, g3.title, g3.thumbnailRepo) {
+                    val cands3 = remember(g3.id, g3.title, g3.thumbnailRepo, g3.contentUri) {
                         ArtworkResolver.tileCandidates(context, preferences, g3)
                     }
                     OzCoverImage(

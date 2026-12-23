@@ -1,5 +1,6 @@
 package cl.gakuto.kizuna.util
 
+import cl.gakuto.kizuna.catalog.RegionNames
 import java.net.URLEncoder
 import java.util.Locale
 
@@ -8,9 +9,13 @@ import java.util.Locale
  * chains across untagged titles, region suffixes, ": " -> " - " punctuation, and ", The" articles.
  */
 object LibretroThumbnailHelper {
+    private const val MAX_REGION_URLS = 4
     private val illegalChars = Regex("[&*/:`<>?\\\\|]")
     private val trailingTags = Regex("""\s*(?:\([^)]*\)|\[[^\]]*\])\s*""")
     private val leadingArticle = Regex("""^the\s+(.+)$""", RegexOption.IGNORE_CASE)
+    private val arcadeSystems = setOf("arcade", "arcade-fbneo", "fbneo", "mame")
+
+    fun isArcade(systemId: String): Boolean = systemId.trim().lowercase(Locale.ROOT) in arcadeSystems
 
     private val systemToRepo = mapOf(
         "nes" to "Nintendo_-_Nintendo_Entertainment_System",
@@ -129,12 +134,53 @@ object LibretroThumbnailHelper {
         return "https://raw.githubusercontent.com/libretro-thumbnails/$encodedRepo/master/$folder/$encodedFile"
     }
 
+    /**
+     * Images of one exact copy inside [folder]: the one named like its file, then the ones of its
+     * region. Empty without a [copy], and for arcade sets, whose file names are not titles.
+     */
+    fun copyUrls(
+        repo: String?,
+        systemId: String,
+        title: String,
+        folder: String,
+        copy: CoverCopy?,
+    ): List<String> {
+        if (copy == null || title.isBlank() || isArcade(systemId)) return emptyList()
+        val resolvedRepo = repo?.takeIf { it.isNotBlank() }?.let(::normalizeRepoName)
+            ?: repoForSystem(systemId)
+            ?: return emptyList()
+        fun url(stem: String) = buildUrl(resolvedRepo, folder, stem)
+        fun untagged(name: String) = trailingTags.replace(name, " ").replace(Regex("""\s+"""), " ").trim()
+
+        val exact = buildList {
+            copy.stem?.let { stem ->
+                add(url(stem))
+                // libretro names discs, never playlists.
+                if (copy.isPlaylist && !stem.contains("(Disc ", ignoreCase = true)) add(url("$stem (Disc 1)"))
+            }
+        }
+        val bases = copy.stem?.let { listOf(untagged(it)) } ?: baseTransforms(untagged(title))
+        val regionTags = buildList {
+            if (copy.regions.size > 1) add(copy.regions.joinToString(", "))
+            addAll(copy.regions)
+            addAll(copy.regions.mapNotNull(RegionNames::groupOf).filter { it != RegionNames.OTHER })
+        }.distinct()
+        val sameRegion = regionTags
+            .flatMap { tag -> bases.filter { it.isNotBlank() }.map { url("$it ($tag)") } }
+            .distinct()
+            .filterNot { it in exact }
+            .take(MAX_REGION_URLS)
+        return (exact + sameRegion).distinct()
+    }
+
+    /** Without a [copy] the list is the generic one; with it, the copy's own images lead. */
     fun candidateUrls(
         repo: String?,
         systemId: String,
         title: String,
         folders: List<String> = listOf("Named_Boxarts", "Named_Titles", "Named_Snaps"),
         maxUrls: Int = 14,
+        copy: CoverCopy? = null,
     ): List<String> {
         val resolvedRepo = repo?.takeIf { it.isNotBlank() }?.let(::normalizeRepoName)
             ?: repoForSystem(systemId)
@@ -161,29 +207,37 @@ object LibretroThumbnailHelper {
             }
             if (urls.size >= maxUrls) break
         }
-        return urls.toList()
+        val own = copyUrls(resolvedRepo, systemId, rawTitle, boxFolder, copy)
+        if (own.isEmpty()) return urls.toList()
+        // Outside the cap: for PSP the exact screenshot is often the only image there is.
+        val exactSecondary = copy?.stem?.let { stem ->
+            folders.drop(1).map { folder -> buildUrl(resolvedRepo, folder, stem) }
+        }.orEmpty()
+        val (primary, secondary) = urls.partition { "/master/$boxFolder/" in it }
+        return (own + primary + exactSecondary + secondary).distinct()
+    }
+
+    /** Punctuation and leading-article variants of one title, most likely first. */
+    private fun baseTransforms(input: String): List<String> {
+        val variants = LinkedHashSet<String>()
+        val colonToDash = input.replace(Regex("""\s*:\s*"""), " - ").trim()
+        variants += colonToDash
+        if (colonToDash != input) variants += input
+        // Handle leading "The X..." -> "X, The..." and "The X - Sub" -> "X, The - Sub"
+        val dashParts = colonToDash.split(" - ", limit = 2)
+        val m = leadingArticle.find(dashParts[0].trim())
+        if (m != null) {
+            val moved = "${m.groupValues[1]}, The"
+            variants += if (dashParts.size == 2) "$moved - ${dashParts[1]}" else moved
+        }
+        return variants.toList()
     }
 
     private fun buildCandidateStems(rawTitle: String, systemId: String): List<String> {
         val out = LinkedHashSet<String>()
         val hasParenTags = '(' in rawTitle || '[' in rawTitle
         val sys = systemId.trim().lowercase(Locale.ROOT)
-        val isArcade = sys in setOf("arcade", "arcade-fbneo", "fbneo", "mame")
-
-        fun baseTransforms(input: String): List<String> {
-            val variants = LinkedHashSet<String>()
-            val colonToDash = input.replace(Regex("""\s*:\s*"""), " - ").trim()
-            variants += colonToDash
-            if (colonToDash != input) variants += input
-            // Handle leading "The X..." -> "X, The..." and "The X - Sub" -> "X, The - Sub"
-            val dashParts = colonToDash.split(" - ", limit = 2)
-            val m = leadingArticle.find(dashParts[0].trim())
-            if (m != null) {
-                val moved = "${m.groupValues[1]}, The"
-                variants += if (dashParts.size == 2) "$moved - ${dashParts[1]}" else moved
-            }
-            return variants.toList()
-        }
+        val isArcade = isArcade(sys)
 
         if (hasParenTags) {
             out.addAll(baseTransforms(rawTitle))

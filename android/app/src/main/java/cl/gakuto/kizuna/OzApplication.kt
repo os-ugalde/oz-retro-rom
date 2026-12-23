@@ -52,7 +52,8 @@ class OzApplication : Application(), SingletonImageLoader.Factory {
         }
         .diskCache {
             DiskCache.Builder()
-                .directory(File(context.cacheDir, "oz_cover_cache"))
+                // v2: the first one may hold libretro link texts saved as if they were images.
+                .directory(File(context.cacheDir, "oz_cover_cache_v2"))
                 .maxSizeBytes(80L * 1024L * 1024L)
                 .build()
         }

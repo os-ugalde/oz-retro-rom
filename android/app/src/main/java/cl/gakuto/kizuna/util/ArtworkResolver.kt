@@ -94,47 +94,59 @@ object ArtworkResolver {
         val local = localArtwork(context, preferences, game)?.let { listOf(it) }.orEmpty()
         val remoteGame = syncedAlias(preferences, game)
 
+        val copy = copyOf(preferences, game)
+        fun remote(vararg folders: String) = LibretroThumbnailHelper.candidateUrls(
+            remoteGame.thumbnailRepo,
+            remoteGame.systemId,
+            remoteGame.title,
+            folders.toList(),
+            copy = copy,
+        )
+
         return when (mode) {
             // Explicit collection artwork sync is a durable local cache for AUTO mode.
             // User-selected custom art still wins, while explicit BOXART/TITLE/SNAP modes keep
             // their semantic meaning and continue to target the requested upstream category.
-            ArtworkMode.AUTO -> (
-                custom + syncedLocal + local +
-                    LibretroThumbnailHelper.candidateUrls(
-                        remoteGame.thumbnailRepo,
-                        remoteGame.systemId,
-                        remoteGame.title,
-                        listOf("Named_Boxarts", "Named_Titles", "Named_Snaps"),
-                    )
-            ).distinct()
-            ArtworkMode.BOXART -> (
-                custom + LibretroThumbnailHelper.candidateUrls(
+            ArtworkMode.AUTO -> {
+                val all = remote("Named_Boxarts", "Named_Titles", "Named_Snaps")
+                val own = LibretroThumbnailHelper.copyUrls(
                     remoteGame.thumbnailRepo,
                     remoteGame.systemId,
                     remoteGame.title,
-                    listOf("Named_Boxarts"),
+                    "Named_Boxarts",
+                    copy,
                 )
-            ).distinct()
-            ArtworkMode.TITLE_SCREEN -> (
-                custom + LibretroThumbnailHelper.candidateUrls(
-                    remoteGame.thumbnailRepo,
-                    remoteGame.systemId,
-                    remoteGame.title,
-                    listOf("Named_Titles"),
-                )
-            ).distinct()
-            ArtworkMode.SNAP -> (
-                custom + LibretroThumbnailHelper.candidateUrls(
-                    remoteGame.thumbnailRepo,
-                    remoteGame.systemId,
-                    remoteGame.title,
-                    listOf("Named_Snaps"),
-                )
-            ).distinct()
-            ArtworkMode.LOCAL_FOLDER -> (custom + local).distinct()
+                // The synced image was picked without looking at the copy, so the copy's own go first.
+                if (own.isEmpty()) custom + syncedLocal + local + all else custom + local + own + syncedLocal + all
+            }
+            ArtworkMode.BOXART -> custom + remote("Named_Boxarts")
+            ArtworkMode.TITLE_SCREEN -> custom + remote("Named_Titles")
+            ArtworkMode.SNAP -> custom + remote("Named_Snaps")
+            ArtworkMode.LOCAL_FOLDER -> custom + local
             ArtworkMode.CUSTOM -> custom
         }.distinct()
     }
+
+    /**
+     * The copy of [game] the user has or picked: the saved file, the chosen download, a title that
+     * still carries its tags, and last the catalog region. Null = nothing known. No disk, no network.
+     */
+    fun copyOf(preferences: AppPreferences, game: GameEntity): CoverCopy? {
+        if (LibretroThumbnailHelper.isArcade(game.systemId)) return null
+        return CoverCopy.fromContentUri(game.contentUri, game.region)
+            ?: CoverCopy.fromFileName(preferences.authorizedSource(game.id)?.expectedFileName, game.region)
+            ?: CoverCopy.fromTitle(game.title)
+            ?: CoverCopy.fromRegion(game.region)
+    }
+
+    /** Single stored candidate (picked image or synced cover) for contexts that show one image only. */
+    fun singleCandidate(context: Context, preferences: AppPreferences, game: GameEntity): String? =
+        listOfNotNull(
+            preferences.customArtworkUri(game.id)?.toString(),
+            preferences.customArtworkUrl(game.id),
+            preferences.syncedArtworkLocalUri(game.id),
+            localArtwork(context, preferences, game),
+        ).firstOrNull()
 
     /**
      * Artwork candidates for navigation tiles: the same chain as [candidates]. SteamGridDB square
