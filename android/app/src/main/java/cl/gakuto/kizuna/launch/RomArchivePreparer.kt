@@ -31,6 +31,7 @@ object RomArchivePreparer {
         downloaded: File,
         store: SessionFileStore,
         diagnostics: DiagnosticLogger.Session,
+        onProgress: ((extractedBytes: Long, totalBytes: Long) -> Unit)? = null,
     ): File = withContext(Dispatchers.IO) {
         if (!downloaded.isFile) return@withContext downloaded
         if (isArchiveAsRomset(game.systemId)) return@withContext downloaded
@@ -44,6 +45,7 @@ object RomArchivePreparer {
             platform = game.platform,
             downloaded = downloaded,
             targetForName = store::file,
+            onProgress = onProgress,
         )
         diagnostics.info(
             "ROM_ARCHIVE_EXTRACTED",
@@ -115,6 +117,7 @@ object RomArchivePreparer {
         platform: String,
         downloaded: File,
         targetForName: (String) -> File,
+        onProgress: ((extractedBytes: Long, totalBytes: Long) -> Unit)? = null,
     ): PreparedZipEntry {
         require(downloaded.isFile) { "El archivo comprimido descargado no existe." }
         return openArchive(downloaded).use { zip ->
@@ -146,6 +149,7 @@ object RomArchivePreparer {
                         platform = platform,
                         downloaded = downloaded,
                         targetForName = targetForName,
+                        onProgress = onProgress,
                     )
                 }
                 // A lone track or several descriptors can't be persisted as one playable disc.
@@ -211,9 +215,11 @@ object RomArchivePreparer {
                 )
             }
             var copied = 0L
-            zip.open(selected).buffered().use { input ->
-                FileOutputStream(target, false).buffered().use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            var lastEmitAt = 0L
+            val extractBufSize = 64 * 1024
+            zip.open(selected).buffered(extractBufSize).use { input ->
+                FileOutputStream(target, false).buffered(extractBufSize).use { output ->
+                    val buffer = ByteArray(extractBufSize)
                     while (true) {
                         val read = input.read(buffer)
                         if (read < 0) break
@@ -222,9 +228,17 @@ object RomArchivePreparer {
                             "La ROM extraída excede el límite de seguridad para $platform."
                         }
                         output.write(buffer, 0, read)
+                        if (onProgress != null) {
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmitAt >= 250L) {
+                                lastEmitAt = now
+                                onProgress(copied, selected.size)
+                            }
+                        }
                     }
                 }
             }
+            onProgress?.invoke(copied, selected.size.takeIf { it > 0L } ?: copied)
             val extractedExt = safeName.substringAfterLast('.', "")
             require(RomPayloadPolicy.isPlausibleSize(systemId, copied, extractedExt)) {
                 "La ROM extraída está vacía o incompleta."
@@ -310,6 +324,7 @@ object RomArchivePreparer {
         platform: String,
         downloaded: File,
         targetForName: (String) -> File,
+        onProgress: ((extractedBytes: Long, totalBytes: Long) -> Unit)? = null,
     ): PreparedZipEntry {
         require(isSafeArchiveEntryName(cueEntry.name)) { "El ${zip.kind} contiene una ruta CUE no válida." }
         binEntries.forEach { entry ->
@@ -339,10 +354,12 @@ object RomArchivePreparer {
         }
 
         var cumulativeBytes = 0L
+        var lastEmitAt = 0L
+        val extractBufSize = 64 * 1024
         fun copyEntry(entry: ArchiveItem, destination: File) {
-            zip.open(entry).buffered().use { input ->
-                FileOutputStream(destination, false).buffered().use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            zip.open(entry).buffered(extractBufSize).use { input ->
+                FileOutputStream(destination, false).buffered(extractBufSize).use { output ->
+                    val buffer = ByteArray(extractBufSize)
                     while (true) {
                         val read = input.read(buffer)
                         if (read < 0) break
@@ -351,6 +368,13 @@ object RomArchivePreparer {
                             "La ROM extraída excede el límite de seguridad para $platform."
                         }
                         output.write(buffer, 0, read)
+                        if (onProgress != null) {
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmitAt >= 250L) {
+                                lastEmitAt = now
+                                onProgress(cumulativeBytes, declaredTotal)
+                            }
+                        }
                     }
                 }
             }

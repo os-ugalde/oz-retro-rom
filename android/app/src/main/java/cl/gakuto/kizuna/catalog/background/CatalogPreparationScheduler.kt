@@ -41,7 +41,8 @@ object CatalogPreparationScheduler {
                     putStringArray(EXTRA_SYSTEM_IDS, targets.toTypedArray())
                     putBoolean(EXTRA_COMPLETE_CATALOG, completeCatalog)
                 }
-                val job = JobInfo.Builder(
+                val scheduler = appContext.getSystemService(JobScheduler::class.java)
+                val userJob = JobInfo.Builder(
                     JOB_ID,
                     ComponentName(appContext, CatalogPreparationJobService::class.java),
                 )
@@ -49,11 +50,22 @@ object CatalogPreparationScheduler {
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                     .setExtras(extras)
                     .build()
-                val scheduler = appContext.getSystemService(JobScheduler::class.java)
-                val result = runCatching { scheduler?.schedule(job) }.getOrNull()
-                if (result == JobScheduler.RESULT_SUCCESS) {
+                val userResult = runCatching { scheduler?.schedule(userJob) }.getOrNull()
+                if (userResult == JobScheduler.RESULT_SUCCESS) {
                     return ScheduleResult(snapshot, Mode.USER_INITIATED_JOB)
                 }
+                val fallbackJob = JobInfo.Builder(
+                    JOB_ID,
+                    ComponentName(appContext, CatalogPreparationJobService::class.java),
+                )
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setExtras(extras)
+                    .build()
+                val fallbackResult = runCatching { scheduler?.schedule(fallbackJob) }.getOrNull()
+                if (fallbackResult == JobScheduler.RESULT_SUCCESS) {
+                    return ScheduleResult(snapshot, Mode.USER_INITIATED_JOB)
+                }
+                error("Android no permitió programar la preparación del catálogo en segundo plano.")
             }
 
             ContextCompat.startForegroundService(

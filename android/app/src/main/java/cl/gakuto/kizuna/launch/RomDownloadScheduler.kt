@@ -45,20 +45,48 @@ object RomDownloadScheduler {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val scheduler = appContext.getSystemService(JobScheduler::class.java)
             val extras = PersistableBundle().apply { putString(EXTRA_TASK_ID, snapshot.taskId) }
-            val builder = JobInfo.Builder(jobId(snapshot), ComponentName(appContext, RomDownloadJobService::class.java))
-                .setUserInitiated(true)
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setExtras(extras)
             val expectedBytes = snapshot.downloadSet?.totalSize ?: snapshot.source.expectedSize
-            if (expectedBytes > 0L) {
-                val remainingBytes = (expectedBytes - store.partialBytes(snapshot)).coerceAtLeast(0L)
-                builder.setEstimatedNetworkBytes(remainingBytes, 0L)
-                if (remainingBytes > 0L) builder.setMinimumNetworkChunkBytes(MIN_RESUMABLE_CHUNK_BYTES.coerceAtMost(remainingBytes))
+            val remainingBytes = if (expectedBytes > 0L) {
+                (expectedBytes - store.partialBytes(snapshot)).coerceAtLeast(0L)
+            } else {
+                0L
             }
-            val result = scheduler?.schedule(builder.build()) ?: JobScheduler.RESULT_FAILURE
-            if (result == JobScheduler.RESULT_SUCCESS) {
+
+            fun buildJob(userInitiated: Boolean): JobInfo {
+                val builder = JobInfo.Builder(jobId(snapshot), ComponentName(appContext, RomDownloadJobService::class.java))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setExtras(extras)
+                if (userInitiated) {
+                    builder.setUserInitiated(true)
+                    if (expectedBytes > 0L) {
+                        builder.setEstimatedNetworkBytes(remainingBytes, 0L)
+                        if (remainingBytes > 0L) {
+                            builder.setMinimumNetworkChunkBytes(MIN_RESUMABLE_CHUNK_BYTES.coerceAtMost(remainingBytes))
+                        }
+                    }
+                }
+                return builder.build()
+            }
+
+            val userInitiatedResult = runCatching {
+                scheduler?.schedule(buildJob(userInitiated = true))
+            }.getOrNull()
+            if (userInitiatedResult == JobScheduler.RESULT_SUCCESS) {
                 return ScheduleResult(snapshot, Mode.USER_INITIATED_JOB)
             }
+
+            // Never fall back to startForegroundService() on Android 14+: if the app was minimized
+            // (e.g. orphan resume or source switch), startForegroundService() throws
+            // ForegroundServiceStartNotAllowedException (mAllowStartForeground false).
+            val standardJobResult = runCatching {
+                scheduler?.schedule(buildJob(userInitiated = false))
+            }.getOrNull()
+            if (standardJobResult == JobScheduler.RESULT_SUCCESS) {
+                return ScheduleResult(snapshot, Mode.USER_INITIATED_JOB)
+            }
+
+            store.markFailed(snapshot.gameId, "Android no permitió programar la descarga en segundo plano.")
+            return ScheduleResult(snapshot, Mode.USER_INITIATED_JOB)
         }
 
         val intent = Intent(appContext, RomDownloadForegroundService::class.java)

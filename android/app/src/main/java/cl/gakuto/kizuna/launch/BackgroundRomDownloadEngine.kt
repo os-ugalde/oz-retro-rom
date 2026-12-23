@@ -8,10 +8,14 @@ import cl.gakuto.kizuna.data.GameEntity
 import cl.gakuto.kizuna.util.DiagnosticLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 class BackgroundRomDownloadEngine(
@@ -251,7 +255,7 @@ class BackgroundRomDownloadEngine(
                         phase = AuthorizedSourceDownloader.Phase.PREPARING,
                     ),
                 )
-                prepared = RomArchivePreparer.prepare(current, prepared, store, diagnostics)
+                prepared = prepareArchiveWithProgress(current, prepared, store, diagnostics, onProgress)
                 val preparedBytes = prepared.length()
                 val almostDoneBytes = (preparedBytes - 1L).coerceAtLeast(0L)
                 onProgress(
@@ -328,6 +332,43 @@ class BackgroundRomDownloadEngine(
                 activeDownloader.compareAndSet(downloader, null)
             }
         }
+
+    private suspend fun prepareArchiveWithProgress(
+        game: GameEntity,
+        downloaded: File,
+        store: SessionFileStore,
+        diagnostics: DiagnosticLogger.Session,
+        onProgress: suspend (AuthorizedSourceDownloader.Progress) -> Unit,
+    ): File = coroutineScope {
+        val extractedSoFar = AtomicLong(0L)
+        val totalToExtract = AtomicLong(downloaded.length().coerceAtLeast(1L))
+        val heartbeat = launch {
+            while (isActive) {
+                delay(350L)
+                val done = extractedSoFar.get()
+                val total = totalToExtract.get().coerceAtLeast(1L)
+                if (done > 0L) {
+                    onProgress(
+                        AuthorizedSourceDownloader.Progress(
+                            stage = "Extrayendo ROM…",
+                            downloaded = done.coerceAtMost((total - 1L).coerceAtLeast(0L)),
+                            total = total,
+                            fileName = downloaded.name,
+                            phase = AuthorizedSourceDownloader.Phase.PREPARING,
+                        ),
+                    )
+                }
+            }
+        }
+        try {
+            RomArchivePreparer.prepare(game, downloaded, store, diagnostics) { extracted, total ->
+                extractedSoFar.set(extracted)
+                if (total > 0L) totalToExtract.set(total)
+            }
+        } finally {
+            heartbeat.cancel()
+        }
+    }
 
     private suspend fun prepareWithResumeRetry(
         game: GameEntity,

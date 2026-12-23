@@ -473,7 +473,14 @@ internal class SegmentedMultiServerDownloader(
                         (now - state.startedAtMs) >= SAME_SERVER_STEAL_AFTER_MS
                     !state.completed.get() && eligibleServer && state.stolenBy.compareAndSet(null, workerId)
                 }
-                if (candidate == null) break
+                if (candidate == null) {
+                    val hasRecoverableInFlight = inFlight.values.any { !it.completed.get() && it.stolenBy.get() == null }
+                    if (hasRecoverableInFlight) {
+                        delay(400L)
+                        continue
+                    }
+                    break
+                }
                 isSteal = true
                 logInfo(
                     "WORK_STEAL_START",

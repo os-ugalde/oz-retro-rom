@@ -27,14 +27,21 @@ object CollectionDownloadScheduler {
                 putString(EXTRA_COLLECTION_ID, collectionId)
                 putString(EXTRA_COLLECTION_NAME, collectionName)
             }
-            val builder = JobInfo.Builder(jobId(collectionId), ComponentName(appContext, CollectionDownloadJobService::class.java))
+            val scheduler = appContext.getSystemService(JobScheduler::class.java)
+            val userBuilder = JobInfo.Builder(jobId(collectionId), ComponentName(appContext, CollectionDownloadJobService::class.java))
                 .setUserInitiated(true)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setExtras(extras)
-            val scheduler = appContext.getSystemService(JobScheduler::class.java)
-            if (scheduler?.schedule(builder.build()) == JobScheduler.RESULT_SUCCESS) {
+            if (runCatching { scheduler?.schedule(userBuilder.build()) }.getOrNull() == JobScheduler.RESULT_SUCCESS) {
                 return ScheduleResult(snapshot, Mode.USER_INITIATED_JOB)
             }
+            val fallbackBuilder = JobInfo.Builder(jobId(collectionId), ComponentName(appContext, CollectionDownloadJobService::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setExtras(extras)
+            if (runCatching { scheduler?.schedule(fallbackBuilder.build()) }.getOrNull() == JobScheduler.RESULT_SUCCESS) {
+                return ScheduleResult(snapshot, Mode.USER_INITIATED_JOB)
+            }
+            return ScheduleResult(snapshot, Mode.USER_INITIATED_JOB)
         }
 
         ContextCompat.startForegroundService(
