@@ -314,13 +314,25 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 val store = cl.gakuto.kizuna.launch.RomDownloadTaskStore(app)
+                val slowPolicy = cl.gakuto.kizuna.launch.SlowSourcePolicy
                 var lastError: String? = null
-                for ((idx, candidate) in candidates.withIndex()) {
+                // A slow source gets one automatic trial of the other kind of source (torrent <-> direct);
+                // what was already received is kept, and we return to it if the alternative is not >= 2x faster.
+                var slowTrialUsed = false
+                var trialFromIdx: Int? = null
+                var trialFromRate = 0L
+                var keepPartialOnNext = false
+                var idx = 0
+                while (idx in candidates.indices) {
+                    val candidate = candidates[idx]
                     val (source, region, sourcePlan) = candidate
                     val hasNextFallback = idx < candidates.lastIndex
                     val isArchiveHttp = source.isHttp && source.value.contains("archive.org", ignoreCase = true)
                     val isTorrentSource = source.isMagnet
                     val hasDirectFallback = candidates.drop(idx + 1).any { it.first.isHttp }
+                    val alternativeIdx = candidates.indices.firstOrNull { other ->
+                        other != idx && candidates[other].first.isMagnet != isTorrentSource
+                    }
                     val activeSourceLabel = source.sourceLabel?.takeIf { it.isNotBlank() }
                         ?: if (isTorrentSource) "MiNERVA" else "HTTPS"
                     manualSourceSwitchRequested.remove(game.id)
@@ -350,7 +362,8 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                         ),
                     )
                     val existingSnap = store.get(game.id)
-                    if (existingSnap != null &&
+                    if (!keepPartialOnNext &&
+                        existingSnap != null &&
                         !existingSnap.isActive &&
                         (
                             existingSnap.status == cl.gakuto.kizuna.launch.RomDownloadStatus.FAILED ||
@@ -360,6 +373,7 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                     ) {
                         store.deletePartial(game.id)
                     }
+                    keepPartialOnNext = false
                     cl.gakuto.kizuna.launch.RomDownloadScheduler.schedule(
                         context = app,
                         game = game,
@@ -372,6 +386,7 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                     var lastDownloadedBytes = 0L
                     var lastProgressAt = startedAt
                     var failoverTriggered = false
+                    var nextIdx: Int? = null
                     val speedSamples = ArrayDeque<Long>(24)
                     while (true) {
                         kotlinx.coroutines.delay(550L)
@@ -379,7 +394,29 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                         val done = snap.status == cl.gakuto.kizuna.launch.RomDownloadStatus.SUCCESS
                         val failed = snap.status == cl.gakuto.kizuna.launch.RomDownloadStatus.FAILED
                         val cancelled = snap.status == cl.gakuto.kizuna.launch.RomDownloadStatus.CANCELLED
+                        val running = !done && !failed && !cancelled
+                        val isPostTransferStage = (snap.total > 0L && snap.downloaded >= snap.total - 1L) ||
+                            snap.stage.contains("Verificando", ignoreCase = true) ||
+                            snap.stage.contains("Copiando", ignoreCase = true) ||
+                            snap.stage.contains("Guardando", ignoreCase = true) ||
+                            snap.stage.contains("Descomprimiendo", ignoreCase = true) ||
+                            snap.stage.contains("Extrayendo", ignoreCase = true) ||
+                            snap.stage.contains("Preparando ROM", ignoreCase = true)
                         val nowMs = System.currentTimeMillis()
+                        if (!isPostTransferStage && cl.gakuto.kizuna.launch.RomDownloadTaskStore.isOrphaned(snap, nowMs)) {
+                            runCatching {
+                                cl.gakuto.kizuna.launch.RomDownloadScheduler.schedule(
+                                    context = app,
+                                    game = game,
+                                    source = source,
+                                    biosSources = emptyList(),
+                                    resolvedRegion = region,
+                                    sourcePlan = sourcePlan,
+                                )
+                            }
+                            lastProgressAt = nowMs
+                            continue
+                        }
                         val elapsed = nowMs - startedAt
                         if (snap.downloaded > lastDownloadedBytes) {
                             lastDownloadedBytes = snap.downloaded
@@ -392,18 +429,91 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                         val manualSwitch = hasNextFallback && manualSourceSwitchRequested.remove(game.id) == true
                         val stalledMs = nowMs - lastProgressAt
                         val avgBytesPerSec = if (elapsed > 0L) (snap.downloaded * 1000L) / elapsed else 0L
-                        // Never kill an active HTTPS download that is steadily receiving bytes (>= 100 KB/s).
-                        // Only failover if Archive.org makes zero progress or averages < 20 KB/s for 45 consecutive seconds.
+
+                        val returnToOriginal = trialFromIdx != null && !isPostTransferStage && (
+                            failed || (
+                                running && elapsed >= slowPolicy.TRIAL_MS &&
+                                    !slowPolicy.trialWins(trialFromRate, snap.bytesPerSecond, snap.downloaded)
+                                )
+                            )
+                        if (returnToOriginal) {
+                            val originalIdx = trialFromIdx!!
+                            trialFromIdx = null
+                            cl.gakuto.kizuna.launch.RomDownloadScheduler.cancel(app, game.id, keepPartial = true)
+                            kotlinx.coroutines.delay(450L)
+                            val back = candidates[originalIdx].first
+                            update(
+                                InlineDownloadUi(
+                                    gameId = game.id,
+                                    gameTitle = cleanTitle,
+                                    active = true,
+                                    stage = "La fuente alternativa no fue más rápida · retomando fuente anterior…",
+                                    isTorrent = back.isMagnet,
+                                    sourceLabel = back.sourceLabel ?: if (back.isMagnet) "MiNERVA" else "HTTPS",
+                                    candidateIndex = originalIdx,
+                                    candidateCount = candidates.size,
+                                ),
+                            )
+                            keepPartialOnNext = true
+                            nextIdx = originalIdx
+                            break
+                        }
+                        if (trialFromIdx != null && running && elapsed >= slowPolicy.TRIAL_MS) {
+                            // Alternative proved at least 2x faster: commit to it.
+                            trialFromIdx = null
+                        }
+                        if (trialFromIdx == null &&
+                            !isPostTransferStage &&
+                            running &&
+                            alternativeIdx != null &&
+                            slowPolicy.shouldTryAlternative(
+                                elapsedMs = elapsed,
+                                remainingBytes = (snap.total - snap.downloaded).coerceAtLeast(0L),
+                                bytesPerSecond = snap.bytesPerSecond,
+                                hasAlternative = true,
+                                alreadyTried = slowTrialUsed,
+                            )
+                        ) {
+                            slowTrialUsed = true
+                            trialFromIdx = idx
+                            trialFromRate = snap.bytesPerSecond
+                            cl.gakuto.kizuna.launch.RomDownloadScheduler.cancel(app, game.id, keepPartial = true)
+                            kotlinx.coroutines.delay(450L)
+                            val other = candidates[alternativeIdx].first
+                            update(
+                                InlineDownloadUi(
+                                    gameId = game.id,
+                                    gameTitle = cleanTitle,
+                                    active = true,
+                                    stage = (if (isTorrentSource) "Torrent lento" else "Descarga directa lenta") +
+                                        " · probando ${if (other.isMagnet) "torrent" else "enlace directo"} (lo bajado se guarda)…",
+                                    isTorrent = other.isMagnet,
+                                    sourceLabel = other.sourceLabel ?: if (other.isMagnet) "MiNERVA" else "HTTPS",
+                                    candidateIndex = alternativeIdx,
+                                    candidateCount = candidates.size,
+                                ),
+                            )
+                            keepPartialOnNext = true
+                            nextIdx = alternativeIdx
+                            break
+                        }
+
+                        // Never kill an active HTTPS download that is steadily receiving bytes (>= 100 KB/s)
+                        // or a transfer already in post-download extraction/verification/SAF persistence (99%).
                         val archiveThrottled = hasNextFallback &&
+                            trialFromIdx == null &&
                             isArchiveHttp &&
-                            !done && !failed && !cancelled &&
+                            !isPostTransferStage &&
+                            running &&
                             snap.bytesPerSecond < 100_000L &&
                             (
                                 stalledMs >= 45_000L ||
                                     (elapsed >= 45_000L && avgBytesPerSec < 20_000L && snap.bytesPerSecond < 20_000L)
                             )
                         // Auto-failover if a torrent stalls in metadata / 0% when a direct fallback is available
-                        val torrentStalled = !done && !failed && !cancelled &&
+                        val torrentStalled = running &&
+                            trialFromIdx == null &&
+                            !isPostTransferStage &&
                             cl.gakuto.kizuna.launch.TorrentFallbackPolicy.shouldFallbackToDirect(
                                 isTorrent = isTorrentSource,
                                 hasDirectFallback = hasDirectFallback,
@@ -413,12 +523,7 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                                 stage = snap.stage,
                             )
 
-                        val failedAfterTransfer = failed && (
-                            (snap.total > 0L && snap.downloaded >= snap.total) ||
-                                snap.stage.contains("Verificando", ignoreCase = true) ||
-                                snap.stage.contains("Copiando", ignoreCase = true) ||
-                                snap.stage.contains("Guardando", ignoreCase = true)
-                            )
+                        val failedAfterTransfer = failed && isPostTransferStage
 
                         if (manualSwitch || archiveThrottled || torrentStalled || (failed && !failedAfterTransfer && hasNextFallback)) {
                             failoverTriggered = true
@@ -446,6 +551,32 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                             break
                         }
 
+                        if (failed) {
+                            val errorMsg = snap.error ?: "La descarga se interrumpió."
+                            update(
+                                InlineDownloadUi(
+                                    gameId = game.id,
+                                    gameTitle = cleanTitle,
+                                    active = false,
+                                    stage = "Error al guardar la ROM",
+                                    downloaded = 0L,
+                                    total = 0L,
+                                    bytesPerSecond = 0L,
+                                    isTorrent = isTorrentSource,
+                                    sourceLabel = activeSourceLabel,
+                                    candidateIndex = idx,
+                                    candidateCount = candidates.size,
+                                    error = errorMsg,
+                                    completed = false,
+                                ),
+                            )
+                            if (failedAfterTransfer) {
+                                messages.emit(errorMsg)
+                                return@launch
+                            }
+                            lastError = errorMsg
+                            break
+                        }
                         val etaSeconds = if (snap.bytesPerSecond > 0L && snap.total > snap.downloaded) {
                             ((snap.total - snap.downloaded) / snap.bytesPerSecond).coerceAtLeast(1L)
                         } else {
@@ -455,7 +586,7 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                             InlineDownloadUi(
                                 gameId = game.id,
                                 gameTitle = cleanTitle,
-                                active = !done && !failed && !cancelled,
+                                active = !done && !cancelled,
                                 stage = snap.stage.ifBlank { if (isTorrentSource) "Descargando torrent…" else "Descargando…" },
                                 downloaded = snap.downloaded,
                                 total = snap.total,
@@ -467,7 +598,7 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                                 candidateCount = candidates.size,
                                 speedHistory = speedSamples.toList(),
                                 etaSeconds = etaSeconds,
-                                error = if (failed) snap.error ?: "La descarga se interrumpió." else null,
+                                error = null,
                                 completed = done,
                             ),
                         )
@@ -479,13 +610,8 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                             return@launch
                         }
                         if (cancelled) return@launch
-                        if (failed) {
-                            if (failedAfterTransfer) return@launch
-                            lastError = snap.error
-                            break
-                        }
                     }
-                    if (!failoverTriggered) break
+                    idx = nextIdx ?: if (failoverTriggered) idx + 1 else break
                 }
                 if (lastError != null) {
                     update(InlineDownloadUi(gameId = game.id, gameTitle = cleanTitle, active = false, error = lastError))

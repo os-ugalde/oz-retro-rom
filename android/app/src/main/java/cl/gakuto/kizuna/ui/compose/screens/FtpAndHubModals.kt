@@ -151,32 +151,67 @@ fun FtpSendDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(targets, key = { it.id }) { target ->
-                    Row(
+                    val resolvedDefault = remember(
+                        target.id,
+                        target.basePath,
+                        target.pathOverrides,
+                        target.splitByConsole,
+                        game.systemId,
+                    ) {
+                        if (target.isReadyFor(game.systemId)) target.resolveRemoteDir(game.systemId) else ""
+                    }
+                    var destinationDir by remember(target.id, game.systemId, resolvedDefault) {
+                        mutableStateOf(resolvedDefault)
+                    }
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(itemShape)
                             .background(OzColors.SurfaceElevated)
                             .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(target.name, style = OzTypography.cardTitle, color = OzColors.TextPrimary)
-                            Text(
-                                ftpSendHint(target, game.systemId),
-                                style = OzTypography.meta,
-                                color = if (target.isReady) OzColors.TextSecondary else OzColors.Warning,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(target.name, style = OzTypography.cardTitle, color = OzColors.TextPrimary)
+                                Text(
+                                    if (target.host.isBlank()) "Falta la IP. Configúrala en Ajustes."
+                                    else "${target.host}:${target.port}",
+                                    style = OzTypography.meta,
+                                    color = if (target.host.isNotBlank()) OzColors.TextSecondary else OzColors.Warning,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            OzHudButton(
+                                text = "Enviar",
+                                leadingVector = Icons.Rounded.CloudUpload,
+                                primary = true,
+                                compact = true,
+                                enabled = target.host.isNotBlank() && destinationDir.isNotBlank(),
+                                onClick = {
+                                    val cleanDir = destinationDir.trim()
+                                    val effectiveTarget = if (cleanDir != target.resolveRemoteDir(game.systemId)) {
+                                        target.withConsoleOverride(game.systemId, cleanDir)
+                                    } else {
+                                        target
+                                    }
+                                    if (effectiveTarget != target) {
+                                        viewModel.saveFtpTargets(targets.map { if (it.id == target.id) effectiveTarget else it })
+                                    }
+                                    viewModel.sendGameViaFtp(game, effectiveTarget, usePatched)
+                                },
                             )
                         }
-                        Spacer(Modifier.width(10.dp))
-                        OzHudButton(
-                            text = "Enviar",
-                            leadingVector = Icons.Rounded.CloudUpload,
-                            primary = true,
-                            compact = true,
-                            enabled = target.isReady,
-                            onClick = { viewModel.sendGameViaFtp(game, target, usePatched) },
+                        ModalTextField(
+                            value = destinationDir,
+                            onValueChange = { destinationDir = it },
+                            label = "Carpeta de destino (respeta mayúsculas)",
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
@@ -446,6 +481,7 @@ private fun FtpTargetCard(
 ) {
     var advanced by remember { mutableStateOf(false) }
     var newExceptionConsole by remember { mutableStateOf("") }
+    var newExceptionPath by remember { mutableStateOf("") }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -537,12 +573,12 @@ private fun FtpTargetCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        "$console → $path",
-                        style = OzTypography.meta,
-                        color = OzColors.TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    ModalTextField(
+                        value = path,
+                        onValueChange = { updatedPath ->
+                            onChange(target.copy(pathOverrides = target.pathOverrides + (console to updatedPath)))
+                        },
+                        label = "Carpeta para $console",
                         modifier = Modifier.weight(1f),
                     )
                     OzHudButton(
@@ -577,7 +613,30 @@ private fun FtpTargetCard(
                 ModalTextField(
                     value = newExceptionConsole,
                     onValueChange = { newExceptionConsole = it.trim().lowercase() },
-                    label = "Excepción: consola (ej. ps1)",
+                    label = "Consola (ej. ps1)",
+                    modifier = Modifier.weight(0.45f),
+                )
+                ModalTextField(
+                    value = newExceptionPath,
+                    onValueChange = { newExceptionPath = it },
+                    label = "Ruta (ej. /data/DuckStation)",
+                    modifier = Modifier.weight(0.55f),
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                OzHudButton(
+                    text = "Agregar excepción",
+                    primary = false,
+                    compact = true,
+                    enabled = newExceptionConsole.isNotBlank() && newExceptionPath.isNotBlank(),
+                    onClick = {
+                        onChange(target.withConsoleOverride(newExceptionConsole, newExceptionPath))
+                        newExceptionConsole = ""
+                        newExceptionPath = ""
+                    },
                     modifier = Modifier.weight(1f),
                 )
                 OzHudButton(
@@ -588,7 +647,9 @@ private fun FtpTargetCard(
                     onClick = {
                         onPickException(newExceptionConsole)
                         newExceptionConsole = ""
+                        newExceptionPath = ""
                     },
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -661,6 +722,12 @@ fun FtpFolderPickerDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             OzModalHeader(title = title, subtitle = "${target.host}:${target.port} · $path", onDismiss = onDismiss)
+            ModalTextField(
+                value = path,
+                onValueChange = { path = it },
+                label = "Ruta (respeta mayúsculas)",
+                modifier = Modifier.fillMaxWidth(),
+            )
             LazyColumn(
                 modifier = Modifier.weight(1f, fill = false),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -678,12 +745,12 @@ fun FtpFolderPickerDialog(
                 }
             }
             OzHudButton(
-                text = "Usar esta carpeta: $path",
+                text = "Usar esta carpeta: ${path.trim().ifBlank { "/" }}",
                 leadingVector = Icons.Rounded.FolderOpen,
                 primary = true,
                 compact = true,
-                enabled = error == null && !loading,
-                onClick = { onPick(path) },
+                enabled = path.isNotBlank() && !loading,
+                onClick = { onPick(path.trim().ifBlank { "/" }) },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
