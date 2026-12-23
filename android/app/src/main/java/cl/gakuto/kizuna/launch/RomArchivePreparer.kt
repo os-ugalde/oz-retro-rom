@@ -109,15 +109,15 @@ object RomArchivePreparer {
         platform: String,
         downloaded: File,
         targetForName: (String) -> File,
-    ): PreparedZipEntry = prepareArchive(systemId, platform, downloaded, targetForName)
+    ): PreparedZipEntry = prepareArchive(systemId, platform, downloaded, targetForName = targetForName)
 
     /** Pure host-testable ZIP/7z contract used by the Android session-store adapter above. */
     internal fun prepareArchive(
         systemId: String,
         platform: String,
         downloaded: File,
-        targetForName: (String) -> File,
         onProgress: ((extractedBytes: Long, totalBytes: Long) -> Unit)? = null,
+        targetForName: (String) -> File,
     ): PreparedZipEntry {
         require(downloaded.isFile) { "El archivo comprimido descargado no existe." }
         return openArchive(downloaded).use { zip ->
@@ -323,8 +323,8 @@ object RomArchivePreparer {
         binEntries: List<ArchiveItem>,
         platform: String,
         downloaded: File,
-        targetForName: (String) -> File,
         onProgress: ((extractedBytes: Long, totalBytes: Long) -> Unit)? = null,
+        targetForName: (String) -> File,
     ): PreparedZipEntry {
         require(isSafeArchiveEntryName(cueEntry.name)) { "El ${zip.kind} contiene una ruta CUE no válida." }
         binEntries.forEach { entry ->
