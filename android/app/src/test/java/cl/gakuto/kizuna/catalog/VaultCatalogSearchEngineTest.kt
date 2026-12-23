@@ -171,4 +171,75 @@ class VaultCatalogSearchEngineTest {
         assertFalse(GameDescriptions.isDescriptionCompatibleWithSystem(ps4Text, "ps1"))
         assertTrue(GameDescriptions.isDescriptionCompatibleWithSystem(ps1Text, "ps1"))
     }
+
+    @Test
+    fun `Game Boy family asks MiNERVA for the console names it really has`() {
+        // Measured 2026-12-11: "Game Boy" returns 0 rows, "Nintendo Game Boy" returns No-Intro rows.
+        assertEquals("Nintendo Game Boy", VaultCatalogSearchEngine.REMOTE_CONSOLE_NAMES["gb"])
+        assertEquals("Nintendo Game Boy Color", VaultCatalogSearchEngine.REMOTE_CONSOLE_NAMES["gbc"])
+        assertEquals("Nintendo Game Boy Advance", VaultCatalogSearchEngine.REMOTE_CONSOLE_NAMES["gba"])
+    }
+
+    @Test
+    fun `MiNERVA search URL carries the console and the No-Intro group only for cartridge consoles`() {
+        fun params(url: String): Map<String, String> =
+            url.substringAfter('?').split('&').associate {
+                val (k, v) = it.split('=', limit = 2)
+                k to java.net.URLDecoder.decode(v, "UTF-8")
+            }
+
+        val gb = VaultCatalogSearchEngine.minervaSearchUrl("tetris", "gb")!!
+        assertTrue(gb.startsWith("https://minerva-archive.org/v1/api/rom/search?"))
+        val gbParams = params(gb)
+        assertEquals("tetris", gbParams["query"])
+        assertEquals("Nintendo Game Boy", gbParams["console"])
+        assertEquals("No-Intro", gbParams["group"])
+        assertEquals("40", gbParams["limit"])
+
+        for (cartridge in listOf("gbc", "gba", "nes", "snes", "n64", "nds")) {
+            assertEquals("No-Intro", params(VaultCatalogSearchEngine.minervaSearchUrl("mario", cartridge)!!)["group"])
+        }
+        // Disc consoles live in Redump: a No-Intro filter would empty them.
+        for (disc in listOf("ps1", "ps2", "psp", "gc", "gamecube", "wii")) {
+            val url = VaultCatalogSearchEngine.minervaSearchUrl("mario", disc)!!
+            assertFalse("$disc must not carry a group", "group=" in url)
+        }
+        assertEquals(null, VaultCatalogSearchEngine.minervaSearchUrl("tetris", ""))
+        assertEquals(null, VaultCatalogSearchEngine.minervaSearchUrl("tetris", "3ds"))
+    }
+
+    @Test
+    fun `Game Boy and Nintendo consoles search Internet Archive with their own terms`() {
+        val mixedIaTerms =
+            "(\"Nintendo DS\" OR NDS OR PSP OR \"PlayStation Portable\" OR Dreamcast OR GameCube OR \"Nintendo Wii\" OR internetarcade)"
+        for (plat in listOf("gb", "gbc", "gba", "nes", "snes", "n64")) {
+            val expr = VaultCatalogSearchEngine.iaSearchExpression("zelda", plat)
+            assertTrue("$plat must not mix other consoles", mixedIaTerms !in expr)
+            assertTrue("title:(zelda)" in expr)
+        }
+        assertTrue("\"Game Boy\"" in VaultCatalogSearchEngine.iaSearchExpression("zelda", "gb"))
+        assertTrue(VaultCatalogSearchEngine.iaSearchExpression("x", "").contains(mixedIaTerms))
+    }
+
+    @Test
+    fun `a MiNERVA Game Boy row is saved as a Game Boy game with its art and core`() {
+        val magnet = "magnet:?xt=urn:btih:a23ee47c4235d9109ce93c0742d41dbd5f5117d5&dn=Minerva_Myrient"
+        val gbJson = """[{"id":11,"console":"Nintendo Game Boy","group":"No-Intro","full_path":"./No-Intro/Nintendo - Game Boy/Tetris (World) (Rev 1).zip","magnet":"$magnet","so_id":0}]"""
+        val gbItems = VaultCatalogSearchEngine.parseMinervaRemoteJson(gbJson, "gb")
+        assertEquals(1, gbItems.size)
+        assertEquals("gb", gbItems.single().platform)
+        val gb = VaultCatalogSearchEngine.toGameEntity(gbItems.single())
+        assertEquals("gb", gb.systemId)
+        assertEquals("Nintendo_-_Game_Boy", gb.thumbnailRepo)
+        assertEquals("gambatte_libretro_android.so", gb.coreId)
+        assertTrue(gb.virtualExtension.isNotBlank())
+        assertEquals("Tetris", gb.title)
+
+        val gbcJson = """[{"id":12,"console":"Nintendo Game Boy Color","group":"No-Intro","full_path":"./No-Intro/Nintendo - Game Boy Color/Pokemon - Crystal Version (USA, Europe) (Rev 1).zip","magnet":"$magnet","so_id":3}]"""
+        val gbc = VaultCatalogSearchEngine.toGameEntity(VaultCatalogSearchEngine.parseMinervaRemoteJson(gbcJson, "gbc").single())
+        assertEquals("gbc", gbc.systemId)
+        assertEquals("Nintendo_-_Game_Boy_Color", gbc.thumbnailRepo)
+        assertEquals("gambatte_libretro_android.so", gbc.coreId)
+        assertTrue(gbc.virtualExtension.isNotBlank())
+    }
 }

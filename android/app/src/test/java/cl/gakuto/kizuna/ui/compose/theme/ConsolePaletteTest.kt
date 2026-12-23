@@ -62,4 +62,15 @@ class ConsolePaletteTest {
         assertNotEquals(pastel, ink)
         assertTrue(relativeLuminance(ink) < 0.36)
     }
+
+    /** Without art the card wears the console palette; an unknown id would fall to the generic "Sistema Retro" look. */
+    @Test
+    fun `every Nintendo console has its own palette for the no-cover fallback`() {
+        val generic = ConsolePalette.forSystem("no-such-console")
+        listOf("nes", "snes", "n64", "gb", "gbc", "gba", "nds", "dsi", "3ds", "gamecube", "wii").forEach { id ->
+            val visual = ConsolePalette.forSystem(id)
+            assertNotEquals("$id fell to the generic palette", generic.fullName, visual.fullName)
+            assertTrue("$id has no label", visual.shortLabel.isNotBlank())
+        }
+    }
 }

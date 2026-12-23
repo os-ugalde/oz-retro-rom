@@ -64,7 +64,7 @@ object VaultCatalogSearchEngine {
         CatalogPlatformChoice("wii", "Wii", offlineSharded = false),
     )
 
-    private val REMOTE_CONSOLE_NAMES = mapOf(
+    internal val REMOTE_CONSOLE_NAMES = mapOf(
         "nds" to "Nintendo DS",
         "psp" to "PlayStation Portable",
         "dc" to "Sega Dreamcast",
@@ -72,8 +72,10 @@ object VaultCatalogSearchEngine {
         "gamecube" to "Nintendo GameCube",
         "wii" to "Nintendo Wii",
         "ps2" to "Sony PlayStation 2",
-        "gb" to "Game Boy",
-        "gbc" to "Game Boy Color",
+        // MiNERVA names Game Boy consoles with the "Nintendo" prefix (measured 2026-12-11:
+        // plain "Game Boy" returns 0 rows). NES, SNES, N64 and DS names below were measured as is.
+        "gb" to "Nintendo Game Boy",
+        "gbc" to "Nintendo Game Boy Color",
         "saturn" to "Sega Saturn",
         "segacd" to "Sega CD",
         "sms" to "Sega Master System",
@@ -82,11 +84,39 @@ object VaultCatalogSearchEngine {
         "snes" to "Super Nintendo Entertainment System",
         "nes" to "Nintendo Entertainment System",
         "genesis" to "Sega Mega Drive",
-        "gba" to "Game Boy Advance",
+        "gba" to "Nintendo Game Boy Advance",
         "n64" to "Nintendo 64",
         "ps1" to "Sony PlayStation",
         "arcade" to "Arcade",
     )
+
+    /**
+     * Cartridge consoles whose rows MiNERVA keeps under the No-Intro group (measured 2026-12-11:
+     * with group=No-Intro every row is `No-Intro/Nintendo - ...`; without it TOSEC and
+     * RetroAchievements crowd the ~100-row answer, e.g. N64 returned 0 No-Intro rows).
+     * Disc consoles (PS1, PS2, PSP, GameCube, Wii) live in Redump and must never be added here.
+     */
+    internal val MINERVA_NO_INTRO_PLATFORMS = setOf("gb", "gbc", "gba", "nes", "snes", "n64", "nds")
+
+    /** MiNERVA search URL for [platform], or null when MiNERVA has no console name for it. */
+    internal fun minervaSearchUrl(query: String, platform: String): String? {
+        val console = REMOTE_CONSOLE_NAMES[platform] ?: return null
+        val group = if (platform in MINERVA_NO_INTRO_PLATFORMS) "&group=No-Intro" else ""
+        return "https://minerva-archive.org/v1/api/rom/search?query=" + urlEncode(query) +
+            "&console=" + urlEncode(console) + group + "&limit=40"
+    }
+
+    internal fun iaSearchExpression(safeQ: String, plat: String): String {
+        val iaCol = IA_COLLECTION_QUERIES[plat]
+        return when {
+            iaCol != null && (plat == "arcade" || plat == "mame") ->
+                "(title:($safeQ) OR identifier:($safeQ)) AND ($iaCol) AND mediatype:software"
+            iaCol != null ->
+                "(title:($safeQ) OR identifier:($safeQ)) AND ($iaCol) AND $IA_ROM_FILTER"
+            else ->
+                "(title:($safeQ) OR identifier:($safeQ)) AND (\"Nintendo DS\" OR NDS OR PSP OR \"PlayStation Portable\" OR Dreamcast OR GameCube OR \"Nintendo Wii\" OR internetarcade) AND $IA_ROM_FILTER"
+        }
+    }
 
     private val IA_COLLECTION_QUERIES = mapOf(
         "ps1" to "(\"PlayStation\" OR PS1 OR PSX OR \"Sony PlayStation\") AND -\"PlayStation 2\" AND -PS2 AND -PSP AND -UMD",
@@ -378,13 +408,11 @@ object VaultCatalogSearchEngine {
             }
 
             // 3. Remote MiNERVA API with 5-min circuit breaker (torrent fallback/supplement)
-            val remoteConsole = REMOTE_CONSOLE_NAMES[plat]
+            val minervaUrl = minervaSearchUrl(q, plat)
             val nowMs = System.currentTimeMillis()
-            if (remoteConsole != null && nowMs >= minervaRemoteDownUntilMs) {
+            if (minervaUrl != null && nowMs >= minervaRemoteDownUntilMs) {
                 runCatching {
-                    val url = "https://minerva-archive.org/v1/api/rom/search?query=" +
-                        urlEncode(q) + "&console=" + urlEncode(remoteConsole) + "&limit=24"
-                    val json = httpGetText(url, 2500)
+                    val json = httpGetText(minervaUrl, 2500)
                     results.addAll(parseMinervaRemoteJson(json, plat))
                 }.onFailure {
                     minervaRemoteDownUntilMs = System.currentTimeMillis() + 300_000L
@@ -395,15 +423,7 @@ object VaultCatalogSearchEngine {
             if (results.size < 8) {
                 runCatching {
                     val safeQ = q.replace(Regex("[\"()]+"), " ").trim()
-                    val iaCol = IA_COLLECTION_QUERIES[plat]
-                    val queryExpr = when {
-                        iaCol != null && (plat == "arcade" || plat == "mame") ->
-                            "(title:($safeQ) OR identifier:($safeQ)) AND ($iaCol) AND mediatype:software"
-                        iaCol != null ->
-                            "(title:($safeQ) OR identifier:($safeQ)) AND ($iaCol) AND $IA_ROM_FILTER"
-                        else ->
-                            "(title:($safeQ) OR identifier:($safeQ)) AND (\"Nintendo DS\" OR NDS OR PSP OR \"PlayStation Portable\" OR Dreamcast OR GameCube OR \"Nintendo Wii\" OR internetarcade) AND $IA_ROM_FILTER"
-                    }
+                    val queryExpr = iaSearchExpression(safeQ, plat)
                     val url = "https://archive.org/advancedsearch.php?q=${urlEncode(queryExpr)}" +
                         "&fl[]=identifier,title,item_size,subject&rows=24&page=1&output=json"
                     val json = httpGetText(url, 6000)
