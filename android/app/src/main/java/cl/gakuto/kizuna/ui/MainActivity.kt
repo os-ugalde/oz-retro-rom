@@ -1,5 +1,6 @@
 package cl.gakuto.kizuna.ui
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.content.pm.ActivityInfo
@@ -8,6 +9,8 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -24,6 +27,13 @@ import cl.gakuto.kizuna.ui.compose.theme.OzTheme
 /** Single Compose host. Legacy Views remain in source while their replacements are validated. */
 class MainActivity : ComponentActivity() {
     private var lastLightSystemBars: Boolean = false
+    private var pendingRoute by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_OPEN_ROUTE)?.takeIf { it.isNotBlank() }?.let { pendingRoute = it }
+    }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (GamepadInputBus.onGenericMotionEvent(event)) return true
@@ -55,6 +65,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingRoute = intent.getStringExtra(EXTRA_OPEN_ROUTE)?.takeIf { it.isNotBlank() }
         applyImmersiveSystemBars(lightBars = false)
         setContent {
             val model: OzViewModel = viewModel(factory = OzViewModel.factory(application as OzApplication))
@@ -70,8 +81,16 @@ class MainActivity : ComponentActivity() {
                 applyImmersiveSystemBars(lightBars = themeMode == AppThemeMode.LIGHT)
             }
             OzTheme(themeMode = themeMode, themePreset = themePreset) {
-                OzApp(model)
+                OzApp(
+                    viewModel = model,
+                    requestedRoute = pendingRoute,
+                    onRequestedRouteConsumed = { pendingRoute = null },
+                )
             }
         }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_ROUTE = "oz.open.route"
     }
 }

@@ -46,7 +46,7 @@ import cl.gakuto.kizuna.data.AuthorizedSource
 import cl.gakuto.kizuna.data.GameDescriptor
 import cl.gakuto.kizuna.data.GameEntity
 import cl.gakuto.kizuna.data.EngineMode
-import cl.gakuto.kizuna.ui.EmulatorSettingsActivity
+import cl.gakuto.kizuna.ui.MainActivity
 import cl.gakuto.kizuna.ui.compose.RetroPreparationPanel
 import cl.gakuto.kizuna.ui.compose.RetroPreparationViewModel
 import cl.gakuto.kizuna.ui.compose.RomgiEditionPicker
@@ -1682,9 +1682,18 @@ class SessionActivity : AppCompatActivity() {
             .setTitle("Elegir motor para ${current.platform}")
             .setMessage("Archivo: ${entry.displayName}\nOz solo muestra motores que puede validar en este dispositivo.")
             .setItems(options.map { it.first }.toTypedArray()) { _, which -> options.getOrNull(which)?.second?.invoke() }
-            .setNeutralButton("Configurar") { _, _ -> startActivity(Intent(this, EmulatorSettingsActivity::class.java)) }
+            .setNeutralButton("Configurar") { _, _ -> openComposeSettings() }
             .setNegativeButton("Cancelar", null)
             .show()
+    }
+
+    private fun openComposeSettings() {
+        startActivity(
+            Intent(this, MainActivity::class.java).apply {
+                putExtra(MainActivity.EXTRA_OPEN_ROUTE, "settings")
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            },
+        )
     }
 
     private fun showExternalUnavailable(
@@ -1715,7 +1724,7 @@ class SessionActivity : AppCompatActivity() {
                         .onFailure { showFatal("No pude abrir RetroArch", it.message ?: it.javaClass.simpleName) }
                 }
             }
-            .setNeutralButton("Configurar") { _, _ -> startActivity(Intent(this, EmulatorSettingsActivity::class.java)) }
+            .setNeutralButton("Configurar") { _, _ -> openComposeSettings() }
         if (app != null && externalEmulatorManager.isInstalled(app.packageName) && app.launchKind == ExternalLaunchKind.APP_ONLY) {
             dialog.setNegativeButton("Abrir ${app.name}") { _, _ ->
                 if (!externalEmulatorManager.openApp(app)) {
@@ -2340,7 +2349,7 @@ class SessionActivity : AppCompatActivity() {
             )
             .setNegativeButton("Cancelar", null)
             .setNeutralButton("Configuración") { _, _ ->
-                startActivity(Intent(this, cl.gakuto.kizuna.ui.SettingsActivity::class.java))
+                openComposeSettings()
             }
             .setPositiveButton("Instalar") { _, _ ->
                 waitingForRetroArchInstall = true
@@ -2374,7 +2383,7 @@ class SessionActivity : AppCompatActivity() {
             )
             .setNegativeButton("Cancelar", null)
             .setNeutralButton("Configuración") { _, _ ->
-                startActivity(Intent(this, cl.gakuto.kizuna.ui.SettingsActivity::class.java))
+                openComposeSettings()
             }
 
         if (canInstall) {

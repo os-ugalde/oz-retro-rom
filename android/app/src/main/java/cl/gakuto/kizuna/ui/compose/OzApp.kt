@@ -178,7 +178,11 @@ internal fun resolveOzShellLayout(maxWidth: Dp, maxHeight: Dp): OzShellLayout = 
 }
 
 @Composable
-fun OzApp(viewModel: OzViewModel) {
+fun OzApp(
+    viewModel: OzViewModel,
+    requestedRoute: String? = null,
+    onRequestedRouteConsumed: () -> Unit = {},
+) {
     val navController = rememberNavController()
     val context = LocalContext.current
     var showSplash by rememberSaveable { mutableStateOf(true) }
@@ -212,6 +216,14 @@ fun OzApp(viewModel: OzViewModel) {
     LaunchedEffect(Unit) {
         viewModel.messages.collect { message ->
             android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    LaunchedEffect(requestedRoute) {
+        if (!requestedRoute.isNullOrBlank()) {
+            showSplash = false
+            navController.navigateTop(requestedRoute)
+            onRequestedRouteConsumed()
         }
     }
 
