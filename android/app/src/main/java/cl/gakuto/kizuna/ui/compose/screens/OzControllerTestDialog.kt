@@ -413,6 +413,7 @@ fun OzControllerTestDialog(
                 dialogView.setOnGenericMotionListener(null)
             }
         }
+        var isClearFocused by remember { mutableStateOf(false) }
         val shape = remember { RoundedCornerShape(16.dp) }
         Column(
             modifier = Modifier
@@ -420,7 +421,6 @@ fun OzControllerTestDialog(
                 .fillMaxHeight(0.86f)
                 .clip(shape)
                 .background(OzColors.Surface)
-                .border(1.dp, OzColors.Border, shape)
                 .onPreviewKeyEvent { keyEvent ->
                     val native = keyEvent.nativeKeyEvent
                     if (keyEvent.type == KeyEventType.KeyDown && native.repeatCount == 0) {
@@ -428,7 +428,7 @@ fun OzControllerTestDialog(
                         val recorded = logState.recordKey(code, "DOWN")
                         eventsSnapshot = logState.events
                         lastButtonText = "${recorded.buttonName} (keyCode=$code)"
-                        shouldConsumeControllerTestKey(code, isCloseButtonFocused = isCloseFocused)
+                        shouldConsumeControllerTestKey(code, isCloseButtonFocused = isCloseFocused || isClearFocused)
                     } else {
                         false
                     }
@@ -492,7 +492,7 @@ fun OzControllerTestDialog(
                     .weight(1f)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(OzColors.Bg.copy(alpha = 0.65f))
+                    .background(if (OzColors.isLightTheme) OzColors.SurfaceElevated else OzColors.Bg.copy(alpha = 0.72f))
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -545,7 +545,9 @@ fun OzControllerTestDialog(
                         eventsSnapshot = emptyList()
                         lastButtonText = "Log limpio · Pulsa un botón…"
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .onFocusChanged { isClearFocused = it.isFocused },
                 )
                 OzHudButton(
                     text = "Cerrar",

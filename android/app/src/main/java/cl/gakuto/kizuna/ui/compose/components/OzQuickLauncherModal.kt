@@ -142,18 +142,9 @@ fun OzQuickLauncherModal(
                     modifier = Modifier
                         .clip(panelShape)
                         .background(OzColors.PanelRaised)
-                        .border(
-                            1.dp,
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = if (isLight) 0.45f else 0.16f),
-                                    OzColors.AccentPrimary.copy(alpha = 0.24f),
-                                ),
-                            ),
-                            panelShape,
-                        )
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
                         .navigationBarsPadding()
+                        .heightIn(max = (maxHeight - 24.dp).coerceAtLeast(240.dp))
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -178,9 +169,10 @@ fun OzQuickLauncherModal(
                         }
                     }
 
-                    Row(
+                    androidx.compose.foundation.layout.FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         OzHudChip(
                             label = "Tema: ${themePreset.label}",
@@ -256,10 +248,11 @@ fun OzQuickLauncherModal(
                         LazyColumn(
                             contentPadding = PaddingValues(vertical = 2.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 310.dp),
+                            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                         ) {
                             items(gamesPool, key = { it.id }) { game ->
-                                val console = remember(game.systemId) { ConsolePalette.forSystem(game.systemId) }
+                                val isLight = OzColors.isLightTheme
+    val console = remember(game.systemId, isLight) { ConsolePalette.forSystem(game.systemId, isLightTheme = isLight) }
                                 val cands = remember(game.id, game.title, game.thumbnailRepo) {
                                     ArtworkResolver.tileCandidates(context, viewModel.preferences, game)
                                 }
@@ -325,15 +318,6 @@ fun OzQuickLauncherModal(
                                             contentDescription = "Ver ficha",
                                             tint = OzColors.TextSecondary,
                                         )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            OzHaptics.pressConfirm(haptic)
-                                            onDismiss()
-                                            onPlayGame(game)
-                                        },
-                                    ) {
-                                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Jugar", tint = console.accent)
                                     }
                                 }
                             }

@@ -1,23 +1,24 @@
 package cl.gakuto.kizuna.ui.compose.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.gakuto.kizuna.data.CollectionKind
 import cl.gakuto.kizuna.data.GameEntity
@@ -30,98 +31,123 @@ fun OzCollectionPicker(
     game: GameEntity,
     viewModel: OzViewModel,
     visible: Boolean,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
+    if (!visible) return
     val summaries by viewModel.collectionSummaries.collectAsStateWithLifecycle()
-    val manualCollections = remember(summaries) { 
-        summaries.filter { it.collection.collectionKind == CollectionKind.MANUAL } 
+    val manualCollections = remember(summaries) {
+        summaries.filter { it.collection.collectionKind == CollectionKind.MANUAL }
+    }
+    var memberIds by remember(game.id, manualCollections) {
+        mutableStateOf(
+            manualCollections
+                .filter { summary -> summary.covers.any { it.id == game.id } }
+                .map { it.collection.id }
+                .toSet(),
+        )
     }
 
-    AnimatedVisibility(visible = visible) {
-        Box(
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
             Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.4f))
-                .clickable { onDismiss() },
-            contentAlignment = Alignment.Center
+                .widthIn(min = 290.dp, max = 380.dp)
+                .fillMaxWidth(0.9f)
+                .heightIn(max = 380.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(OzColors.PanelRaised)
+                .padding(20.dp),
         ) {
-            Column(
-                Modifier
-                    .width(320.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(OzColors.PanelRaised)
-                    .border(1.dp, OzColors.Outline.copy(alpha = 0.2f), RoundedCornerShape(24.dp))
-                    .padding(24.dp)
-                    .clickable(enabled = false) { }
-            ) {
-                Text(
-                    "AÑADIR A COLECCIÓN",
-                    style = OzTypography.section,
-                    color = OzColors.TextPrimary
-                )
-                Text(
-                    game.title.uppercase(),
-                    style = OzTypography.meta,
-                    color = OzColors.Cyan
-                )
+            Text(
+                "AÑADIR A COLECCIÓN",
+                style = OzTypography.section,
+                color = OzColors.TextPrimary,
+            )
+            Text(
+                game.title.uppercase(),
+                style = OzTypography.meta,
+                color = OzColors.AccentPrimary,
+                maxLines = 1,
+            )
 
-                Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
-                if (manualCollections.isEmpty()) {
-                    Text(
-                        "No tienes colecciones personales. Créalas en la pantalla de Colecciones.",
-                        style = OzTypography.body,
-                        color = OzColors.TextSecondary
-                    )
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.heightIn(max = 300.dp)
-                    ) {
-                        items(manualCollections) { summary ->
-                            CollectionSelectItem(summary.collection.name) {
+            if (manualCollections.isEmpty()) {
+                Text(
+                    "No tienes colecciones personales. Créalas en la pantalla de Colecciones.",
+                    style = OzTypography.body,
+                    color = OzColors.TextSecondary,
+                )
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f, fill = false),
+                ) {
+                    items(manualCollections, key = { it.collection.id }) { summary ->
+                        val included = summary.collection.id in memberIds
+                        CollectionSelectItem(
+                            name = summary.collection.name,
+                            included = included,
+                            onClick = {
                                 viewModel.toggleCollection(summary.collection.id, game.id)
-                                onDismiss()
-                            }
-                        }
+                                memberIds = if (included) memberIds - summary.collection.id else memberIds + summary.collection.id
+                            },
+                        )
                     }
                 }
+            }
 
-                Spacer(Modifier.height(16.dp))
-                
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Text(
-                        "CERRAR",
-                        style = OzTypography.meta,
-                        color = OzColors.Cyan,
-                        modifier = Modifier
-                            .clickable { onDismiss() }
-                            .padding(8.dp)
-                    )
-                }
+            Spacer(Modifier.height(14.dp))
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                OzHudButton(
+                    text = "Listo",
+                    primary = true,
+                    compact = true,
+                    onClick = onDismiss,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun CollectionSelectItem(name: String, onClick: () -> Unit) {
+private fun CollectionSelectItem(
+    name: String,
+    included: Boolean,
+    onClick: () -> Unit,
+) {
     var focused by remember { mutableStateOf(false) }
-    Box(
+    val progress = ozFocusProgress(focused, "col-pick-item")
+    Row(
         Modifier
             .fillMaxWidth()
+            .ozFocusHalo(progress = progress, corner = 12.dp, scale = 1.02f, lift = 1.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (focused) OzColors.Cyan.copy(alpha = 0.1f) else Color.Transparent)
-            .border(
-                1.dp,
-                if (focused) OzColors.Cyan else OzColors.Outline.copy(alpha = 0.2f),
-                RoundedCornerShape(12.dp)
+            .background(
+                when {
+                    included -> OzColors.AccentPrimary.copy(alpha = if (OzColors.isLightTheme) 0.14f else 0.20f)
+                    focused -> OzColors.SurfaceElevated
+                    else -> OzColors.Surface
+                },
             )
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
             .focusable()
-            .padding(14.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(name, style = OzTypography.body, color = OzColors.TextPrimary)
+        Text(name, style = OzTypography.body, color = OzColors.TextPrimary, modifier = Modifier.weight(1f))
+        if (included) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = "Incluido",
+                tint = OzColors.AccentPrimary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }

@@ -1,9 +1,7 @@
 package cl.gakuto.kizuna.ui.compose.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
@@ -19,16 +17,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.gakuto.kizuna.data.GameEntity
 import cl.gakuto.kizuna.ui.compose.OzViewModel
 import cl.gakuto.kizuna.ui.compose.theme.OzColors
-import cl.gakuto.kizuna.ui.compose.theme.OzShapes
 import cl.gakuto.kizuna.ui.compose.theme.OzTypography
 import coil3.compose.AsyncImage
 
@@ -38,8 +35,9 @@ fun OzArtworkPicker(
     viewModel: OzViewModel,
     visible: Boolean,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
+    if (!visible) return
     val candidates by viewModel.artworkCandidates.collectAsStateWithLifecycle()
     val loading by viewModel.isFetchingArtwork.collectAsStateWithLifecycle()
     var selectedStyle by remember { mutableStateOf("grids") }
@@ -50,40 +48,43 @@ fun OzArtworkPicker(
         }
     }
 
-    AnimatedVisibility(visible = visible, modifier = modifier) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Column(
-            Modifier
+            modifier
                 .fillMaxSize()
-                .background(OzColors.DeepSpace.copy(alpha = 0.95f))
-                .padding(24.dp)
+                .background(OzColors.Bg.copy(alpha = 0.97f))
+                .padding(20.dp),
         ) {
             Text(
                 "SELECCIONAR ARTWORK",
                 style = OzTypography.section,
-                color = OzColors.TextPrimary
+                color = OzColors.TextPrimary,
             )
             Text(
                 game.title.uppercase(),
                 style = OzTypography.meta,
-                color = OzColors.Cyan
+                color = OzColors.AccentPrimary,
             )
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
             // Tabs
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StyleTab("CARÁTULAS", selectedStyle == "grids") { selectedStyle = "grids" }
-                StyleTab("ICONOS", selectedStyle == "icons") { selectedStyle = "icons" }
-                StyleTab("HEROES", selectedStyle == "heroes") { selectedStyle = "heroes" }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OzHudChip(label = "CARÁTULAS", selected = selectedStyle == "grids", compact = true, onClick = { selectedStyle = "grids" })
+                OzHudChip(label = "ICONOS", selected = selectedStyle == "icons", compact = true, onClick = { selectedStyle = "icons" })
+                OzHudChip(label = "HEROES", selected = selectedStyle == "heroes", compact = true, onClick = { selectedStyle = "heroes" })
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (loading) {
                     CircularProgressIndicator(
                         Modifier.align(Alignment.Center),
-                        color = OzColors.Cyan
+                        color = OzColors.AccentPrimary,
                     )
                 } else if (candidates.isEmpty()) {
                     Text(
@@ -91,16 +92,21 @@ fun OzArtworkPicker(
                         style = OzTypography.body,
                         color = OzColors.TextSecondary,
                         modifier = Modifier.align(Alignment.Center),
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
                     )
                 } else {
+                    val gridCols = when (selectedStyle) {
+                        "heroes" -> GridCells.Adaptive(260.dp)
+                        "icons" -> GridCells.Adaptive(100.dp)
+                        else -> GridCells.Adaptive(140.dp)
+                    }
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(if (selectedStyle == "icons") 100.dp else 140.dp),
-                        contentPadding = PaddingValues(8.dp),
+                        columns = gridCols,
+                        contentPadding = PaddingValues(10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(candidates) { asset ->
+                        items(candidates, key = { it.url }) { asset ->
                             ArtworkCandidateTile(asset) {
                                 viewModel.setManualArtwork(game.id, asset.url)
                                 onDismiss()
@@ -110,30 +116,20 @@ fun OzArtworkPicker(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "B · VOLVER",
-                    style = OzTypography.meta,
-                    color = OzColors.Cyan,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onDismiss)
-                        .padding(8.dp)
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OzHudButton(text = "Volver", primary = false, compact = true, onClick = onDismiss)
                 Spacer(Modifier.weight(1f))
-                Text(
-                    "RESTAURAR AUTOMÁTICO",
-                    style = OzTypography.meta,
-                    color = OzColors.TextSecondary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable {
-                            viewModel.restoreAutomaticArtwork(game.id)
-                            onDismiss()
-                        }
-                        .padding(8.dp)
+                OzHudButton(
+                    text = "Restaurar automático",
+                    primary = false,
+                    compact = true,
+                    tone = OzButtonTone.TONAL,
+                    onClick = {
+                        viewModel.restoreAutomaticArtwork(game.id)
+                        onDismiss()
+                    },
                 )
             }
         }
@@ -141,62 +137,30 @@ fun OzArtworkPicker(
 }
 
 @Composable
-private fun StyleTab(label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) OzColors.Cyan.copy(alpha = 0.2f) else Color.Transparent)
-            .border(
-                1.dp,
-                if (selected) OzColors.Cyan else OzColors.Outline.copy(alpha = 0.3f),
-                RoundedCornerShape(50)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-    ) {
-        Text(
-            label,
-            style = OzTypography.meta,
-            color = if (selected) OzColors.Cyan else OzColors.TextSecondary
-        )
-    }
-}
-
-@Composable
 private fun ArtworkCandidateTile(
     asset: cl.gakuto.kizuna.launch.SteamGridDbClient.Asset,
-    onClick: () -> Unit
+    onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.05f else 1f, label = "oz-art-tile-scale")
+    val progress = ozFocusProgress(focused, "oz-art-tile-focus")
+    val scale by animateFloatAsState(if (focused) 1.04f else 1f, label = "oz-art-tile-scale")
 
     Box(
         Modifier
             .scale(scale)
+            .ozFocusHalo(progress = progress, corner = 10.dp, scale = 1.02f, lift = 1.dp)
             .aspectRatio(if (asset.style == "icons") 1f else if (asset.style == "heroes") 2.5f else 0.7f)
-            .clip(OzShapes.medium)
+            .clip(RoundedCornerShape(10.dp))
             .background(OzColors.PanelRaised)
-            .border(
-                if (focused) 2.dp else 1.dp,
-                if (focused) OzColors.Cyan else OzColors.Outline.copy(alpha = 0.2f),
-                OzShapes.medium
-            )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
-            .focusable()
+            .focusable(),
     ) {
         AsyncImage(
             model = asset.thumb,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
         )
-        if (focused) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(OzColors.Cyan.copy(alpha = 0.1f))
-            )
-        }
     }
 }

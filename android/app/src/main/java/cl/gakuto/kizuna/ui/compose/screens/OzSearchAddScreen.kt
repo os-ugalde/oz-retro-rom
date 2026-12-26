@@ -296,7 +296,8 @@ fun OzSearchAddScreen(
                     OzHudSectionHeader(title = "En tu biblioteca (${localMatches.size})")
                 }
                 items(localMatches, key = { "loc-${it.id}" }) { game ->
-                    val meta = remember(game.systemId) { ConsolePalette.forSystem(game.systemId) }
+                    val isLight = OzColors.isLightTheme
+    val meta = remember(game.systemId, isLight) { ConsolePalette.forSystem(game.systemId, isLightTheme = isLight) }
                     val candidates = remember(game.id) { ArtworkResolver.tileCandidates(context, viewModel.preferences, game) }
                     SearchHorizontalRow(
                         title = game.title,
@@ -332,7 +333,8 @@ fun OzSearchAddScreen(
                     )
                 }
                 items(results.take(12), key = { it.id }) { item ->
-                    val meta = remember(item.platform) { ConsolePalette.forSystem(item.platform) }
+                    val isLight = OzColors.isLightTheme
+    val meta = remember(item.platform, isLight) { ConsolePalette.forSystem(item.platform, isLightTheme = isLight) }
                     val coverCandidates = remember(item.id, item.platform, item.title) {
                         cl.gakuto.kizuna.util.LibretroThumbnailHelper.candidateUrls(
                             repo = null,
@@ -394,7 +396,7 @@ fun OzSearchAddScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("OZ AI RECOMMENDS", style = OzTypography.section.copy(fontSize = 13.5.sp), color = OzColors.AccentPrimary)
+                                    Text("RECOMENDADOS PARA TI", style = OzTypography.section.copy(fontSize = 13.5.sp), color = OzColors.AccentPrimary)
                                     OzHudTag(text = "CURADO", accent = OzColors.AccentSecondary)
                                 }
                                 Row(
@@ -467,7 +469,6 @@ private fun AddGameSpotlightCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("AÑADIR JUEGO", style = OzTypography.section.copy(fontSize = 14.sp), color = OzColors.AccentPrimary)
-            OzHudTag(text = "SAF", accent = OzColors.AccentSecondary)
         }
         Text(
             "Importa tus ROMs locales o carpeta de juegos; Oz organiza carátulas y núcleos automáticamente.",

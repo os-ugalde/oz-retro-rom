@@ -59,7 +59,11 @@ import cl.gakuto.kizuna.data.CollectionSummary
 import cl.gakuto.kizuna.data.GameEntity
 import cl.gakuto.kizuna.ui.compose.OzViewModel
 import cl.gakuto.kizuna.ui.compose.components.OZ_NDS_COVER_ASPECT_RATIO
+import cl.gakuto.kizuna.ui.compose.components.HylianGameCard
 import cl.gakuto.kizuna.ui.compose.components.OzCoverImage
+import cl.gakuto.kizuna.ui.compose.components.OzHudButton
+import cl.gakuto.kizuna.ui.compose.components.ozFocusHalo
+import cl.gakuto.kizuna.ui.compose.components.ozFocusProgress
 import cl.gakuto.kizuna.ui.compose.components.OzFourCoverMosaic
 import cl.gakuto.kizuna.ui.compose.components.OzHudChip
 import cl.gakuto.kizuna.ui.compose.components.OzHudSearchField
@@ -344,7 +348,7 @@ fun CatalogHubScreen(
                                         VaultCatalogSearchEngine.PLATFORMS.filter { it.id.isNotBlank() && it.offlineSharded },
                                         key = { it.id },
                                     ) { plat ->
-                                        val visual = ConsolePalette.forSystem(plat.id)
+                                        val visual = ConsolePalette.forSystem(plat.id, isLightTheme = OzColors.isLightTheme)
                                         Box(
                                             modifier = Modifier
                                                 .width(156.dp)
@@ -439,7 +443,8 @@ private fun CatalogSearchTile(
     onOpenDetail: () -> Unit,
     onQuickPlay: () -> Unit,
 ) {
-    val visual = remember(item.platform) { ConsolePalette.forSystem(item.platform) }
+    val isLight = OzColors.isLightTheme
+    val visual = remember(item.platform, isLight) { ConsolePalette.forSystem(item.platform, isLightTheme = isLight) }
     val candidates = remember(item.id, item.title, item.thumbnailRepo, item.platform) {
         LibretroThumbnailHelper.candidateUrls(
             repo = item.thumbnailRepo.ifBlank { null },
@@ -735,16 +740,12 @@ fun SmartListDetailScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(smart.games, key = { it.id }) { game ->
-                        OzSurfaceTile(
+                        HylianGameCard(
                             game = game,
                             preferences = viewModel.preferences,
-                            selected = false,
-                            onFocused = {},
                             onOpen = { onGame(game.id) },
                             onStart = { onStartGame(game) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(OZ_NDS_COVER_ASPECT_RATIO),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }

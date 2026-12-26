@@ -1,7 +1,6 @@
 package cl.gakuto.kizuna.ui.compose
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,9 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,7 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -40,8 +39,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cl.gakuto.kizuna.catalog.RomgiDownloadPlan
 import cl.gakuto.kizuna.catalog.RomgiEditionResolution
+import cl.gakuto.kizuna.ui.compose.components.OzButtonTone
+import cl.gakuto.kizuna.ui.compose.components.OzHudButton
+import cl.gakuto.kizuna.ui.compose.components.ozFocusHalo
+import cl.gakuto.kizuna.ui.compose.components.ozFocusProgress
 import cl.gakuto.kizuna.ui.compose.theme.OzColors
-import cl.gakuto.kizuna.ui.compose.theme.OzShapes
 import cl.gakuto.kizuna.ui.compose.theme.OzTypography
 import coil3.compose.AsyncImage
 
@@ -58,21 +60,17 @@ fun RomgiEditionPicker(
     val selected = resolution.allPlans.firstOrNull { it.id == selectedId } ?: resolution.recommended
 
     LaunchedEffect(resolution.recommended.id) {
-        initialFocusRequester.requestFocus()
+        runCatching { initialFocusRequester.requestFocus() }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(OzColors.DeepSpace, OzColors.PurpleDeep, OzColors.DeepSpace),
-                ),
-            )
+            .background(OzColors.Bg)
             .padding(horizontal = 20.dp, vertical = 18.dp),
     ) {
-        Text("OZ // MiNERVA", style = OzTypography.meta, color = OzColors.Cyan)
-        Text("Elige la edición", style = OzTypography.hero, color = OzColors.WarmIvory)
+        Text("OZ // MiNERVA", style = OzTypography.meta, color = OzColors.AccentPrimary)
+        Text("Elige la edición", style = OzTypography.hero, color = OzColors.TextPrimary)
         Text(
             "Cada opción es un conjunto completo. Región, revisión y formato se conservan como ediciones separadas.",
             style = OzTypography.body,
@@ -99,34 +97,37 @@ fun RomgiEditionPicker(
             }
             if (resolution.advanced.isNotEmpty() && resolution.standard.isNotEmpty()) {
                 item(key = "advanced-toggle") {
-                    OutlinedButton(
+                    OzHudButton(
+                        text = if (showAdvanced) "Ocultar demos y prototipos" else "Versiones avanzadas (${resolution.advanced.size})",
+                        primary = false,
+                        compact = true,
+                        tone = OzButtonTone.TONAL,
                         onClick = {
                             if (showAdvanced && resolution.advanced.any { it.id == selectedId }) {
                                 selectedId = resolution.recommended.id
                             }
                             showAdvanced = !showAdvanced
                         },
-                        modifier = Modifier.fillMaxWidth().focusable(),
-                    ) {
-                        Text(if (showAdvanced) "Ocultar demos y prototipos" else "Versiones avanzadas (${resolution.advanced.size})")
-                    }
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }
 
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).focusable()) {
-                Text("Cancelar")
-            }
-            Button(
+            OzHudButton(
+                text = "Cancelar",
+                primary = false,
+                onClick = onCancel,
+                modifier = Modifier.weight(1f),
+            )
+            OzHudButton(
+                text = if (selected.isMultiDisc) "Descargar juego completo" else "Descargar",
+                primary = true,
                 onClick = { onConfirm(selected) },
-                modifier = Modifier.weight(1.5f).focusable(),
-                shape = OzShapes.pill,
-                colors = ButtonDefaults.buttonColors(containerColor = OzColors.Cyan, contentColor = OzColors.DeepSpace),
-            ) {
-                Text(if (selected.isMultiDisc) "Descargar juego completo" else "Descargar")
-            }
+                modifier = Modifier.weight(1.5f),
+            )
         }
     }
 }
@@ -139,13 +140,22 @@ private fun EditionCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val outline = if (selected) OzColors.Cyan else OzColors.Outline.copy(alpha = .62f)
+    var focused by remember { mutableStateOf(false) }
+    val progress = ozFocusProgress(focused, "romgi-edition-focus")
+    val shape = remember { RoundedCornerShape(12.dp) }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(OzShapes.medium)
-            .background(if (selected) OzColors.ElectricBlue.copy(alpha = .16f) else OzColors.PanelRaised)
-            .border(if (selected) 2.dp else 1.dp, outline, OzShapes.medium)
+            .ozFocusHalo(progress = progress, corner = 12.dp, scale = 1.02f, lift = 1.dp)
+            .clip(shape)
+            .background(
+                when {
+                    selected -> OzColors.AccentPrimary.copy(alpha = if (OzColors.isLightTheme) 0.14f else 0.18f)
+                    focused -> OzColors.SurfaceElevated
+                    else -> OzColors.Surface
+                },
+            )
+            .onFocusChanged { focused = it.isFocused }
             .clickable(role = Role.Button, onClick = onClick)
             .focusable()
             .padding(12.dp),
@@ -182,7 +192,7 @@ private fun EditionCard(
             Text(
                 "${plan.region} · ${plan.releaseKind.label} · ${plan.format}",
                 style = OzTypography.meta,
-                color = if (plan.requiresRegionConfirmation) OzColors.Warning else OzColors.Cyan,
+                color = if (plan.requiresRegionConfirmation) OzColors.Warning else OzColors.AccentPrimary,
             )
             Text(
                 if (plan.isMultiDisc) "${plan.discCount} discos · conjunto completo" else "1 archivo",
@@ -199,11 +209,16 @@ private fun EditionCard(
             Box(
                 Modifier
                     .padding(start = 10.dp)
-                    .size(18.dp)
-                    .background(OzColors.Cyan, RoundedCornerShape(5.dp)),
+                    .size(22.dp)
+                    .background(OzColors.AccentPrimary, RoundedCornerShape(6.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("✓", color = OzColors.DeepSpace, fontWeight = FontWeight.Black)
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Seleccionada",
+                    tint = if (OzColors.isLightTheme) androidx.compose.ui.graphics.Color.White else OzColors.Bg,
+                    modifier = Modifier.size(14.dp),
+                )
             }
         }
     }
