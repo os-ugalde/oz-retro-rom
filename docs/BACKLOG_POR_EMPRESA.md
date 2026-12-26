@@ -44,3 +44,8 @@
 | ID | Consola | Descripción del error / decisión | Severidad | Estado |
 |---|---|---|---|---|
 | `CO-B1` | Amiga / C64 / ScummVM / MSX / Virtual Boy | *(Por registrar tras pruebas en dispositivo)* | — | `PENDIENTE` |
+
+## General / Descargas / UI
+| ID | Consola | Descripción del error / decisión | Severidad | Estado |
+|---|---|---|---|---|
+| `GEN-B1` | General | **Botón Reanudar en la píldora requiere más de 1 toque:** reportado 2026-12-25. Revisar debounce/estado reactivo del botón Reanudar en la píldora de progreso (overlay/descarga) antes de parchar. | P2 | `ABIERTO` |
