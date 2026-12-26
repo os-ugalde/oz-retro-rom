@@ -86,6 +86,7 @@ class GameMenuCaptureTest {
 
     @Before fun setUp() {
         val app: Application = RuntimeEnvironment.getApplication()
+        DeterministicCoilImageLoader.install(app)
         val db = OzDatabase.get(app)
         val prefs = AppPreferences(app)
         prefs.appThemeMode = AppThemeMode.DARK
