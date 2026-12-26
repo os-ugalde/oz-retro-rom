@@ -792,7 +792,7 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                 return@withContext existing
             }
             val sysMeta = systems.firstOrNull { it.id.equals(sysId, ignoreCase = true) }
-            val consoleVisual = cl.gakuto.kizuna.ui.compose.theme.ConsolePalette.forSystem(sysId)
+            val consoleVisual = cl.gakuto.kizuna.ui.compose.theme.ConsolePalette.forSystem(sysId, isLightTheme = false)
             val created = GameEntity(
                 id = entityId,
                 title = entry.title,

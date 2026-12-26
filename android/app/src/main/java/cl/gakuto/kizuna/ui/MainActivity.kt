@@ -78,7 +78,9 @@ class MainActivity : ComponentActivity() {
                     AppOrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                     AppOrientationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 }
-                applyImmersiveSystemBars(lightBars = themeMode == AppThemeMode.LIGHT)
+                val isSystemDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+                val effectiveLight = themeMode == AppThemeMode.LIGHT || (themeMode == AppThemeMode.SYSTEM && !isSystemDark)
+                applyImmersiveSystemBars(lightBars = effectiveLight)
             }
             OzTheme(themeMode = themeMode, themePreset = themePreset) {
                 OzApp(

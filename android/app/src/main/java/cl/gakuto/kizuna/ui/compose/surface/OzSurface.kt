@@ -643,7 +643,8 @@ fun OzSurfaceTile(
 ) {
     val context = LocalContext.current
     val displayTitle = remember(game.title) { CatalogFilters.displayTitle(game.title) }
-    val consoleVisual = remember(game.systemId) { cl.gakuto.kizuna.ui.compose.theme.ConsolePalette.forSystem(game.systemId) }
+    val isLight = OzColors.isLightTheme
+    val consoleVisual = remember(game.systemId, isLight) { cl.gakuto.kizuna.ui.compose.theme.ConsolePalette.forSystem(game.systemId, isLightTheme = isLight) }
     var focused by remember(game.id) { mutableStateOf(false) }
 
     val scale by animateFloatAsState(

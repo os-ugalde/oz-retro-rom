@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -37,6 +38,7 @@ private data class OzPalette(
     val bg: Color,
     val surface: Color,
     val surfaceElevated: Color,
+    val surfaceTonal: Color,
     val border: Color,
     val accentPrimary: Color,
     val accentSecondary: Color,
@@ -52,6 +54,7 @@ private val CyberVaultDarkPalette = OzPalette(
     bg = Color(0xFF070816),
     surface = Color(0xFF0E1126),
     surfaceElevated = Color(0xFF151936),
+    surfaceTonal = Color(0xFF1E2346),
     border = Color(0xFF252A4A),
     accentPrimary = Color(0xFF22D3EE),
     accentSecondary = Color(0xFF7C3AED),
@@ -67,12 +70,13 @@ private val CyberVaultLightPalette = OzPalette(
     bg = Color(0xFFFAF8FC),
     surface = Color(0xFFFFFFFF),
     surfaceElevated = Color(0xFFF2EEF8),
+    surfaceTonal = Color(0xFFE7E0F6),
     border = Color(0xFFDDD6FE),
     accentPrimary = Color(0xFF5B3DF5),
     accentSecondary = Color(0xFF3B1F6E),
     textPrimary = Color(0xFF3B1F6E),
     textSecondary = Color(0xFF5B4A78),
-    positive = Color(0xFF0E8A6E),
+    positive = Color(0xFF0B735B), // AA >= 4.5:1 on surfaceElevated
     warning = Color(0xFF9A4A08), // 5.5:1
     error = Color(0xFFBE123C),
     scrim = Color(0xD9FAF8FC),
@@ -82,6 +86,7 @@ private val HylianDarkPalette = OzPalette(
     bg = Color(0xFF0A0F0D),
     surface = Color(0xFF141F1A),
     surfaceElevated = Color(0xFF1B2A23),
+    surfaceTonal = Color(0xFF22352C),
     border = Color(0xFF23382E),
     accentPrimary = Color(0xFF2EB27B), // 5.5:1 on raised surface
     accentSecondary = Color(0xFFD9B64E),
@@ -97,6 +102,7 @@ private val HylianLightPalette = OzPalette(
     bg = Color(0xFFF2F7F4),
     surface = Color(0xFFFFFFFF),
     surfaceElevated = Color(0xFFE5EFEA),
+    surfaceTonal = Color(0xFFD7E6DF),
     border = Color(0xFFB8CEC3),
     accentPrimary = Color(0xFF177350),
     accentSecondary = Color(0xFFA67E16),
@@ -112,6 +118,7 @@ private val ArcadeNeonDarkPalette = OzPalette(
     bg = Color(0xFF0B0613),
     surface = Color(0xFF140A22),
     surfaceElevated = Color(0xFF1E1030),
+    surfaceTonal = Color(0xFF2B1745),
     border = Color(0xFF3A1D55),
     accentPrimary = Color(0xFFFF3EA5),
     accentSecondary = Color(0xFF22E5FF),
@@ -127,6 +134,7 @@ private val ArcadeNeonLightPalette = OzPalette(
     bg = Color(0xFFFFF5FB),
     surface = Color(0xFFFFFFFF),
     surfaceElevated = Color(0xFFFBE7F3),
+    surfaceTonal = Color(0xFFF7D7EB),
     border = Color(0xFFF2C3DD),
     accentPrimary = Color(0xFFB0126A),
     accentSecondary = Color(0xFF006E80),
@@ -142,6 +150,7 @@ private val CrtPhosphorDarkPalette = OzPalette(
     bg = Color(0xFF050A05),
     surface = Color(0xFF0A140B),
     surfaceElevated = Color(0xFF0F1E11),
+    surfaceTonal = Color(0xFF172C1A),
     border = Color(0xFF1C3A20),
     accentPrimary = Color(0xFF39FF6A),
     accentSecondary = Color(0xFFFFB000),
@@ -157,6 +166,7 @@ private val CrtPhosphorLightPalette = OzPalette(
     bg = Color(0xFFF6F1E1),
     surface = Color(0xFFFFFBEE),
     surfaceElevated = Color(0xFFEDE5CC),
+    surfaceTonal = Color(0xFFE5EDD9),
     border = Color(0xFFCFC29A),
     accentPrimary = Color(0xFF1B6B2E),
     accentSecondary = Color(0xFF8A5A00),
@@ -172,6 +182,7 @@ private val ConsoleGrayDarkPalette = OzPalette(
     bg = Color(0xFF1A1A1E),
     surface = Color(0xFF25252B),
     surfaceElevated = Color(0xFF2F2F37),
+    surfaceTonal = Color(0xFF3A3A44),
     border = Color(0xFF45454F),
     accentPrimary = Color(0xFFB9A6FF),
     accentSecondary = Color(0xFFE0434B),
@@ -187,6 +198,7 @@ private val ConsoleGrayLightPalette = OzPalette(
     bg = Color(0xFFE6E6E9),
     surface = Color(0xFFF4F4F6),
     surfaceElevated = Color(0xFFD9D9DE),
+    surfaceTonal = Color(0xFFCECED6),
     border = Color(0xFFB8B8C0),
     accentPrimary = Color(0xFF4B3C9E),
     accentSecondary = Color(0xFFB0222B),
@@ -202,6 +214,7 @@ private val SynthwaveDarkPalette = OzPalette(
     bg = Color(0xFF140A24),
     surface = Color(0xFF1F1036),
     surfaceElevated = Color(0xFF2A1648),
+    surfaceTonal = Color(0xFF371D5C),
     border = Color(0xFF452566),
     accentPrimary = Color(0xFFFF8A3D),
     accentSecondary = Color(0xFFC084FC),
@@ -217,6 +230,7 @@ private val SynthwaveLightPalette = OzPalette(
     bg = Color(0xFFFFF4EC),
     surface = Color(0xFFFFFFFF),
     surfaceElevated = Color(0xFFFBE6DA),
+    surfaceTonal = Color(0xFFF6D9C9),
     border = Color(0xFFF0C6AE),
     accentPrimary = Color(0xFFA3410B),
     accentSecondary = Color(0xFF6B2FA8),
@@ -233,6 +247,7 @@ private val AntigravityObsidianDarkPalette = OzPalette(
     bg = Color(0xFF050508),
     surface = Color(0xFF0C0E18),
     surfaceElevated = Color(0xFF141728),
+    surfaceTonal = Color(0xFF1E233C),
     border = Color(0xFF262B47),
     accentPrimary = Color(0xFF818CF8),
     accentSecondary = Color(0xFF22D3EE),
@@ -248,6 +263,7 @@ private val AntigravityPorcelainLightPalette = OzPalette(
     bg = Color(0xFFF8FAFC),
     surface = Color(0xFFFFFFFF),
     surfaceElevated = Color(0xFFEEF2FF),
+    surfaceTonal = Color(0xFFE0E7FF),
     border = Color(0xFFC7D2FE),
     accentPrimary = Color(0xFF4338CA),
     accentSecondary = Color(0xFF0E7490),
@@ -298,7 +314,8 @@ object OzColors {
     private val cyberLight get() = activePreset == AppThemePreset.CYBER_VAULT
     val LightOrchid: Color get() = if (cyberLight) Color(0xFF8B5CF6) else palette.accentSecondary
     val LightLilacSoft: Color get() = if (cyberLight) Color(0xFFA88BFA) else palette.accentPrimary.copy(alpha = 0.6f)
-    val LightLilacWash: Color get() = if (cyberLight) Color(0xFFDDD6FE) else palette.border
+    val LightLilacWash: Color get() = palette.surfaceTonal
+    val SurfaceTonal: Color get() = palette.surfaceTonal
 
     internal fun use(mode: AppThemeMode, preset: AppThemePreset = AppThemePreset.CYBER_VAULT) {
         activeIsLight = mode == AppThemeMode.LIGHT
@@ -474,13 +491,16 @@ private fun schemeFor(palette: OzPalette, light: Boolean) = if (light) {
         error = palette.error,
     )
 } else {
+    val onAccentPrimary = if (palette.accentPrimary.luminance() > 0.179f) palette.bg else Color.White
+    val onAccentSecondary = if (palette.accentSecondary.luminance() > 0.179f) palette.bg else Color.White
+    val onPositive = if (palette.positive.luminance() > 0.179f) palette.bg else Color.White
     darkColorScheme(
         primary = palette.accentPrimary,
-        onPrimary = palette.bg,
+        onPrimary = onAccentPrimary,
         secondary = palette.accentSecondary,
-        onSecondary = palette.textPrimary,
+        onSecondary = onAccentSecondary,
         tertiary = palette.positive,
-        onTertiary = palette.bg,
+        onTertiary = onPositive,
         background = palette.bg,
         onBackground = palette.textPrimary,
         surface = palette.surface,

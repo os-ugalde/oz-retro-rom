@@ -75,10 +75,10 @@ fun Modifier.ozPlasticCase(
     }
     drawWithContent {
         drawContent()
-        val strength = if (focused) 1f else 0.75f
+        val strength = if (focused) 1f else 0.42f
         when (caseFinish) {
-            OzCaseFinish.PLASTIC -> drawPlastic(glare, corner, strength)
-            OzCaseFinish.GLASS -> drawGlass(glare, corner, strength)
+            OzCaseFinish.PLASTIC -> drawPlastic(glare, corner, strength, drawRim = focused)
+            OzCaseFinish.GLASS -> drawGlass(glare, corner, strength, drawRim = focused)
         }
     }
 }
@@ -107,76 +107,72 @@ private fun DrawScope.diagonalBand(center: Float, halfWidth: Float, alpha: Float
  * Glass: no milky gloss. A crisp, narrow glare with a hard bright core, a thin reflection along
  * the top edge, and a sharp rim that is bright top-left and still visible bottom-right.
  */
-private fun DrawScope.drawGlass(glare: Float, corner: Dp, strength: Float) {
+private fun DrawScope.drawGlass(glare: Float, corner: Dp, strength: Float, drawRim: Boolean) {
     val w = size.width
     val h = size.height
     // Thin reflection of the room along the top.
     drawRect(
         Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.20f * strength),
-            0.06f to Color.White.copy(alpha = 0.04f * strength),
+            0f to Color.White.copy(alpha = 0.16f * strength),
+            0.06f to Color.White.copy(alpha = 0.03f * strength),
             0.07f to Color.Transparent,
             0.88f to Color.Transparent,
-            1f to Color.Black.copy(alpha = 0.12f),
+            1f to Color.Black.copy(alpha = if (drawRim) 0.10f else 0.05f),
         ),
     )
     // Crisp glare: a soft halo with a hard core, and a hairline echo.
     diagonalBand(glare, 0.075f, 0.16f * strength)
     diagonalBand(glare, 0.018f, 0.34f * strength)
     diagonalBand(glare + 0.10f, 0.006f, 0.30f * strength)
-    // Sharp rim: double line, like the polished edge of a glass pane.
-    val outer = 1.2.dp.toPx()
-    drawRoundRect(
-        brush = Brush.linearGradient(
-            0f to Color.White.copy(alpha = 0.80f * strength),
-            0.5f to Color.White.copy(alpha = 0.22f),
-            1f to Color.White.copy(alpha = 0.32f * strength),
-            start = Offset.Zero,
-            end = Offset(w, h),
-        ),
-        topLeft = Offset(outer / 2, outer / 2),
-        size = Size(w - outer, h - outer),
-        cornerRadius = CornerRadius(corner.toPx()),
-        style = Stroke(width = outer),
-    )
-    val innerOff = outer + 1.dp.toPx()
-    drawRoundRect(
-        color = Color.Black.copy(alpha = 0.22f),
-        topLeft = Offset(innerOff, innerOff),
-        size = Size(w - innerOff * 2, h - innerOff * 2),
-        cornerRadius = CornerRadius((corner.toPx() - innerOff).coerceAtLeast(0f)),
-        style = Stroke(width = 0.8.dp.toPx()),
-    )
+    if (drawRim) {
+        // Subtle edge sheen only while focused — zero static double wireframe at rest.
+        val outer = 1.dp.toPx()
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                0f to Color.White.copy(alpha = 0.42f * strength),
+                0.5f to Color.White.copy(alpha = 0.10f),
+                1f to Color.White.copy(alpha = 0.18f * strength),
+                start = Offset.Zero,
+                end = Offset(w, h),
+            ),
+            topLeft = Offset(outer / 2, outer / 2),
+            size = Size(w - outer, h - outer),
+            cornerRadius = CornerRadius(corner.toPx()),
+            style = Stroke(width = outer),
+        )
+    }
 }
 
-private fun DrawScope.drawPlastic(glare: Float, corner: Dp, strength: Float) {
+private fun DrawScope.drawPlastic(glare: Float, corner: Dp, strength: Float, drawRim: Boolean) {
     val w = size.width
     val h = size.height
     // 1. Gloss: the plastic catches light at the top, shades a touch at the bottom.
     drawRect(
         Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.14f * strength),
+            0f to Color.White.copy(alpha = 0.12f * strength),
             0.38f to Color.Transparent,
             0.80f to Color.Transparent,
-            1f to Color.Black.copy(alpha = 0.16f),
+            1f to Color.Black.copy(alpha = if (drawRim) 0.12f else 0.06f),
         ),
     )
     // 2. Diagonal glare + a thinner echo (front and back face of the plastic).
-    diagonalBand(glare, 0.10f, 0.26f * strength)
-    diagonalBand(glare + 0.13f, 0.025f, 0.16f * strength)
-    // 3. Bevelled edge of the case.
-    val stroke = 1.4.dp.toPx()
-    drawRoundRect(
-        brush = Brush.linearGradient(
-            0f to Color.White.copy(alpha = 0.55f * strength),
-            0.45f to Color.White.copy(alpha = 0.12f),
-            1f to Color.White.copy(alpha = 0.05f),
-            start = Offset.Zero,
-            end = Offset(w, h),
-        ),
-        topLeft = Offset(stroke / 2, stroke / 2),
-        size = Size(w - stroke, h - stroke),
-        cornerRadius = CornerRadius(corner.toPx()),
-        style = Stroke(width = stroke),
-    )
+    diagonalBand(glare, 0.10f, 0.24f * strength)
+    diagonalBand(glare + 0.13f, 0.025f, 0.14f * strength)
+    // 3. Bevelled edge only while focused.
+    if (drawRim) {
+        val stroke = 1.dp.toPx()
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                0f to Color.White.copy(alpha = 0.34f * strength),
+                0.45f to Color.White.copy(alpha = 0.08f),
+                1f to Color.White.copy(alpha = 0.02f),
+                start = Offset.Zero,
+                end = Offset(w, h),
+            ),
+            topLeft = Offset(stroke / 2, stroke / 2),
+            size = Size(w - stroke, h - stroke),
+            cornerRadius = CornerRadius(corner.toPx()),
+            style = Stroke(width = stroke),
+        )
+    }
 }

@@ -60,11 +60,11 @@ fun Modifier.ozFocusHalo(
     progress: Float,
     corner: Dp,
     accent: Color = OzColors.AccentPrimary,
-    scale: Float = 1.07f,
-    lift: Dp = 4.dp,
-    ringWidth: Dp = 3.dp,
-    gap: Dp = 3.dp,
-    glow: Dp = 14.dp,
+    scale: Float = 1.05f,
+    lift: Dp = 2.dp,
+    ringWidth: Dp = 2.5.dp,
+    gap: Dp = 2.5.dp,
+    glow: Dp = 10.dp,
     dimmed: Boolean = false,
 ): Modifier {
     val live = progress > 0.01f

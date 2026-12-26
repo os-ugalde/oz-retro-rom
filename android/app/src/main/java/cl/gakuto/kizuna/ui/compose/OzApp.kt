@@ -403,14 +403,6 @@ fun OzApp(
                             }
                         }
                     }
-                    LaunchedEffect(handheldHudVisible, handheldSearchExpanded, isImeVisible, currentRoute, themeMode) {
-                        if (handheldHudVisible && !handheldSearchExpanded && !isImeVisible) {
-                            kotlinx.coroutines.delay(4_000L)
-                            if (!handheldSearchExpanded && !isImeVisible) {
-                                handheldHudVisible = false
-                            }
-                        }
-                    }
                     // Scroll-aware floating status pill (Context7 NestedScrollConnection + AnimatedVisibility pattern):
                     // retracts softly when scrolling down so covers and headers stay unobstructed.
                     var statusPillVisible by remember { mutableStateOf(true) }
@@ -908,104 +900,6 @@ private fun NavHostController.navigateTop(route: String) {
     navigate(route) { popUpTo(graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }
 }
 
-/**
- * Landscape handheld rail (64dp): Quick Resume emblem on top, 4 sections centered,
- * PC Hub + Settings at the bottom. No top header, no bottom dock → full height for content.
- */
-@Composable
-private fun OzLandscapeRail(
-    navController: NavHostController,
-    sseConnected: Boolean,
-    onCenterOzAction: () -> Unit,
-    onOpenPcHub: () -> Unit,
-    onOpenSettings: () -> Unit,
-) {
-    val backStack by navController.currentBackStackEntryAsState()
-    val current = backStack?.destination
-
-    Column(
-        modifier = Modifier
-            .width(OZ_LANDSCAPE_RAIL_WIDTH)
-            .fillMaxHeight()
-            .background(OzColors.Surface.copy(alpha = 0.96f))
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        OzBrandEmblem(
-            size = 40.dp,
-            circular = true,
-            glow = true,
-            onClick = onCenterOzAction,
-            contentDescription = "Quick Resume",
-        )
-        Spacer(Modifier.weight(1f))
-        Column(
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            dockDestinations.forEach { destination ->
-                val selected = current?.hierarchy?.any { it.route == destination.route } == true
-                OzRailItem(
-                    destination = destination,
-                    selected = selected,
-                    onClick = { navController.navigateTop(destination.route) },
-                )
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        OzPcHubButton(sseConnected = sseConnected, onClick = onOpenPcHub, size = 36.dp)
-        Spacer(Modifier.height(4.dp))
-        OzSettingsButton(onClick = onOpenSettings, size = 36.dp)
-    }
-}
-
-@Composable
-private fun OzRailItem(
-    destination: TopDestination,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val active = selected || focused
-    val shadowTone = if (OzColors.isLightTheme) OzColors.AccentPrimary else OzColors.AccentSecondary
-    val interactionSource = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .width(OZ_LANDSCAPE_RAIL_WIDTH)
-            .height(44.dp)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                modifier = Modifier
-                    .size(width = 34.dp, height = 24.dp)
-                    .then(
-                        if (active) Modifier.ozNeonGlow(shadowTone, radius = 14.dp, alpha = if (selected) 0.50f else 0.30f)
-                        else Modifier,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                OzNavGlyph(destination.route, active, glyphSize = 18.dp)
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = destination.shortLabel.uppercase(),
-                style = OzTypography.hudTag.copy(
-                    fontSize = 8.5.sp,
-                    letterSpacing = 0.6.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                ),
-                color = if (active) OzColors.AccentPrimary else OzColors.TextSecondary,
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
-    }
-}
-
 /** Vector PC Hub button: clean Canvas monitor + SSE status dot (zero idle wireframe border). */
 @Composable
 private fun OzPcHubButton(
@@ -1191,16 +1085,6 @@ private fun OzMobileHeader(
                     if (isLight) OzColors.Surface.copy(alpha = 0.94f)
                     else OzColors.PanelRaised.copy(alpha = 0.88f),
                 )
-                .border(
-                    1.dp,
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = if (isLight) 0.45f else 0.18f),
-                            OzColors.AccentPrimary.copy(alpha = 0.28f),
-                        ),
-                    ),
-                    capsuleShape,
-                )
                 .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1219,10 +1103,9 @@ private fun OzMobileHeader(
                         .size(32.dp)
                         .clip(brandShape)
                         .background(
-                            if (isLight) OzColors.LightLilacWash.copy(alpha = 0.72f)
+                            if (isLight) OzColors.SurfaceTonal.copy(alpha = 0.72f)
                             else OzColors.SurfaceElevated.copy(alpha = 0.92f),
-                        )
-                        .border(0.8.dp, OzColors.AccentPrimary.copy(alpha = 0.35f), brandShape),
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     OzBrandEmblem(size = 24.dp, circular = true, glow = true)
@@ -1472,22 +1355,19 @@ private fun OzDesktopTopBar(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 dockDestinations.forEach { dest ->
                     val selected = current?.hierarchy?.any { it.route == dest.route } == true
-                    val shape = remember { OzChamferShape(6.dp) }
+                    val shape = remember { RoundedCornerShape(10.dp) }
                     Box(
                         modifier = Modifier
                             .height(36.dp)
-                            .then(if (selected) Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 8.dp, alpha = 0.24f) else Modifier)
+                            .then(if (selected) Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 8.dp, alpha = 0.20f) else Modifier)
                             .clip(shape)
                             .background(
                                 if (selected) {
-                                    Brush.verticalGradient(
-                                        listOf(OzColors.AccentPrimary.copy(alpha = 0.08f), OzColors.AccentSecondary.copy(alpha = 0.24f)),
-                                    )
+                                    OzColors.AccentPrimary.copy(alpha = if (OzColors.isLightTheme) 0.16f else 0.22f)
                                 } else {
-                                    Brush.verticalGradient(listOf(OzColors.Bg.copy(alpha = 0.5f), OzColors.Bg.copy(alpha = 0.5f)))
+                                    Color.Transparent
                                 },
                             )
-                            .border(1.dp, ozHudBorderBrush(if (selected) 0.95f else 0.32f), shape)
                             .clickable { navController.navigateTop(dest.route) }
                             .padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center,
@@ -1508,13 +1388,12 @@ private fun OzDesktopTopBar(
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OzPcHubButton(sseConnected = sseConnected, onClick = onOpenPcHub, size = 36.dp)
-                val toggleShape = remember { OzChamferShape(6.dp) }
+                val toggleShape = remember { RoundedCornerShape(10.dp) }
                 Box(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(toggleShape)
-                        .background(OzColors.Bg.copy(alpha = 0.6f))
-                        .border(1.dp, ozHudBorderBrush(0.32f), toggleShape)
+                        .background(OzColors.SurfaceElevated.copy(alpha = 0.72f))
                         .clickable(onClick = onToggleTheme),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1583,16 +1462,6 @@ private fun OzCenterDock(
                 .background(
                     if (isLight) OzColors.Surface.copy(alpha = 0.95f)
                     else OzColors.PanelRaised.copy(alpha = 0.90f),
-                )
-                .border(
-                    1.1.dp,
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = if (isLight) 0.50f else 0.20f),
-                            OzColors.AccentPrimary.copy(alpha = 0.36f),
-                        ),
-                    ),
-                    dockShape,
                 ),
         ) {
             OzNavStrip(
@@ -1605,54 +1474,6 @@ private fun OzCenterDock(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 10.dp, vertical = 3.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun OzDockTabItem(
-    destination: TopDestination,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.06f else 1f, label = "oz-dock-focus")
-    val active = selected || focused
-    // Pure purple drop-shadow selection (zero enclosing box, zero grey square press ripple)
-    val shadowTone = if (OzColors.isLightTheme) OzColors.AccentPrimary else OzColors.AccentSecondary
-    val interactionSource = remember { MutableInteractionSource() }
-    Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .scale(scale)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(horizontal = 2.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.then(
-                if (active) Modifier.ozNeonGlow(shadowTone, radius = 16.dp, alpha = if (selected) 0.48f else 0.30f)
-                else Modifier,
-            ),
-        ) {
-            OzNavGlyph(destination.route, active, glyphSize = 19.dp)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = destination.shortLabel.uppercase(),
-                style = OzTypography.hudTag.copy(
-                    fontSize = 9.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                ),
-                color = if (active) OzColors.AccentPrimary else OzColors.TextSecondary,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Clip,
             )
         }
     }

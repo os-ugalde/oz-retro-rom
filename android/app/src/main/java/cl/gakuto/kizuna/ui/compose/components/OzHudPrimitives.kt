@@ -12,6 +12,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -69,7 +71,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -228,9 +232,19 @@ fun OzHudSurfaceBox(
     )
 }
 
+/** Button semantic tones for unified console-grade actions across the app. */
+enum class OzButtonTone {
+    PRIMARY,
+    SECONDARY,
+    TONAL,
+    DANGER,
+    GHOST,
+}
+
 /**
- * Console-grade HUD button: 44dp (34dp compact), cyan→violet gradient + neon glow when primary,
- * clean tonal surface with zero idle border when secondary.
+ * Console-grade HUD button: 44dp (34dp compact), zenithal top-lit fill when primary,
+ * clean tonal surface with zero idle border across both Dark and Light themes,
+ * tactile press compression (0.96f) and soft haptic feedback.
  */
 @Composable
 fun OzHudButton(
@@ -243,58 +257,84 @@ fun OzHudButton(
     cut: Dp = 10.dp,
     leadingVector: ImageVector? = null,
     compact: Boolean = false,
+    tone: OzButtonTone? = null,
 ) {
+    val resolvedTone = tone ?: if (primary) OzButtonTone.PRIMARY else OzButtonTone.SECONDARY
+    val isPrimary = resolvedTone == OzButtonTone.PRIMARY
+    val isDanger = resolvedTone == OzButtonTone.DANGER
     val shape = remember(cut) { RoundedCornerShape(cut) }
     var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val haptic = LocalHapticFeedback.current
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.03f else 1f,
+        targetValue = when {
+            pressed && enabled -> 0.96f
+            focused && enabled -> 1.03f
+            else -> 1f
+        },
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow,
+            stiffness = Spring.StiffnessMedium,
         ),
         label = "oz-btn-scale",
     )
-    val bgBrush = if (primary) {
-        // Antigravity Tactical Plasma Button: zenithal top-lit plasma fill (no generic horizontal cyan->purple gradient)
-        val topTone = Color(
-            androidx.core.graphics.ColorUtils.blendARGB(
-                OzColors.AccentPrimary.toArgb(),
-                Color.White.toArgb(),
-                if (OzColors.isLightTheme) 0.08f else 0.16f,
-            ),
-        )
-        val bottomTone = Color(
-            androidx.core.graphics.ColorUtils.blendARGB(
-                OzColors.AccentPrimary.toArgb(),
-                OzColors.AccentSecondary.toArgb(),
-                0.28f,
-            ),
-        )
-        Brush.verticalGradient(
-            listOf(
-                topTone.copy(alpha = if (enabled) 1f else 0.45f),
-                bottomTone.copy(alpha = if (enabled) 0.96f else 0.42f),
-            ),
-        )
-    } else if (OzColors.isLightTheme) {
-        SolidColor(OzColors.LightLilacWash.copy(alpha = if (enabled) 0.76f else 0.40f))
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                OzColors.PanelRaised.copy(alpha = if (enabled) 0.95f else 0.5f),
-                OzColors.SurfaceElevated.copy(alpha = if (enabled) 0.90f else 0.45f),
-            ),
-        )
+    val bgBrush = when (resolvedTone) {
+        OzButtonTone.PRIMARY -> {
+            val topTone = Color(
+                androidx.core.graphics.ColorUtils.blendARGB(
+                    OzColors.AccentPrimary.toArgb(),
+                    Color.White.toArgb(),
+                    if (OzColors.isLightTheme) 0.08f else 0.16f,
+                ),
+            )
+            val bottomTone = Color(
+                androidx.core.graphics.ColorUtils.blendARGB(
+                    OzColors.AccentPrimary.toArgb(),
+                    OzColors.AccentSecondary.toArgb(),
+                    0.28f,
+                ),
+            )
+            Brush.verticalGradient(
+                listOf(
+                    topTone.copy(alpha = if (enabled) 1f else 0.45f),
+                    bottomTone.copy(alpha = if (enabled) 0.96f else 0.42f),
+                ),
+            )
+        }
+        OzButtonTone.DANGER -> {
+            SolidColor(OzColors.Error.copy(alpha = if (enabled) (if (OzColors.isLightTheme) 0.14f else 0.22f) else 0.08f))
+        }
+        OzButtonTone.GHOST -> {
+            SolidColor(if (focused && enabled) OzColors.SurfaceElevated.copy(alpha = 0.72f) else Color.Transparent)
+        }
+        OzButtonTone.TONAL -> {
+            SolidColor(OzColors.AccentPrimary.copy(alpha = if (enabled) (if (OzColors.isLightTheme) 0.12f else 0.18f) else 0.06f))
+        }
+        OzButtonTone.SECONDARY -> {
+            if (OzColors.isLightTheme) {
+                SolidColor(OzColors.SurfaceTonal.copy(alpha = if (enabled) 0.85f else 0.42f))
+            } else {
+                Brush.verticalGradient(
+                    listOf(
+                        OzColors.PanelRaised.copy(alpha = if (enabled) 0.95f else 0.50f),
+                        OzColors.SurfaceElevated.copy(alpha = if (enabled) 0.90f else 0.45f),
+                    ),
+                )
+            }
+        }
     }
     val textColor = when {
         !enabled -> OzColors.TextSecondary
-        primary && !OzColors.isLightTheme -> Color(0xFF040812)
-        primary && OzColors.isLightTheme -> Color.White
+        isPrimary && !OzColors.isLightTheme -> Color(0xFF040812)
+        isPrimary && OzColors.isLightTheme -> Color.White
+        isDanger -> OzColors.Error
+        resolvedTone == OzButtonTone.TONAL -> OzColors.AccentPrimary
         else -> OzColors.TextPrimary
     }
     val height = if (compact) OZ_HUD_BUTTON_COMPACT_HEIGHT else OZ_HUD_BUTTON_HEIGHT
     val hPad = if (compact) 12.dp else 16.dp
-    val textStyle = if (compact) OzTypography.hudButton.copy(fontSize = 11.5.sp, letterSpacing = 1.1.sp) else OzTypography.hudButton
+    val textStyle = if (compact) OzTypography.hudButton.copy(fontSize = 11.5.sp, letterSpacing = 0.3.sp) else OzTypography.hudButton
 
     Row(
         modifier = modifier
@@ -305,41 +345,34 @@ fun OzHudButton(
             }
             .then(
                 when {
-                    primary && enabled -> Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 12.dp, alpha = 0.34f)
-                    focused -> Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 10.dp, alpha = 0.28f)
+                    isPrimary && enabled -> Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 10.dp, alpha = if (focused) 0.44f else 0.28f)
+                    focused && enabled -> Modifier.ozNeonGlow(if (isDanger) OzColors.Error else OzColors.AccentPrimary, radius = 10.dp, alpha = 0.28f)
                     else -> Modifier
                 },
             )
             .clip(shape)
             .background(bgBrush, shape)
             .then(
-                when {
-                    focused -> Modifier.border(1.6.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE), shape)
-                    primary && enabled -> Modifier.border(
-                        1.1.dp,
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = if (OzColors.isLightTheme) 0.32f else 0.42f),
-                                OzColors.AccentPrimary.copy(alpha = 0.25f),
-                            ),
-                        ),
+                if (focused && enabled) {
+                    Modifier.border(
+                        1.6.dp,
+                        if (isDanger) SolidColor(OzColors.Error) else ozHudBorderBrush(BORDER_ALPHA_ACTIVE),
                         shape,
                     )
-                    !OzColors.isLightTheme && enabled -> Modifier.border(
-                        1.dp,
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.16f),
-                                OzColors.AccentPrimary.copy(alpha = 0.18f),
-                            ),
-                        ),
-                        shape,
-                    )
-                    else -> Modifier
+                } else {
+                    Modifier
                 },
             )
             .onFocusChanged { focused = it.isFocused }
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            )
             .padding(horizontal = hPad),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -444,19 +477,9 @@ fun OzHudChip(
     )
     val bg = if (selected) {
         if (isLight) {
-            Brush.horizontalGradient(
-                listOf(
-                    OzColors.LightLilacWash,
-                    OzColors.LightOrchid.copy(alpha = 0.28f),
-                ),
-            )
+            SolidColor(OzColors.SurfaceTonal)
         } else {
-            Brush.horizontalGradient(
-                listOf(
-                    OzColors.AccentPrimary.copy(alpha = 0.24f),
-                    OzColors.AccentSecondary.copy(alpha = 0.22f),
-                ),
-            )
+            SolidColor(OzColors.AccentPrimary.copy(alpha = 0.22f))
         }
     } else {
         SolidColor(OzColors.SurfaceElevated.copy(alpha = if (isLight) 0.95f else 0.78f))
@@ -472,11 +495,11 @@ fun OzHudChip(
                 scaleX = scale
                 scaleY = scale
             }
-            .then(if (active) Modifier.ozNeonGlow(accent, radius = 9.dp, alpha = 0.26f) else Modifier)
+            .then(if (focused) Modifier.ozNeonGlow(accent, radius = 9.dp, alpha = 0.28f) else Modifier)
             .clip(shape)
             .background(bg, shape)
             .then(
-                if (active) Modifier.border(1.2.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE), shape) else Modifier,
+                if (focused) Modifier.border(1.4.dp, ozHudBorderBrush(BORDER_ALPHA_ACTIVE), shape) else Modifier,
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
