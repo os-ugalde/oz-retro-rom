@@ -54,11 +54,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
@@ -399,7 +399,7 @@ private fun OzMenuHome(
         OzTileSpec("Cargar", Icons.Rounded.Restore, lastSaved?.timestampLabel ?: "Elegir slot", feedback = state.feedback[OzOverlayAction.LOAD]) {
             onOpenPanel(OzOverlayPanel.LOAD)
         },
-        OzTileSpec("Shaders", Icons.Rounded.AutoAwesome, activeShader ?: "Sin datos", feedback = state.feedback[OzOverlayAction.SHADER]) {
+        OzTileSpec("Shaders", Icons.Rounded.Grain, activeShader ?: "Sin datos", feedback = state.feedback[OzOverlayAction.SHADER]) {
             onOpenPanel(OzOverlayPanel.SHADERS)
         },
         OzTileSpec("Captura", Icons.Rounded.CameraAlt, "Foto del juego", feedback = state.feedback[OzOverlayAction.SCREENSHOT], onClick = onScreenshot),
