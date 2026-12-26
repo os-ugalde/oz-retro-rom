@@ -1875,6 +1875,9 @@ class SessionActivity : AppCompatActivity() {
         try {
             emulatorLaunched = true
             startActivity(launch)
+            val externalRoot = android.os.Environment.getExternalStorageDirectory().absolutePath
+            val romBaseName = File(entry.absolutePath).nameWithoutExtension.trim()
+            val raDataDir = retroArchManager.retroArchDataDir(packageName)
             OzInGameOverlayService.startForSession(
                 context = this,
                 gameId = current.id,
@@ -1884,11 +1887,14 @@ class SessionActivity : AppCompatActivity() {
                 shaderLabel = videoProfile.shaderLabel,
                 aspectLabel = videoProfile.aspect.label,
                 // No OZ choice: don't push SET_SHADER over RetroArch's per-core preset.
-                shaderPath = if (videoProfile.shaderFromOz) RetroArchConfigBuilder.resolveShaderPath(
-                    retroArchManager.retroArchDataDir(packageName),
-                    videoProfile.shader,
+                shaderPath = if (videoProfile.shaderFromOz) RetroArchConfigBuilder.resolveAccessibleShaderPath(
+                    externalStorageRoot = externalRoot,
+                    dataDir = raDataDir,
+                    preset = videoProfile.shader,
+                    fileExists = { path -> runCatching { File(path).isFile }.getOrDefault(false) },
                 ) else null,
-                retroArchDataDir = retroArchManager.retroArchDataDir(packageName),
+                retroArchDataDir = raDataDir,
+                romBaseName = romBaseName,
             )
             retroPreparationViewModel.processing("open", "Esperando a que RetroArch muestre el juego…")
             watchRetroArchOpened(packageName, coreName, launch)

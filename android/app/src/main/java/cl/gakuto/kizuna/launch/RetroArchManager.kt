@@ -177,14 +177,22 @@ class RetroArchManager(private val context: Context) {
         val externalRoot = Environment.getExternalStorageDirectory()
         val coreConfigDir = File(externalRoot, "RetroArch/config/$coreDirName")
 
+        val fileExists: (String) -> Boolean = { path -> runCatching { File(path).isFile }.getOrDefault(false) }
         val overrides = RetroArchConfigBuilder.buildOverrides(
             dataDir = dataDir,
             shader = shader,
             aspect = aspect,
             includeShader = includeShader,
+            externalStorageRoot = externalRoot.absolutePath,
+            fileExists = fileExists,
         )
         val cfgText = RetroArchConfigBuilder.mergeConfigText(null, overrides)
-        val slangpRef = RetroArchConfigBuilder.buildSlangpReference(dataDir, shader)
+        val slangpRef = RetroArchConfigBuilder.buildSlangpReference(
+            dataDir = dataDir,
+            shader = shader,
+            externalStorageRoot = externalRoot.absolutePath,
+            fileExists = fileExists,
+        )
 
         return runCatching {
             coreConfigDir.mkdirs()

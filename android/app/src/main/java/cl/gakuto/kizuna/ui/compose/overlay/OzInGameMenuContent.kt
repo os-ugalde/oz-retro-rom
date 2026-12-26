@@ -80,6 +80,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -202,9 +203,15 @@ fun OzInGameMenuContent(
             visibility.targetState = false
         }
     }
-    // Let the slide-out finish before the service shrinks the window back to the OZ button.
-    LaunchedEffect(visibility.isIdle, visibility.currentState) {
-        if (closing && visibility.isIdle && !visibility.currentState) currentOnResume()
+    // Fix GEN-B1: include `closing` in keys and never stall if AnimatedVisibility hasn't started.
+    LaunchedEffect(visibility.isIdle, visibility.currentState, closing) {
+        if (!closing) return@LaunchedEffect
+        if (visibility.isIdle && !visibility.currentState) {
+            currentOnResume()
+        } else {
+            kotlinx.coroutines.delay(85L)
+            currentOnResume()
+        }
     }
 
     val scrimAlpha by animateFloatAsState(
@@ -233,6 +240,24 @@ fun OzInGameMenuContent(
                         requestClose()
                         true
                     }
+                    Key.ButtonL1, Key.ButtonR1 -> {
+                        val cur = state.openPanel
+                        if (cur != null) {
+                            val cycle = listOf(
+                                OzOverlayPanel.SAVE,
+                                OzOverlayPanel.LOAD,
+                                OzOverlayPanel.SHADERS,
+                                OzOverlayPanel.SESSION,
+                            )
+                            val idx = cycle.indexOf(cur).takeIf { it >= 0 } ?: 0
+                            val delta = if (event.key == Key.ButtonR1) 1 else -1
+                            val next = cycle[(idx + delta + cycle.size) % cycle.size]
+                            onOpenPanel(next)
+                            true
+                        } else {
+                            false
+                        }
+                    }
                     else -> false
                 }
             },
@@ -255,9 +280,9 @@ fun OzInGameMenuContent(
                 slideInVertically(spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(tween(140))
             },
             exit = if (landscape) {
-                slideOutHorizontally(tween(170)) { if (fromLeft) -it else it } + fadeOut(tween(170))
+                slideOutHorizontally(tween(80)) { if (fromLeft) -it else it } + fadeOut(tween(80))
             } else {
-                slideOutVertically(tween(170)) { it } + fadeOut(tween(170))
+                slideOutVertically(tween(80)) { it } + fadeOut(tween(80))
             },
             modifier = Modifier.align(
                 when {
@@ -316,7 +341,10 @@ fun OzInGameMenuContent(
                                 OzOverlayPanel.SAVE -> OzSlotsPanel(state, saving = true, onPick = onQuickSave)
                                 OzOverlayPanel.LOAD -> OzSlotsPanel(state, saving = false, onPick = onQuickLoad)
                                 OzOverlayPanel.SHADERS -> OzShadersPanel(state, onSelectLiveShader)
-                                OzOverlayPanel.SESSION -> OzSessionPanel(state, onToggleAutoPause, onBackdropOpacityChange)
+                                OzOverlayPanel.SESSION -> {
+                                    OzSessionPanel(state, onToggleAutoPause, onBackdropOpacityChange)
+                                    OzControlsPanel()
+                                }
                                 OzOverlayPanel.CONTROLS -> OzControlsPanel()
                             }
                         }
@@ -349,6 +377,7 @@ private fun OzMenuHeader(state: OzInGameOverlayState, onClose: () -> Unit) {
         Box(
             modifier = Modifier
                 .size(44.dp)
+                .focusProperties { canFocus = false }
                 .clip(CircleShape)
                 .background(OzColors.Surface.copy(alpha = 0.7f))
                 .clickable(onClickLabel = "Cerrar menú", onClick = onClose),
@@ -419,10 +448,11 @@ private fun OzMenuHome(
             lit = state.audioMuted,
             feedback = state.feedback[OzOverlayAction.MUTE],
         ) { onToggleMute(!state.audioMuted) },
-        OzTileSpec("Menú", Icons.Rounded.Tune, if (state.autoPauseOnMenu) "Pausa al abrir" else "Sin pausa") {
-            onOpenPanel(OzOverlayPanel.SESSION)
-        },
-        OzTileSpec("Mando", Icons.Rounded.SportsEsports, "Controles") { onOpenPanel(OzOverlayPanel.CONTROLS) },
+        OzTileSpec(
+            "Ajustes",
+            Icons.Rounded.Tune,
+            if (state.autoPauseOnMenu) "Menú y mando" else "Sin pausa",
+        ) { onOpenPanel(OzOverlayPanel.SESSION) },
     )
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         tiles.chunked(columns).forEach { row ->
@@ -690,6 +720,8 @@ private fun OzSlotsPanel(state: OzInGameOverlayState, saving: Boolean, onPick: (
         color = OzColors.TextSecondary,
     )
     confirmOverwriteSlot?.let { pending ->
+        val cancelFocus = remember(pending.slot) { FocusRequester() }
+        LaunchedEffect(pending.slot) { runCatching { cancelFocus.requestFocus() } }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -717,6 +749,7 @@ private fun OzSlotsPanel(state: OzInGameOverlayState, saving: Boolean, onPick: (
             OzOverlaySmallButton(
                 label = "Cancelar",
                 primary = false,
+                modifier = Modifier.focusRequester(cancelFocus),
                 onClick = { confirmOverwriteSlot = null },
             )
         }
@@ -773,17 +806,30 @@ private fun OzSlotsPanel(state: OzInGameOverlayState, saving: Boolean, onPick: (
 }
 
 @Composable
-private fun OzOverlaySmallButton(label: String, primary: Boolean, onClick: () -> Unit) {
+private fun OzOverlaySmallButton(
+    label: String,
+    primary: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val motion = rememberTileMotion()
+    val shape = RoundedCornerShape(8.dp)
     Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+        modifier = modifier
+            .tileMotion(motion)
+            .then(if (motion.focused) Modifier.ozNeonGlow(if (primary) OzColors.Warning else OzColors.AccentPrimary, radius = 8.dp, alpha = 0.4f) else Modifier)
+            .clip(shape)
             .background(if (primary) OzColors.Warning else OzColors.SurfaceElevated)
-            .clickable(onClick = onClick)
+            .then(
+                if (motion.focused) Modifier.border(2.dp, if (primary) OzColors.TextPrimary else OzColors.AccentPrimary, shape) else Modifier,
+            )
+            .onFocusChanged { motion.setFocused(it.isFocused) }
+            .clickable(interactionSource = motion.interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Text(
             text = label,
-            style = OzTypography.meta.copy(fontSize = 11.sp),
+            style = OzTypography.meta.copy(fontSize = 11.sp, fontWeight = if (motion.focused) FontWeight.SemiBold else FontWeight.Normal),
             color = if (primary) {
                 if (OzColors.isLightTheme) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF0A0B14)
             } else {

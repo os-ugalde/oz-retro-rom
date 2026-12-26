@@ -48,6 +48,8 @@ import cl.gakuto.kizuna.data.AppPreferences
 import cl.gakuto.kizuna.hub.HubSyncRepository
 import cl.gakuto.kizuna.launch.LiveShaderOption
 import cl.gakuto.kizuna.launch.RetroArchConfigBuilder
+import cl.gakuto.kizuna.launch.RetroArchManager
+import cl.gakuto.kizuna.launch.RetroShaderPreset
 import cl.gakuto.kizuna.ui.MainActivity
 import cl.gakuto.kizuna.ui.compose.theme.OzTheme
 import kotlinx.coroutines.CoroutineScope
@@ -176,17 +178,29 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
             ?: resolvedVideo.aspect.label
 
         val dataDir = intent?.getStringExtra(EXTRA_RETROARCH_DATA_DIR).orEmpty()
+        val extRoot = Environment.getExternalStorageDirectory().absolutePath
+        val fileExists: (String) -> Boolean = { path -> runCatching { File(path).isFile }.getOrDefault(false) }
         val corePreset = RetroArchConfigBuilder.corePresetPath(
-            Environment.getExternalStorageDirectory().absolutePath,
+            extRoot,
             coreName,
-        ).takeIf { runCatching { File(it).isFile }.getOrDefault(false) }
-        val liveShaders = if (dataDir.isBlank()) emptyList() else RetroArchConfigBuilder.liveShaderOptions(dataDir, corePreset)
+        ).takeIf(fileExists)
+        val liveShaders = if (dataDir.isBlank() && corePreset == null) {
+            emptyList()
+        } else {
+            RetroArchConfigBuilder.liveShaderOptions(
+                dataDir = dataDir,
+                corePresetPath = corePreset,
+                externalStorageRoot = extRoot,
+                fileExists = fileExists,
+            )
+        }
         val (sw, sh) = screenSize()
 
         uiState.update {
+            val sameSession = gameId.isNotBlank() && it.gameId == gameId
             it.copy(
                 liveShaders = liveShaders,
-                activeLiveShaderId = null,
+                activeLiveShaderId = if (sameSession) it.activeLiveShaderId else null,
                 buttonOnLeft = prefs.overlayButtonOnLeftFor(sw > sh),
                 gameId = gameId,
                 gameTitle = gameTitle,
@@ -634,13 +648,20 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
 
     private fun handleLiveShader(option: LiveShaderOption) {
         if (!canDispatchUdpAction(OzOverlayAction.SHADER)) return
-        setFeedback(OzOverlayAction.SHADER, OzFeedbackKind.SENDING, "Cargando ${option.label}…")
+        setFeedback(OzOverlayAction.SHADER, OzFeedbackKind.SENDING, "Enviando ${option.label}…")
         serviceScope.launch {
             when (val result = coordinator.applyShader(option.path)) {
                 LiveShaderResult.Loaded -> {
                     runCatching { prefs.recordRetroArchCommands(answered = true) }
-                    uiState.update { it.copy(activeLiveShaderId = option.id) }
+                    uiState.update { it.copy(activeLiveShaderId = option.id, activeShaderLabel = option.label) }
+                    persistLiveShaderOverride(option)
                     setFeedback(OzOverlayAction.SHADER, OzFeedbackKind.DONE, option.label)
+                }
+                LiveShaderResult.SentUnconfirmed -> {
+                    runCatching { prefs.recordRetroArchCommands(answered = true) }
+                    uiState.update { it.copy(activeLiveShaderId = option.id, activeShaderLabel = option.label) }
+                    persistLiveShaderOverride(option)
+                    setFeedback(OzOverlayAction.SHADER, OzFeedbackKind.SENT, "Enviado (sin confirmar)")
                 }
                 is LiveShaderResult.Rejected ->
                     setFeedback(OzOverlayAction.SHADER, OzFeedbackKind.FAILED, "RetroArch no lo cargó: ${result.reason}")
@@ -651,6 +672,28 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
                 }
                 LiveShaderResult.SendFailed ->
                     setFeedback(OzOverlayAction.SHADER, OzFeedbackKind.FAILED, "No se pudo enviar")
+            }
+        }
+    }
+
+    private fun persistLiveShaderOverride(option: LiveShaderOption) {
+        val romBase = activeRomBaseName.trim()
+        if (romBase.isBlank()) return
+        val preset = RetroShaderPreset.fromIdOrNull(option.id) ?: return
+        val current = uiState.value
+        val manager = RetroArchManager(applicationContext)
+        val packageName = manager.preferredInstalledPackage(prefs.retroArchPackage) ?: return
+        val aspect = prefs.resolveVideoProfile(current.gameId, current.systemId).aspect
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching {
+                manager.writeNativeGameOverride(
+                    packageName = packageName,
+                    coreName = current.coreName,
+                    romPath = "$romBase.oz",
+                    shader = preset,
+                    aspect = aspect,
+                    includeShader = true,
+                )
             }
         }
     }

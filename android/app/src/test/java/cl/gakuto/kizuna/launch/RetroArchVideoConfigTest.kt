@@ -55,6 +55,7 @@ class RetroArchVideoConfigTest {
                 aspect = RetroAspectPreset.RATIO_4_3,
             ),
         )
+        assertTrue(crtCfg.contains("""video_driver = "vulkan""""))
         assertTrue(crtCfg.contains("""video_shader_enable = "true""""))
         assertTrue(crtCfg.contains("""video_shader = "/data/user/0/com.retroarch.aarch64/shaders/shaders_slang/crt/crt-easymode.slangp""""))
         assertTrue(crtCfg.contains("""video_smooth = "false""""))
@@ -166,18 +167,38 @@ class RetroArchVideoConfigTest {
     }
 
     @Test
-    fun liveShaderListStartsWithCorePresetAndSkipsBilinear() {
+    fun liveShaderListStartsWithCorePresetAndIncludesBilinear() {
         val core = RetroArchConfigBuilder.corePresetPath("/storage/emulated/0/", "swanstation_libretro_android.so")
         assertEquals("/storage/emulated/0/RetroArch/config/SwanStation/SwanStation.slangp", core)
         val options = RetroArchConfigBuilder.liveShaderOptions("/data/user/0/com.retroarch", core)
         assertEquals(LiveShaderOption.CORE_PRESET_ID, options.first().id)
         assertEquals(core, options.first().path)
         assertEquals(null, options.first { it.id == "NONE" }.path)
-        assertFalse(options.any { it.id == "BILINEAR" })
+        assertEquals(null, options.first { it.id == "BILINEAR" }.path)
         assertEquals(
             "/data/user/0/com.retroarch/shaders/shaders_slang/crt/zfast-crt.slangp",
             options.first { it.id == "ZFAST_CRT" }.path,
         )
         assertFalse(RetroArchConfigBuilder.liveShaderOptions("/d", null).any { it.id == LiveShaderOption.CORE_PRESET_ID })
+    }
+
+    @Test
+    fun resolveAccessibleShaderPathPrefersExternalStorageOverDataDir() {
+        val expectedShared = "/storage/emulated/0/RetroArch/shaders/shaders_slang/crt/crt-easymode.slangp"
+        val resolved = RetroArchConfigBuilder.resolveAccessibleShaderPath(
+            externalStorageRoot = "/storage/emulated/0/",
+            dataDir = dataDir,
+            preset = RetroShaderPreset.CRT_EASYMODE,
+            fileExists = { it == expectedShared },
+        )
+        assertEquals(expectedShared, resolved)
+
+        val fallback = RetroArchConfigBuilder.resolveAccessibleShaderPath(
+            externalStorageRoot = "/storage/emulated/0",
+            dataDir = dataDir,
+            preset = RetroShaderPreset.CRT_EASYMODE,
+            fileExists = { false },
+        )
+        assertEquals("$dataDir/shaders/shaders_slang/crt/crt-easymode.slangp", fallback)
     }
 }

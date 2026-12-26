@@ -13,6 +13,7 @@ class RetroArchNetworkCommandsTest {
 
     private class FakeUdpClient(
         private var statusToReturn: RetroArchNetworkCommands.RetroArchStatus? = null,
+        private val statusSequence: ArrayDeque<RetroArchNetworkCommands.RetroArchStatus?>? = null,
         private val queryDelayMs: Long = 0L,
         private val commandDelayMs: Long = 0L,
     ) : RetroArchUdpClient {
@@ -27,7 +28,11 @@ class RetroArchNetworkCommandsTest {
         override suspend fun queryStatus(timeoutMs: Int): RetroArchNetworkCommands.RetroArchStatus? {
             if (queryDelayMs > 0L) delay(queryDelayMs)
             sentCommands += RetroArchNetworkCommands.GET_STATUS
-            return statusToReturn
+            return if (statusSequence != null && statusSequence.isNotEmpty()) {
+                statusSequence.removeFirst()
+            } else {
+                statusToReturn
+            }
         }
 
         var replyToReturn: String? = null
@@ -39,13 +44,32 @@ class RetroArchNetworkCommandsTest {
     }
 
     private val playing = RetroArchNetworkCommands.RetroArchStatus(RetroArchNetworkCommands.PlaybackState.PLAYING)
+    private val paused = RetroArchNetworkCommands.RetroArchStatus(RetroArchNetworkCommands.PlaybackState.PAUSED)
 
     @Test
-    fun `applyShader sends SET_SHADER and treats silence as loaded`() = runBlocking {
+    fun `applyShader sends SET_SHADER and reports silence honestly as SentUnconfirmed`() = runBlocking {
         val client = FakeUdpClient(statusToReturn = playing)
         val result = OverlayCommandCoordinator(client).applyShader("/data/user/0/com.retroarch/shaders/shaders_slang/crt/crt-geom.slangp")
-        assertEquals(LiveShaderResult.Loaded, result)
+        assertEquals(LiveShaderResult.SentUnconfirmed, result)
         assertEquals("SET_SHADER /data/user/0/com.retroarch/shaders/shaders_slang/crt/crt-geom.slangp", client.sentCommands.last())
+    }
+
+    @Test
+    fun `applyShader quotes paths containing spaces`() = runBlocking {
+        val pathWithSpaces = "/storage/emulated/0/RetroArch/config/Genesis Plus GX/Genesis Plus GX.slangp"
+        val client = FakeUdpClient(statusToReturn = playing)
+        val result = OverlayCommandCoordinator(client).applyShader(pathWithSpaces)
+        assertEquals(LiveShaderResult.SentUnconfirmed, result)
+        assertEquals("SET_SHADER \"$pathWithSpaces\"", client.sentCommands.last())
+    }
+
+    @Test
+    fun `applyShader returns Loaded only on explicit non-error reply`() = runBlocking {
+        val client = FakeUdpClient(statusToReturn = playing).apply {
+            replyToReturn = "SET_SHADER OK"
+        }
+        val result = OverlayCommandCoordinator(client).applyShader("/x.slangp")
+        assertEquals(LiveShaderResult.Loaded, result)
     }
 
     @Test
@@ -156,8 +180,65 @@ class RetroArchNetworkCommandsTest {
         closeJob.await()
 
         // Closing while GET_STATUS is still in-flight cancels the pending auto-pause
-        // so RetroArch never receives a redundant double PAUSE_TOGGLE.
+        // and verifies status on close without emitting any PAUSE_TOGGLE.
+        assertEquals(listOf("GET_STATUS", "GET_STATUS"), client.sentCommands)
+        assertFalse(coordinator.pausedByOverlay)
+    }
+
+    @Test
+    fun `onMenuOpened does not blindly PAUSE_TOGGLE when GET_STATUS times out`() = runBlocking {
+        val client = FakeUdpClient(statusToReturn = null)
+        val coordinator = OverlayCommandCoordinator(client)
+        coordinator.onMenuOpened(autoPause = true)
         assertEquals(listOf("GET_STATUS"), client.sentCommands)
+        assertFalse(coordinator.pausedByOverlay)
+    }
+
+    @Test
+    fun `onMenuClosed queries GET_STATUS before and after PAUSE_TOGGLE and retries once if still PAUSED`() = runBlocking {
+        val client = FakeUdpClient(
+            statusSequence = ArrayDeque(listOf(playing, paused, paused, playing)),
+        )
+        val coordinator = OverlayCommandCoordinator(client)
+        coordinator.onMenuOpened(autoPause = true)
+        assertTrue(coordinator.pausedByOverlay)
+
+        val resumed = coordinator.onMenuClosed()
+        assertTrue(resumed)
+        assertFalse(coordinator.pausedByOverlay)
+        assertEquals(
+            listOf(
+                "GET_STATUS",
+                "PAUSE_TOGGLE",
+                "GET_STATUS",
+                "PAUSE_TOGGLE",
+                "GET_STATUS",
+                "PAUSE_TOGGLE",
+                "GET_STATUS",
+            ),
+            client.sentCommands,
+        )
+    }
+
+    @Test
+    fun `onMenuClosed resumes if RetroArch paused on focus loss even when pausedByOverlay is false`() = runBlocking {
+        val client = FakeUdpClient(
+            statusSequence = ArrayDeque(listOf(paused, playing)),
+        )
+        val coordinator = OverlayCommandCoordinator(client)
+        val resumed = coordinator.onMenuClosed()
+        assertTrue(resumed)
+        assertEquals(listOf("GET_STATUS", "PAUSE_TOGGLE", "GET_STATUS"), client.sentCommands)
+    }
+
+    @Test
+    fun `onMenuClosed preserves manual pause when game was already PAUSED before opening menu`() = runBlocking {
+        val client = FakeUdpClient(statusToReturn = paused)
+        val coordinator = OverlayCommandCoordinator(client)
+        coordinator.onMenuOpened(autoPause = true)
+        val resumed = coordinator.onMenuClosed()
+        assertTrue(resumed)
+        assertEquals(listOf("GET_STATUS", "GET_STATUS"), client.sentCommands)
         assertFalse(coordinator.pausedByOverlay)
     }
 

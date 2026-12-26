@@ -29,7 +29,14 @@ object RetroArchNetworkCommands {
      * `SET_SHADER <path>`: loads a shader preset by absolute path (official RetroArch network
      * control interface). Needs a driver that supports the preset type (Vulkan/glcore for .slangp).
      */
-    fun setShader(absolutePath: String): String = "SET_SHADER ${absolutePath.trim()}"
+    fun setShader(absolutePath: String): String {
+        val trimmed = absolutePath.trim()
+        return if (trimmed.any { it.isWhitespace() } && !(trimmed.startsWith('"') && trimmed.endsWith('"'))) {
+            "SET_SHADER \"$trimmed\""
+        } else {
+            "SET_SHADER $trimmed"
+        }
+    }
 
     /** Bare `SET_SHADER` turns shaders off (verified on the nightly, 2026-12-04). */
     const val CLEAR_SHADER = "SET_SHADER"
@@ -217,12 +224,16 @@ class OverlayCommandCoordinator(
     @Volatile
     private var menuIsOpen: Boolean = false
 
+    @Volatile
+    private var wasPausedBeforeOpen: Boolean = false
+
     suspend fun onMenuOpened(autoPause: Boolean): RetroArchNetworkCommands.RetroArchStatus? {
         menuIsOpen = true
         return mutex.withLock {
             if (!menuIsOpen) return@withLock null
-            val status = udpClient.queryStatus()
-            if (menuIsOpen && autoPause && !pausedByOverlay && status?.state != RetroArchNetworkCommands.PlaybackState.PAUSED) {
+            val status = udpClient.queryStatus(timeoutMs = 250)
+            wasPausedBeforeOpen = status?.state == RetroArchNetworkCommands.PlaybackState.PAUSED
+            if (menuIsOpen && autoPause && !pausedByOverlay && status?.state == RetroArchNetworkCommands.PlaybackState.PLAYING) {
                 if (udpClient.sendCommand(RetroArchNetworkCommands.PAUSE_TOGGLE)) {
                     pausedByOverlay = true
                 }
@@ -234,12 +245,35 @@ class OverlayCommandCoordinator(
     suspend fun onMenuClosed(): Boolean {
         menuIsOpen = false
         return mutex.withLock {
-            if (!pausedByOverlay) return@withLock true
-            val sent = udpClient.sendCommand(RetroArchNetworkCommands.PAUSE_TOGGLE)
-            if (sent) {
-                pausedByOverlay = false
+            val statusBefore = udpClient.queryStatus(timeoutMs = 250)
+            val shouldResume = pausedByOverlay ||
+                (statusBefore?.state == RetroArchNetworkCommands.PlaybackState.PAUSED && !wasPausedBeforeOpen)
+            if (!shouldResume) {
+                wasPausedBeforeOpen = false
+                return@withLock true
             }
-            sent
+            if (statusBefore?.state == RetroArchNetworkCommands.PlaybackState.PLAYING) {
+                pausedByOverlay = false
+                wasPausedBeforeOpen = false
+                return@withLock true
+            }
+            val sent = udpClient.sendCommand(RetroArchNetworkCommands.PAUSE_TOGGLE)
+            if (!sent) return@withLock false
+            val statusAfter = udpClient.queryStatus(timeoutMs = 300)
+            if (statusAfter?.state == RetroArchNetworkCommands.PlaybackState.PAUSED) {
+                // Retry once in case the first PAUSE_TOGGLE was dropped while RetroArch regained focus.
+                udpClient.sendCommand(RetroArchNetworkCommands.PAUSE_TOGGLE)
+                val statusRetry = udpClient.queryStatus(timeoutMs = 300)
+                val resumed = statusRetry?.state != RetroArchNetworkCommands.PlaybackState.PAUSED
+                if (resumed) {
+                    pausedByOverlay = false
+                    wasPausedBeforeOpen = false
+                }
+                return@withLock resumed
+            }
+            pausedByOverlay = false
+            wasPausedBeforeOpen = false
+            true
         }
     }
 
@@ -252,6 +286,7 @@ class OverlayCommandCoordinator(
         if (pausedByOverlay) {
             if (udpClient.sendCommand(RetroArchNetworkCommands.PAUSE_TOGGLE)) {
                 pausedByOverlay = false
+                wasPausedBeforeOpen = false
             }
         }
         loaded
@@ -262,8 +297,10 @@ class OverlayCommandCoordinator(
     }
 
     /**
-     * Switches the shader live. [path] null turns shaders off. Silence after SET_SHADER means
-     * RetroArch accepted it (it only replies on error); we still require a running game first.
+     * Switches the shader live. [path] null turns shaders off.
+     * RetroArch only sends a reply on error (`SET_SHADER ERROR ...`), so silence after a
+     * successful send is reported honestly as [LiveShaderResult.SentUnconfirmed] instead of
+     * claiming it was definitely compiled and loaded.
      */
     suspend fun applyShader(path: String?): LiveShaderResult = mutex.withLock {
         val status = udpClient.queryStatus(timeoutMs = 400)
@@ -271,15 +308,16 @@ class OverlayCommandCoordinator(
             status?.state == RetroArchNetworkCommands.PlaybackState.PAUSED
         if (!running) return@withLock LiveShaderResult.NotListening
         val command = path?.let { RetroArchNetworkCommands.setShader(it) } ?: RetroArchNetworkCommands.CLEAR_SHADER
-        val exchange = udpClient.sendAndListen(command)
+        val exchange = udpClient.sendAndListen(command, timeoutMs = 1_800)
         if (!exchange.sent) return@withLock LiveShaderResult.SendFailed
-        RetroArchNetworkCommands.shaderErrorFrom(exchange.reply)?.let { LiveShaderResult.Rejected(it) }
-            ?: LiveShaderResult.Loaded
+        RetroArchNetworkCommands.shaderErrorFrom(exchange.reply)?.let { return@withLock LiveShaderResult.Rejected(it) }
+        if (exchange.reply != null) LiveShaderResult.Loaded else LiveShaderResult.SentUnconfirmed
     }
 }
 
 sealed interface LiveShaderResult {
     data object Loaded : LiveShaderResult
+    data object SentUnconfirmed : LiveShaderResult
     data class Rejected(val reason: String) : LiveShaderResult
     data object NotListening : LiveShaderResult
     data object SendFailed : LiveShaderResult

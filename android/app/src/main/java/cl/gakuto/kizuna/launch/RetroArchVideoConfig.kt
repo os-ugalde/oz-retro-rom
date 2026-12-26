@@ -219,8 +219,18 @@ object RetroArchConfigBuilder {
     }
 
     /** Builds the native `.slangp` reference preset file content for Vulkan shaders. */
-    fun buildSlangpReference(dataDir: String, shader: RetroShaderPreset): String? {
-        val shaderPath = resolveShaderPath(dataDir, shader) ?: return null
+    fun buildSlangpReference(
+        dataDir: String,
+        shader: RetroShaderPreset,
+        externalStorageRoot: String? = null,
+        fileExists: (String) -> Boolean = { false },
+    ): String? {
+        val shaderPath = resolveAccessibleShaderPath(
+            externalStorageRoot = externalStorageRoot,
+            dataDir = dataDir,
+            preset = shader,
+            fileExists = fileExists,
+        ) ?: return null
         return "#reference \"$shaderPath\"\n"
     }
 
@@ -228,6 +238,26 @@ object RetroArchConfigBuilder {
         val relative = preset.slangRelativePath ?: return null
         val cleanRoot = dataDir.trim().trimEnd('/')
         return "$cleanRoot/$relative"
+    }
+
+    /**
+     * Resolves a `.slangp` preset path preferring the accessible shared folder
+     * `<externalStorageRoot>/RetroArch/<relative>` before falling back to RetroArch's
+     * private `<dataDir>/<relative>` directory.
+     */
+    fun resolveAccessibleShaderPath(
+        externalStorageRoot: String?,
+        dataDir: String,
+        preset: RetroShaderPreset,
+        fileExists: (String) -> Boolean = { false },
+    ): String? {
+        val relative = preset.slangRelativePath ?: return null
+        val cleanExternal = externalStorageRoot?.trim()?.trimEnd('/').orEmpty()
+        if (cleanExternal.isNotBlank()) {
+            val sharedCandidate = "$cleanExternal/RetroArch/$relative"
+            if (fileExists(sharedCandidate)) return sharedCandidate
+        }
+        return if (dataDir.isNotBlank()) resolveShaderPath(dataDir, preset) else null
     }
 
     /** RetroArch's own per-core preset file (what "Preset de RetroArch (núcleo)" means). */
@@ -238,14 +268,26 @@ object RetroArchConfigBuilder {
 
     /**
      * Shaders the in-game pill can switch live with `SET_SHADER`.
+     * Includes both `NONE` (clear shader / sharp pixel) and `BILINEAR` (clear shader / bilinear note).
      */
-    fun liveShaderOptions(dataDir: String, corePresetPath: String?): List<LiveShaderOption> = buildList {
+    fun liveShaderOptions(
+        dataDir: String,
+        corePresetPath: String?,
+        externalStorageRoot: String? = null,
+        fileExists: (String) -> Boolean = { false },
+    ): List<LiveShaderOption> = buildList {
         if (corePresetPath != null) {
             add(LiveShaderOption(LiveShaderOption.CORE_PRESET_ID, ResolvedRetroVideoProfile.RETROARCH_SHADER_LABEL, corePresetPath))
         }
-        add(LiveShaderOption(RetroShaderPreset.NONE.id, RetroShaderPreset.NONE.label, path = null))
+        add(LiveShaderOption(RetroShaderPreset.NONE.id, "Quitar shader (Nítido)", path = null))
+        add(LiveShaderOption(RetroShaderPreset.BILINEAR.id, "Quitar shader (Bilineal)", path = null))
         RetroShaderPreset.entries.forEach { preset ->
-            resolveShaderPath(dataDir, preset)?.let { add(LiveShaderOption(preset.id, preset.label, it)) }
+            resolveAccessibleShaderPath(
+                externalStorageRoot = externalStorageRoot,
+                dataDir = dataDir,
+                preset = preset,
+                fileExists = fileExists,
+            )?.let { add(LiveShaderOption(preset.id, preset.label, it)) }
         }
     }
 
@@ -255,10 +297,21 @@ object RetroArchConfigBuilder {
         aspect: RetroAspectPreset,
         networkCmdPort: Int = DEFAULT_NETWORK_CMD_PORT,
         includeShader: Boolean = true,
+        externalStorageRoot: String? = null,
+        fileExists: (String) -> Boolean = { false },
     ): LinkedHashMap<String, String> {
-        val shaderPath = resolveShaderPath(dataDir, shader).orEmpty()
+        val shaderPath = resolveAccessibleShaderPath(
+            externalStorageRoot = externalStorageRoot,
+            dataDir = dataDir,
+            preset = shader,
+            fileExists = fileExists,
+        ).orEmpty()
         val out = LinkedHashMap<String, String>()
         if (includeShader) {
+            if (shader.shaderEnabled) {
+                // `.slangp` presets require Vulkan (or glcore); force vulkan so `gl` never silently ignores them.
+                out["video_driver"] = "vulkan"
+            }
             out["video_shader_enable"] = if (shader.shaderEnabled) "true" else "false"
             out["video_shader"] = shaderPath
             out["video_smooth"] = if (shader.videoSmooth) "true" else "false"
