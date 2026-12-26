@@ -19,6 +19,7 @@
 | `NT-B2` | Varias | Aviso de formato no soportado sale en el diálogo de lanzamiento, no en la ficha (`NT9`) | P2 | `ABIERTA` |
 | `NT-B3` | DSi | Solo 13/1.068 carátulas en libretro; decidir si agregar fuente externa | P2 | `ABIERTA` |
 | `NT-B4` | DSi | Confirmar en teléfono si melonDS externo abre `.dsi` (`NT5`, hoy en `EXTERNAL_GAPS`) | P2 | `PENDIENTE PRUEBA` |
+| `NT-B5` | NES | **Sagas descarga `Super Mario Bros. 2` japonés:** `InternetArchiveDirectResolver.kt` devuelve el primer `docCandidate` válido sin comparar `regionRank` entre docs y prioriza `japan` (rank 3) sobre `europe` (rank 4); `sagas_catalog.json` no excluye `Lost Levels`/`(Japan)`. Arreglar comparando todos los docs + `excludeMatchRegex`. | P1 | `ABIERTO` |
 
 ## Sega
 | ID | Consola | Descripción del error / decisión | Severidad | Estado |
