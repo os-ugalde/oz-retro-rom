@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cl.gakuto.kizuna.ui.compose.components.OzCoverImage
+import cl.gakuto.kizuna.ui.compose.components.OzDownloadCopy
 import cl.gakuto.kizuna.ui.compose.components.OzHudButton
 import cl.gakuto.kizuna.ui.compose.components.ozPlasticCase
 import cl.gakuto.kizuna.ui.compose.theme.ConsolePalette
@@ -220,9 +221,11 @@ private fun SessionCover(state: SessionScreenState, onLoaded: (String) -> Unit, 
 private fun SessionDetails(state: SessionScreenState, accent: Color, compact: Boolean) {
     val align = if (compact) Alignment.Start else Alignment.CenterHorizontally
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = align) {
-        val meta = listOf(state.platformBadge, state.sourceText)
-            .filter { it.isShown }
-            .joinToString("  ·  ") { it.text.toString() }
+        val meta = listOfNotNull(
+            state.platformBadge.takeIf { it.isShown }?.text?.toString(),
+            state.sourceText.takeIf { it.isShown }?.text?.toString()
+                ?.takeUnless(OzDownloadCopy::isTechnicalSourceText),
+        ).joinToString("  ·  ")
         if (meta.isNotBlank()) {
             Text(text = meta, style = OzTypography.hudTag, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(6.dp))
@@ -238,7 +241,11 @@ private fun SessionDetails(state: SessionScreenState, accent: Color, compact: Bo
             Spacer(Modifier.height(10.dp))
         }
         if (state.statusText.isShown) {
-            Text(text = state.statusText.text.toString(), style = OzTypography.bodyMedium, color = OzColors.TextPrimary)
+            Text(
+                text = OzDownloadCopy.friendlyStage(state.statusText.text.toString()),
+                style = OzTypography.bodyMedium,
+                color = OzColors.TextPrimary,
+            )
         }
         if (state.downloadProgressContainer.isShown) {
             Spacer(Modifier.height(14.dp))
@@ -288,10 +295,9 @@ private fun SessionProgressBlock(state: SessionScreenState, accent: Color) {
         }
         // Filler values ("No aplica") say nothing; those tiles stay out instead of showing a dash.
         val stats = listOf(
-            "Descargado" to state.downloadedText,
+            "Progreso" to state.downloadedText,
             "Velocidad" to state.speedText,
             "Restante" to state.etaText,
-            "Pares" to state.peersText,
         ).filter { (_, value) -> value.isShown && value.text.toString() != NOT_APPLICABLE }
         if (stats.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))

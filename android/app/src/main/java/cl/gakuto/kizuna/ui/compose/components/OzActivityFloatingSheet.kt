@@ -100,12 +100,12 @@ fun OzActivityFloatingSheet(
             val extra = if (activeInline.size > 1) " (+${activeInline.size - 1} en cola)" else ""
             val pctText = pct?.let { " · $it%" } ?: ""
             val speedText = if (speed.isNotBlank()) " · $speed" else ""
-            val label = first.gameTitle.ifBlank { "ROM" }
-            "Descargando $label$pctText$speedText$extra" to ((pct ?: 15) / 100f)
+            val label = first.gameTitle.ifBlank { "tu juego" }
+            "Preparando $label$pctText$speedText$extra" to ((pct ?: 15) / 100f)
         }
         downloadUi.running -> {
             val p = if (downloadUi.total > 0) downloadUi.completed.toFloat() / downloadUi.total else 0.25f
-            "Descargando ${downloadUi.gameTitle} (${downloadUi.completed}/${downloadUi.total})" to p
+            "Preparando ${downloadUi.gameTitle} (${downloadUi.completed}/${downloadUi.total})" to p
         }
         artworkSyncUi.running -> {
             val p = if (artworkSyncUi.total > 0) artworkSyncUi.completed.toFloat() / artworkSyncUi.total else 0.25f
@@ -232,8 +232,8 @@ fun OzActivityFloatingSheet(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         ActivityProgressRow(
-                            title = item.gameTitle.ifBlank { "Descargando ROM" },
-                            subtitle = "${item.stage} ($pct$speed)",
+                            title = item.gameTitle.ifBlank { "Preparando tu juego" },
+                            subtitle = "${OzDownloadCopy.friendlyStage(item.stage)} ($pct$speed)",
                             progress = prog,
                             accent = OzColors.AccentPrimary,
                         )

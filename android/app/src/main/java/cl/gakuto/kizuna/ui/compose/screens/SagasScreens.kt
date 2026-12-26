@@ -632,29 +632,65 @@ private fun SagaSpotlightCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                val originEntry = remember(saga.entries) { saga.entries.firstOrNull { !it.isExtra } }
-                val latestEntry = remember(saga.entries) { saga.entries.lastOrNull { !it.isExtra }?.takeIf { it.order != originEntry?.order } }
-                if (originEntry != null && latestEntry != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OzCoverImage(
-                            candidates = originEntry.coverCandidates.ifEmpty { listOfNotNull(originEntry.coverUrl) },
-                            title = originEntry.title,
-                            systemId = originEntry.consoleKey,
-                            contentScale = ContentScale.Crop,
-                            adaptiveBlur = false,
-                            showTitleOnFallback = false,
-                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
-                        )
-                        Text("→", style = OzTypography.meta, color = accent)
-                        OzCoverImage(
-                            candidates = latestEntry.coverCandidates.ifEmpty { listOfNotNull(latestEntry.coverUrl) },
-                            title = latestEntry.title,
-                            systemId = latestEntry.consoleKey,
-                            contentScale = ContentScale.Crop,
-                            adaptiveBlur = false,
-                            showTitleOnFallback = false,
-                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
-                        )
+                val fanEntries = remember(saga.entries) {
+                    val main = saga.entries.filter { !it.isExtra }.ifEmpty { saga.entries }
+                    when {
+                        main.size >= 3 -> listOf(main.first(), main[main.size / 2], main.last())
+                        main.size == 2 -> listOf(main.first(), main.last())
+                        main.size == 1 -> listOf(main.first())
+                        else -> emptyList()
+                    }
+                }
+                if (fanEntries.isNotEmpty()) {
+                    val fanSpread by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (focused) 1.18f else 1f,
+                        animationSpec = androidx.compose.animation.core.tween(220),
+                        label = "oz-saga-fan-spread",
+                    )
+                    val cardW = if (compact) 48.dp else 56.dp
+                    val cardH = if (compact) 62.dp else 72.dp
+                    Box(
+                        modifier = Modifier.size(width = if (compact) 118.dp else 142.dp, height = cardH + 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        fanEntries.forEachIndexed { idx, entry ->
+                            val center = (fanEntries.lastIndex) / 2f
+                            val rel = idx - center
+                            val angle = rel * 10f * fanSpread
+                            val offsetX = rel * (if (compact) 22f else 28f) * fanSpread
+                            val offsetY = kotlin.math.abs(rel) * 5f
+                            val isCenter = idx == fanEntries.lastIndex / 2
+                            Box(
+                                modifier = Modifier
+                                    .size(width = cardW, height = cardH)
+                                    .zIndex(if (isCenter) 2f else idx.toFloat())
+                                    .graphicsLayer {
+                                        translationX = offsetX.dp.toPx()
+                                        translationY = offsetY.dp.toPx()
+                                        rotationZ = angle
+                                        val s = if (focused && isCenter) 1.07f else 1f
+                                        scaleX = s
+                                        scaleY = s
+                                    }
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(OzColors.Surface)
+                                    .border(
+                                        width = if (isCenter && focused) 1.5.dp else 0.75.dp,
+                                        color = if (isCenter) accent.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(9.dp),
+                                    ),
+                            ) {
+                                OzCoverImage(
+                                    candidates = entry.coverCandidates.ifEmpty { listOfNotNull(entry.coverUrl) },
+                                    title = entry.title,
+                                    systemId = entry.consoleKey,
+                                    contentScale = ContentScale.Crop,
+                                    adaptiveBlur = false,
+                                    showTitleOnFallback = false,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -1,8 +1,6 @@
 package cl.gakuto.kizuna.ui.compose.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -24,12 +23,15 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -59,12 +61,13 @@ import cl.gakuto.kizuna.ui.compose.OzViewModel
 import cl.gakuto.kizuna.ui.compose.components.OZ_NDS_COVER_ASPECT_RATIO
 import cl.gakuto.kizuna.ui.compose.components.OzCoverImage
 import cl.gakuto.kizuna.ui.compose.components.OzFourCoverMosaic
-import cl.gakuto.kizuna.ui.compose.components.OzSectionHeader
+import cl.gakuto.kizuna.ui.compose.components.OzHudChip
+import cl.gakuto.kizuna.ui.compose.components.OzHudSearchField
+import cl.gakuto.kizuna.ui.compose.components.OzHudSectionHeader
 import cl.gakuto.kizuna.ui.compose.components.gridColumnsForDensity
 import cl.gakuto.kizuna.ui.compose.surface.OzSurfaceTile
 import cl.gakuto.kizuna.ui.compose.theme.ConsolePalette
 import cl.gakuto.kizuna.ui.compose.theme.OzColors
-import cl.gakuto.kizuna.ui.compose.theme.OzShapes
 import cl.gakuto.kizuna.ui.compose.theme.OzTypography
 import cl.gakuto.kizuna.util.LibretroThumbnailHelper
 import kotlinx.coroutines.launch
@@ -107,157 +110,142 @@ fun CatalogHubScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(OzColors.DeepSpace),
+            .background(OzColors.Bg),
     ) {
         val wide = maxWidth >= 720.dp || maxWidth > maxHeight
         val cols = gridColumnsForDensity(density, wide, maxWidth.value)
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar: Title + shard index status
+            // Modern console header (borderless, tonal, crisp hierarchy)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("CATÁLOGO Y LISTAS", style = OzTypography.hero, color = OzColors.TextPrimary)
                     Text(
-                        if (shardCount > 0) "Buscador MiNERVA · MAME · IA ($shardCount ROMs)"
-                        else "Preparando índice rápido MiNERVA…",
+                        text = "Catálogo y listas",
+                        style = OzTypography.hero.copy(fontSize = if (wide) 22.sp else 24.sp),
+                        color = OzColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (shardCount > 0) "Explora consolas, colecciones y $shardCount títulos"
+                        else "Preparando tu biblioteca de consolas…",
                         style = OzTypography.meta,
-                        color = OzColors.Cyan,
+                        color = OzColors.TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (hasActiveSearch) {
-                    Text(
-                        "✕ Limpiar",
-                        style = OzTypography.meta,
-                        color = OzColors.Gold,
+                    Row(
                         modifier = Modifier
-                            .clip(OzShapes.pill)
-                            .background(OzColors.PanelRaised)
-                            .border(1.dp, OzColors.Gold.copy(alpha = 0.45f), OzShapes.pill)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(OzColors.SurfaceElevated)
                             .clickable { viewModel.clearCatalogSearch() }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = null,
+                            tint = OzColors.AccentPrimary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "Limpiar",
+                            style = OzTypography.meta,
+                            color = OzColors.TextPrimary,
+                        )
+                    }
                 }
             }
 
-            // PC-style instant search box
-            Row(
+            // Sleek borderless search bar
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 16.dp),
             ) {
-                OutlinedTextField(
+                OzHudSearchField(
                     value = query,
                     onValueChange = viewModel::setCatalogQuery,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    placeholder = {
-                        Text(
-                            "Buscar en MiNERVA, MAME o Internet Archive…",
-                            style = OzTypography.body,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    shape = OzShapes.medium,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = OzColors.Cyan,
-                        unfocusedBorderColor = OzColors.Outline.copy(alpha = 0.4f),
-                        focusedContainerColor = OzColors.Panel,
-                        unfocusedContainerColor = OzColors.PanelRaised.copy(alpha = 0.72f),
-                        focusedTextColor = OzColors.TextPrimary,
-                        unfocusedTextColor = OzColors.TextPrimary,
-                    ),
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            Text(
-                                "✕",
-                                style = OzTypography.cardTitle,
-                                color = OzColors.TextSecondary,
-                                modifier = Modifier
-                                    .clickable { viewModel.setCatalogQuery("") }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                            )
-                        }
-                    },
+                    placeholder = "Buscar juegos, consolas o colecciones…",
+                    onClear = { viewModel.setCatalogQuery("") },
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
 
-            // Fast platform selector strip (mirrors PC dropdown chips)
+            // Single-row console filter strip using OZ tonal chips (zero rest borders)
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(VaultCatalogSearchEngine.PLATFORMS, key = { it.id }) { plat ->
                     val selected = platformFilter == plat.id
-                    val visual = if (plat.id.isBlank()) null else ConsolePalette.forSystem(plat.id)
-                    val accent = visual?.accent ?: OzColors.Cyan
-                    Text(
-                        text = plat.label,
-                        style = OzTypography.meta,
-                        color = if (selected) accent else OzColors.TextSecondary,
-                        modifier = Modifier
-                            .clip(OzShapes.pill)
-                            .background(if (selected) accent.copy(alpha = 0.2f) else OzColors.PanelRaised.copy(alpha = 0.7f))
-                            .border(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) accent else OzColors.Outline.copy(alpha = 0.3f),
-                                shape = OzShapes.pill,
-                            )
-                            .clickable { viewModel.setCatalogPlatformFilter(plat.id) }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    OzHudChip(
+                        label = plat.label,
+                        selected = selected,
+                        onClick = { viewModel.setCatalogPlatformFilter(plat.id) },
                     )
                 }
             }
 
             if (searching) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(
-                    color = OzColors.Cyan,
-                    trackColor = OzColors.PanelRaised,
+                    color = OzColors.AccentPrimary,
+                    trackColor = OzColors.SurfaceElevated,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(2.dp),
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
 
             if (hasActiveSearch) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 2.dp),
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val activeLabel = VaultCatalogSearchEngine.PLATFORMS
                         .firstOrNull { it.id == platformFilter }?.label ?: "Todas"
                     Text(
-                        if (searching && searchResults.isEmpty()) "Buscando en $activeLabel…"
+                        text = if (searching && searchResults.isEmpty()) "Buscando en $activeLabel…"
                         else "${searchResults.size} resultados · $activeLabel",
                         style = OzTypography.meta,
                         color = OzColors.TextSecondary,
                     )
-                    Text(
-                        "‹ Listas y Sistemas",
-                        style = OzTypography.meta,
-                        color = OzColors.Cyan,
+                    Row(
                         modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
                             .clickable { viewModel.clearCatalogSearch() }
-                            .padding(vertical = 2.dp),
-                    )
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = null,
+                            tint = OzColors.AccentPrimary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "Listas y consolas",
+                            style = OzTypography.meta,
+                            color = OzColors.AccentPrimary,
+                        )
+                    }
                 }
 
                 if (searchResults.isEmpty() && !searching) {
@@ -267,14 +255,14 @@ fun CatalogHubScreen(
                             modifier = Modifier.padding(24.dp),
                         ) {
                             Text(
-                                if (shardCount == 0) "Cargando catálogo MiNERVA…"
+                                text = if (shardCount == 0) "Preparando catálogo…"
                                 else "Sin coincidencias para \"$query\"",
                                 style = OzTypography.section,
                                 color = OzColors.TextPrimary,
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "Prueba con otro título o cambia la consola arriba.",
+                                text = "Prueba con otro título o cambia la consola arriba.",
                                 style = OzTypography.body,
                                 color = OzColors.TextSecondary,
                             )
@@ -283,9 +271,9 @@ fun CatalogHubScreen(
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(cols),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(searchResults, key = { it.id }) { item ->
@@ -317,21 +305,18 @@ fun CatalogHubScreen(
                     }
                 }
             } else {
-                // Organized Discovery View ("Sistemas + Listas dinámicas + Curadas + Bóveda")
+                // Clean discovery shelves: Consolas + Listas dinámicas + Curadas + Tu bóveda
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(22.dp),
                 ) {
                     if (systemsSummaries.isNotEmpty() || VaultCatalogSearchEngine.PLATFORMS.size > 1) {
                         item {
-                            OzSectionHeader(
-                                title = "Sistemas",
-                                subtitle = "Toca una consola para explorar y descargar ROMs al instante",
-                            )
+                            OzHudSectionHeader(title = "CONSOLAS")
                             Spacer(Modifier.height(10.dp))
                             if (systemsSummaries.isNotEmpty()) {
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     items(systemsSummaries, key = { it.collection.id }) { summary ->
                                         CatalogCollectionTile(
                                             summary = summary,
@@ -354,26 +339,36 @@ fun CatalogHubScreen(
                                     }
                                 }
                             } else {
-                                // Fast MiNERVA sharded consoles even before full Room indexing
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     items(
                                         VaultCatalogSearchEngine.PLATFORMS.filter { it.id.isNotBlank() && it.offlineSharded },
                                         key = { it.id },
                                     ) { plat ->
                                         val visual = ConsolePalette.forSystem(plat.id)
-                                        Surface(
-                                            shape = OzShapes.large,
-                                            color = OzColors.PanelRaised,
-                                            border = BorderStroke(1.dp, visual.accent.copy(alpha = 0.45f)),
+                                        Box(
                                             modifier = Modifier
                                                 .width(156.dp)
-                                                .clip(OzShapes.large)
-                                                .clickable { viewModel.setCatalogPlatformFilter(plat.id) },
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        listOf(
+                                                            visual.accent.copy(alpha = if (OzColors.isLightTheme) 0.16f else 0.22f),
+                                                            OzColors.SurfaceElevated,
+                                                        ),
+                                                    ),
+                                                )
+                                                .clickable { viewModel.setCatalogPlatformFilter(plat.id) }
+                                                .padding(horizontal = 14.dp, vertical = 14.dp),
                                         ) {
-                                            Column(Modifier.padding(12.dp)) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                                 Text(visual.shortLabel, style = OzTypography.section, color = visual.accent)
-                                                Spacer(Modifier.height(3.dp))
-                                                Text(visual.fullName, style = OzTypography.meta, color = OzColors.TextSecondary, maxLines = 1)
+                                                Text(
+                                                    visual.fullName,
+                                                    style = OzTypography.meta,
+                                                    color = OzColors.TextSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
                                             }
                                         }
                                     }
@@ -384,10 +379,7 @@ fun CatalogHubScreen(
 
                     if (smartLists.isNotEmpty()) {
                         item {
-                            OzSectionHeader(
-                                title = "Listas dinámicas",
-                                subtitle = "Se actualizan solas según lo que juegas y guardas",
-                            )
+                            OzHudSectionHeader(title = "LISTAS DINÁMICAS")
                             Spacer(Modifier.height(10.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 items(smartLists, key = { it.id }) { smart ->
@@ -403,10 +395,7 @@ fun CatalogHubScreen(
 
                     if (curatedSummaries.isNotEmpty()) {
                         item {
-                            OzSectionHeader(
-                                title = "Listas curadas por Oz",
-                                subtitle = "Selecciones temáticas listas para descargar y jugar",
-                            )
+                            OzHudSectionHeader(title = "CURADAS POR OZ")
                             Spacer(Modifier.height(10.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 items(curatedSummaries, key = { it.collection.id }) { summary ->
@@ -422,10 +411,7 @@ fun CatalogHubScreen(
 
                     if (personalSummaries.isNotEmpty()) {
                         item {
-                            OzSectionHeader(
-                                title = "Tu bóveda y listas",
-                                subtitle = "Descargados, Favoritos, Recientes y colecciones personales",
-                            )
+                            OzHudSectionHeader(title = "TU BÓVEDA Y LISTAS")
                             Spacer(Modifier.height(10.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 items(personalSummaries, key = { it.collection.id }) { summary ->
@@ -439,7 +425,7 @@ fun CatalogHubScreen(
                         }
                     }
 
-                    item { Spacer(Modifier.height(16.dp)) }
+                    item { Spacer(Modifier.height(18.dp)) }
                 }
             }
         }
@@ -468,9 +454,8 @@ private fun CatalogSearchTile(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(OZ_NDS_COVER_ASPECT_RATIO)
-            .clip(OzShapes.medium)
-            .background(OzColors.PanelRaised)
-            .border(1.dp, visual.accent.copy(alpha = 0.42f), OzShapes.medium)
+            .clip(RoundedCornerShape(12.dp))
+            .background(OzColors.SurfaceElevated)
             .clickable(onClick = onOpenDetail),
     ) {
         OzCoverImage(
@@ -482,48 +467,41 @@ private fun CatalogSearchTile(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Console accent bar
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(visual.accent)
-                .align(Alignment.TopCenter),
-        )
-
-        // Bottom readable title scrim + quick play button
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
-                        0.48f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.90f),
+                        0.50f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.88f),
                     ),
                 ),
         )
 
-        // Quick play pill at top-right
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(5.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(OzColors.DeepSpace.copy(alpha = 0.84f))
-                .border(1.dp, OzColors.Cyan.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                .clickable(onClick = onQuickPlay)
-                .padding(horizontal = 6.dp, vertical = 3.dp),
+                .padding(6.dp)
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(OzColors.Bg.copy(alpha = 0.72f))
+                .clickable(onClick = onQuickPlay),
             contentAlignment = Alignment.Center,
         ) {
             if (busy) {
                 CircularProgressIndicator(
-                    color = OzColors.Cyan,
-                    strokeWidth = 1.5.dp,
-                    modifier = Modifier.height(11.dp).width(11.dp),
+                    color = OzColors.AccentPrimary,
+                    strokeWidth = 1.8.dp,
+                    modifier = Modifier.size(13.dp),
                 )
             } else {
-                Text("▶", style = OzTypography.meta.copy(fontSize = 9.sp), color = OzColors.Cyan)
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Jugar",
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp),
+                )
             }
         }
 
@@ -531,20 +509,19 @@ private fun CatalogSearchTile(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = 7.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 7.dp),
         ) {
             Text(
                 item.title,
-                style = OzTypography.meta.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                style = OzTypography.meta.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
                 color = Color.White,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                listOf(visual.shortLabel, item.edition.takeIf { it.isNotBlank() && it.length <= 16 })
-                    .filterNotNull()
+                listOfNotNull(visual.shortLabel, item.edition.takeIf { it.isNotBlank() && it.length <= 16 })
                     .joinToString(" · "),
-                style = OzTypography.meta.copy(fontSize = 8.sp),
+                style = OzTypography.meta.copy(fontSize = 8.5.sp),
                 color = visual.accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -560,67 +537,69 @@ private fun DynamicSmartListCard(
     onClick: () -> Unit,
 ) {
     val accent = remember(smartList.accentHex) {
-        ConsolePalette.parseHexColor(smartList.accentHex, OzColors.Cyan)
+        ConsolePalette.parseHexColor(smartList.accentHex, OzColors.AccentPrimary)
     }
-    Surface(
-        shape = OzShapes.large,
-        color = OzColors.PanelRaised,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+    Row(
         modifier = Modifier
-            .width(248.dp)
-            .height(152.dp)
-            .clip(OzShapes.large)
+            .width(264.dp)
+            .height(148.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(OzColors.SurfaceElevated)
             .clickable(onClick = onClick),
     ) {
-        Row(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .weight(1.05f)
-                    .fillMaxHeight()
-                    .background(OzColors.DeepSpace),
-            ) {
-                OzFourCoverMosaic(
-                    games = smartList.games,
-                    preferences = preferences,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .weight(1.15f)
-                    .fillMaxHeight()
-                    .padding(11.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column {
+        Box(
+            modifier = Modifier
+                .weight(1.0f)
+                .fillMaxHeight()
+                .background(OzColors.Surface),
+        ) {
+            OzFourCoverMosaic(
+                games = smartList.games,
+                preferences = preferences,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1.2f)
+                .fillMaxHeight()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(accent.copy(alpha = if (OzColors.isLightTheme) 0.14f else 0.20f))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                ) {
                     Text(
                         smartList.badge,
-                        style = OzTypography.meta.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                        style = OzTypography.meta.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
                         color = accent,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        smartList.title,
-                        style = OzTypography.tileTitle,
-                        color = OzColors.TextPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        smartList.subtitle,
-                        style = OzTypography.meta.copy(fontSize = 10.sp),
-                        color = OzColors.TextSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 1,
                     )
                 }
                 Text(
-                    "${smartList.games.size} juegos ›",
+                    smartList.title,
+                    style = OzTypography.tileTitle,
+                    color = OzColors.TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    smartList.subtitle,
                     style = OzTypography.meta.copy(fontSize = 10.sp),
-                    color = accent,
+                    color = OzColors.TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            Text(
+                "${smartList.games.size} juegos ›",
+                style = OzTypography.meta.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                color = accent,
+            )
         }
     }
 }
@@ -632,54 +611,51 @@ private fun CatalogCollectionTile(
     onClick: () -> Unit,
 ) {
     val accent = remember(summary.collection.accent) {
-        ConsolePalette.parseHexColor(summary.collection.accent, OzColors.Cyan)
+        ConsolePalette.parseHexColor(summary.collection.accent, OzColors.AccentPrimary)
     }
-    Surface(
-        shape = OzShapes.large,
-        color = OzColors.PanelRaised,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
+    Row(
         modifier = Modifier
-            .width(226.dp)
-            .height(144.dp)
-            .clip(OzShapes.large)
+            .width(236.dp)
+            .height(140.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(OzColors.SurfaceElevated)
             .clickable(onClick = onClick),
     ) {
-        Row(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .weight(1.1f)
-                    .fillMaxHeight()
-                    .background(OzColors.DeepSpace),
-            ) {
-                OzFourCoverMosaic(
-                    games = summary.covers,
-                    preferences = preferences,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .padding(11.dp),
-                verticalArrangement = Arrangement.Center,
-            ) {
+        Box(
+            modifier = Modifier
+                .weight(1.05f)
+                .fillMaxHeight()
+                .background(OzColors.Surface),
+        ) {
+            OzFourCoverMosaic(
+                games = summary.covers,
+                preferences = preferences,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                summary.collection.name,
+                style = OzTypography.cardTitle,
+                color = OzColors.TextPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(5.dp))
+            Text("${summary.gameCount} títulos", style = OzTypography.meta, color = accent)
+            if (summary.localCount > 0) {
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    summary.collection.name.uppercase(),
-                    style = OzTypography.cardTitle,
-                    color = OzColors.TextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    "${summary.localCount} en bóveda",
+                    style = OzTypography.meta.copy(fontSize = 10.sp),
+                    color = OzColors.Positive,
                 )
-                Spacer(Modifier.height(4.dp))
-                Text("${summary.gameCount} títulos", style = OzTypography.meta, color = accent)
-                if (summary.localCount > 0) {
-                    Text(
-                        "${summary.localCount} en bóveda",
-                        style = OzTypography.meta.copy(fontSize = 10.sp),
-                        color = OzColors.Positive,
-                    )
-                }
             }
         }
     }
@@ -700,7 +676,7 @@ fun SmartListDetailScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(OzColors.DeepSpace),
+            .background(OzColors.Bg),
     ) {
         val wide = maxWidth >= 720.dp || maxWidth > maxHeight
         val cols = gridColumnsForDensity(density, wide, maxWidth.value)
@@ -709,14 +685,29 @@ fun SmartListDetailScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(OzColors.SurfaceElevated)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Volver",
+                        tint = OzColors.TextPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         smart?.title ?: "Lista dinámica",
-                        style = OzTypography.hero,
+                        style = OzTypography.hero.copy(fontSize = 20.sp),
                         color = OzColors.TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -724,23 +715,11 @@ fun SmartListDetailScreen(
                     Text(
                         smart?.subtitle ?: "Selección adaptativa",
                         style = OzTypography.meta,
-                        color = OzColors.Cyan,
+                        color = OzColors.TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "‹ Volver",
-                    style = OzTypography.meta,
-                    color = OzColors.Cyan,
-                    modifier = Modifier
-                        .clip(OzShapes.pill)
-                        .background(OzColors.PanelRaised)
-                        .border(1.dp, OzColors.Cyan.copy(alpha = 0.45f), OzShapes.pill)
-                        .clickable(onClick = onBack)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                )
             }
 
             if (smart == null || smart.games.isEmpty()) {
@@ -750,9 +729,9 @@ fun SmartListDetailScreen(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(cols),
-                    contentPadding = PaddingValues(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(smart.games, key = { it.id }) { game ->
