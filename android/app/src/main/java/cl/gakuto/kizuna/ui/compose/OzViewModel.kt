@@ -344,17 +344,9 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                             gameTitle = cleanTitle,
                             active = true,
                             stage = if (idx == 0) {
-                                if (isTorrentSource) {
-                                    "Obteniendo metadatos del torrent ($activeSourceLabel)…"
-                                } else {
-                                    "Iniciando descarga directa ($activeSourceLabel)…"
-                                }
+                                "Preparando tu juego…"
                             } else {
-                                if (isTorrentSource) {
-                                    "Cambiando a torrent ($activeSourceLabel)…"
-                                } else {
-                                    "Cambiando a enlace directo ($activeSourceLabel)…"
-                                }
+                                "Probando una mejor conexión…"
                             },
                             total = source.expectedSize,
                             isTorrent = isTorrentSource,
@@ -528,8 +520,7 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                                     gameId = game.id,
                                     gameTitle = cleanTitle,
                                     active = true,
-                                    stage = (if (isTorrentSource) "Torrent lento" else "Descarga directa lenta") +
-                                        " · probando ${if (other.isMagnet) "torrent" else "enlace directo"} (lo bajado se guarda)…",
+                                    stage = "Conexión lenta · probando una alternativa (lo bajado se guarda)…",
                                     isTorrent = other.isMagnet,
                                     sourceLabel = other.sourceLabel ?: if (other.isMagnet) "MiNERVA" else "HTTPS",
                                     candidateIndex = alternativeIdx,
@@ -578,12 +569,9 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                                     gameTitle = cleanTitle,
                                     active = true,
                                     stage = when {
-                                        manualSwitch -> "Cambiando a la siguiente fuente…"
-                                        torrentStalled && snap.stage.contains("metadatos", ignoreCase = true) ->
-                                            "Torrent sin metadatos · pasando a enlace directo…"
-                                        torrentStalled -> "El torrent no recibió datos · pasando a enlace directo…"
-                                        archiveThrottled -> "Archive.org muy lento · cambiando de fuente…"
-                                        else -> "Fuente no respondió · probando alternativa…"
+                                        manualSwitch -> "Probando una mejor conexión…"
+                                        torrentStalled || archiveThrottled -> "Conexión lenta · probando alternativa…"
+                                        else -> "Sin respuesta · probando alternativa…"
                                     },
                                     isTorrent = false,
                                     sourceLabel = activeSourceLabel,

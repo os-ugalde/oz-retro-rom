@@ -1349,10 +1349,6 @@ private fun InlineDownloadProgressCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                OzHudTag(
-                    text = if (state.isTorrent) "Torrent" else "Directa",
-                    accent = if (state.isTorrent) OzColors.Warning else OzColors.AccentPrimary,
-                )
                 Text(
                     text = state.error ?: OzDownloadCopy.friendlyStage(state.stage),
                     style = OzTypography.cardTitle.copy(fontSize = 12.5.sp),

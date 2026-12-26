@@ -69,5 +69,12 @@ class OzDownloadCopyTest {
         assertEquals("Localizando tu juego…", OzDownloadCopy.friendlyStage("Buscando enlace…"))
         assertEquals("Error al guardar la ROM", OzDownloadCopy.friendlyStage("Error al guardar la ROM"))
         assertEquals("Reanudando descarga…", OzDownloadCopy.friendlyStage("Reanudando descarga…"))
+        assertEquals("Probando una mejor conexión…", OzDownloadCopy.friendlyStage("Probando una mejor conexión…"))
+        assertEquals(
+            "Conexión lenta · probando una alternativa (lo bajado se guarda)…",
+            OzDownloadCopy.friendlyStage("Conexión lenta · probando una alternativa (lo bajado se guarda)…"),
+        )
+        assertEquals("Conexión lenta · probando alternativa…", OzDownloadCopy.friendlyStage("Conexión lenta · probando alternativa…"))
+        assertEquals("Sin respuesta · probando alternativa…", OzDownloadCopy.friendlyStage("Sin respuesta · probando alternativa…"))
     }
 }
