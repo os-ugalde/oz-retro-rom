@@ -472,6 +472,8 @@ class OzUiCaptureTest {
         openCategory: String? = null,
         themePreset: AppThemePreset = AppThemePreset.CYBER_VAULT,
     ) {
+        viewModel.setAppThemeMode(themeMode)
+        viewModel.setAppThemePreset(themePreset)
         composeRule.setContent {
             OzTheme(themeMode = themeMode, themePreset = themePreset) {
                 CompositionLocalProvider(LocalOzShellLayout provides shellLayout) {
@@ -1216,12 +1218,12 @@ class OzUiCaptureTest {
             androidx.compose.foundation.layout.Column {
                 OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
                     Box(Modifier.fillMaxWidth().background(cl.gakuto.kizuna.ui.compose.theme.OzColors.Surface).padding(16.dp)) {
-                        cl.gakuto.kizuna.ui.compose.components.OzSystemStatusCluster()
+                        cl.gakuto.kizuna.ui.compose.components.OzSystemStatusCluster(clockOverride = "12:00")
                     }
                 }
                 OzTheme(themeMode = AppThemeMode.LIGHT, themePreset = AppThemePreset.CYBER_VAULT) {
                     Box(Modifier.fillMaxWidth().background(cl.gakuto.kizuna.ui.compose.theme.OzColors.Surface).padding(16.dp)) {
-                        cl.gakuto.kizuna.ui.compose.components.OzSystemStatusCluster()
+                        cl.gakuto.kizuna.ui.compose.components.OzSystemStatusCluster(clockOverride = "12:00")
                     }
                 }
             }

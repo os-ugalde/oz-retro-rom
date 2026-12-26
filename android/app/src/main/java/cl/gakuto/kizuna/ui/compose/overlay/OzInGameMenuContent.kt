@@ -84,6 +84,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -328,7 +329,8 @@ fun OzInGameMenuContent(
 
 @Composable
 private fun OzMenuHeader(state: OzInGameOverlayState, onClose: () -> Unit) {
-    val console = remember(state.systemId) { ConsolePalette.forSystem(state.systemId) }
+    val isLight = OzColors.isLightTheme
+    val console = remember(state.systemId, isLight) { ConsolePalette.forSystem(state.systemId, isLightTheme = isLight) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(
@@ -393,7 +395,7 @@ private fun OzMenuHome(
         ?: state.activeShaderLabel.ifBlank { null }
     val lastSaved = state.saveSlots.firstOrNull { it.slot == state.activeSlot && it.occupied }
     val tiles = listOf(
-        OzTileSpec("Guardar", Icons.Rounded.Save, "Slot ${state.activeSlot}", feedback = state.feedback[OzOverlayAction.SAVE]) {
+        OzTileSpec("Guardar", Icons.Rounded.Save, "Slot ${state.activeSlot + 1}", feedback = state.feedback[OzOverlayAction.SAVE]) {
             onOpenPanel(OzOverlayPanel.SAVE)
         },
         OzTileSpec("Cargar", Icons.Rounded.Restore, lastSaved?.timestampLabel ?: "Elegir slot", feedback = state.feedback[OzOverlayAction.LOAD]) {
@@ -495,10 +497,8 @@ private fun OzOverlayTile(spec: OzTileSpec, modifier: Modifier = Modifier) {
             .then(if (motion.focused) Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 14.dp, alpha = 0.45f) else Modifier)
             .clip(shape)
             .background(bg)
-            .border(
-                width = if (motion.focused) 2.dp else 1.dp,
-                color = if (motion.focused || spec.lit) OzColors.AccentPrimary else OzColors.TextSecondary.copy(alpha = 0.16f),
-                shape = shape,
+            .then(
+                if (motion.focused) Modifier.border(2.dp, OzColors.AccentPrimary, shape) else Modifier,
             )
             .onFocusChanged { motion.setFocused(it.isFocused) }
             .clickable(interactionSource = motion.interaction, indication = null, role = Role.Button) {
@@ -566,31 +566,46 @@ private fun OzTileDetail(detail: String, feedback: OzActionFeedback?) {
 private fun OzResumeButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val motion = rememberTileMotion()
     val haptics = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(14.dp)
+    val topTone = androidx.compose.ui.graphics.Color(
+        androidx.core.graphics.ColorUtils.blendARGB(
+            OzColors.AccentPrimary.toArgb(),
+            androidx.compose.ui.graphics.Color.White.toArgb(),
+            if (OzColors.isLightTheme) 0.08f else 0.16f,
+        ),
+    )
+    val bottomTone = androidx.compose.ui.graphics.Color(
+        androidx.core.graphics.ColorUtils.blendARGB(
+            OzColors.AccentPrimary.toArgb(),
+            OzColors.AccentSecondary.toArgb(),
+            0.28f,
+        ),
+    )
+    val fg = if (OzColors.isLightTheme) androidx.compose.ui.graphics.Color.White else OzColors.Bg
     Row(
         modifier = modifier
             .fillMaxWidth()
             .tileMotion(motion)
-            .then(if (motion.focused) Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 18.dp, alpha = 0.5f) else Modifier)
+            .then(if (motion.focused) Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 14.dp, alpha = 0.42f) else Modifier)
             .clip(shape)
-            .background(Brush.horizontalGradient(listOf(OzColors.AccentPrimary, OzColors.AccentSecondary)))
-            .border(if (motion.focused) 2.dp else 0.dp, OzColors.TextPrimary.copy(alpha = 0.9f), shape)
+            .background(Brush.verticalGradient(listOf(topTone, bottomTone)))
+            .then(if (motion.focused) Modifier.border(2.dp, OzColors.TextPrimary.copy(alpha = 0.85f), shape) else Modifier)
             .onFocusChanged { motion.setFocused(it.isFocused) }
             .clickable(interactionSource = motion.interaction, indication = null, role = Role.Button) {
                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                 onClick()
             }
-            .height(58.dp)
+            .height(54.dp)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = OzColors.Bg, modifier = Modifier.size(28.dp))
+        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = fg, modifier = Modifier.size(26.dp))
         Spacer(Modifier.width(8.dp))
         Text(
             text = "Reanudar",
-            style = OzTypography.cardTitle.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold),
-            color = OzColors.Bg,
+            style = OzTypography.cardTitle.copy(fontSize = 16.5.sp, fontWeight = FontWeight.Bold),
+            color = fg,
         )
     }
 }
@@ -604,8 +619,8 @@ private fun OzExitRow(onClick: () -> Unit) {
             .fillMaxWidth()
             .tileMotion(motion)
             .clip(shape)
-            .background(OzColors.Warning.copy(alpha = if (motion.focused) 0.22f else 0.10f))
-            .border(if (motion.focused) 2.dp else 1.dp, OzColors.Warning.copy(alpha = if (motion.focused) 1f else 0.35f), shape)
+            .background(OzColors.Warning.copy(alpha = if (motion.focused) 0.22f else 0.12f))
+            .then(if (motion.focused) Modifier.border(2.dp, OzColors.Warning, shape) else Modifier)
             .onFocusChanged { motion.setFocused(it.isFocused) }
             .clickable(interactionSource = motion.interaction, indication = null, role = Role.Button, onClick = onClick)
             .height(50.dp)
@@ -769,7 +784,11 @@ private fun OzOverlaySmallButton(label: String, primary: Boolean, onClick: () ->
         Text(
             text = label,
             style = OzTypography.meta.copy(fontSize = 11.sp),
-            color = if (primary) androidx.compose.ui.graphics.Color(0xFF0A0B14) else OzColors.TextPrimary,
+            color = if (primary) {
+                if (OzColors.isLightTheme) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF0A0B14)
+            } else {
+                OzColors.TextPrimary
+            },
         )
     }
 }
@@ -820,10 +839,8 @@ private fun OzChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
                     else -> OzColors.Surface.copy(alpha = 0.72f)
                 },
             )
-            .border(
-                if (motion.focused) 2.dp else 1.dp,
-                if (motion.focused || selected) OzColors.AccentPrimary else OzColors.TextSecondary.copy(alpha = 0.14f),
-                shape,
+            .then(
+                if (motion.focused) Modifier.border(2.dp, OzColors.AccentPrimary, shape) else Modifier,
             )
             .onFocusChanged { motion.setFocused(it.isFocused) }
             .clickable(interactionSource = motion.interaction, indication = null, role = Role.RadioButton) {
@@ -888,7 +905,7 @@ private fun OzSwitchRow(label: String, checked: Boolean, onToggle: () -> Unit) {
             .tileMotion(motion)
             .clip(shape)
             .background(if (motion.focused) OzColors.AccentPrimary.copy(alpha = 0.12f) else OzColors.Surface.copy(alpha = 0.72f))
-            .border(if (motion.focused) 2.dp else 1.dp, if (motion.focused) OzColors.AccentPrimary else OzColors.TextSecondary.copy(alpha = 0.14f), shape)
+            .then(if (motion.focused) Modifier.border(2.dp, OzColors.AccentPrimary, shape) else Modifier)
             .onFocusChanged { motion.setFocused(it.isFocused) }
             .clickable(interactionSource = motion.interaction, indication = null, role = Role.Switch) {
                 haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)

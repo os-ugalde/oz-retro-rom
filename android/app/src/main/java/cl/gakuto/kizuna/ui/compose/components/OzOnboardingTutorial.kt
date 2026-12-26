@@ -38,6 +38,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.PriorityHigh
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Key
@@ -359,12 +361,12 @@ private fun StepHeader(step: OzTutorialStep, number: Int, total: Int) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Box(
             modifier = Modifier
-                .size(52.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Brush.linearGradient(listOf(OzColors.AccentPrimary, OzColors.AccentSecondary))),
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(OzColors.AccentPrimary.copy(alpha = if (OzColors.isLightTheme) 0.14f else 0.18f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(step.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+            Icon(step.icon, contentDescription = null, tint = OzColors.AccentPrimary, modifier = Modifier.size(24.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -545,7 +547,6 @@ private fun SummaryRow(title: String, detail: String, done: Boolean?, onClick: (
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(OzColors.Surface)
-            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .heightIn(min = 52.dp)
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -553,10 +554,19 @@ private fun SummaryRow(title: String, detail: String, done: Boolean?, onClick: (
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
-            modifier = Modifier.size(22.dp).clip(CircleShape).background(color.copy(alpha = 0.18f)),
+            modifier = Modifier.size(26.dp).clip(CircleShape).background(color.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center,
         ) {
-            if (done == true) Icon(Icons.Rounded.Check, contentDescription = "Listo", tint = color, modifier = Modifier.size(14.dp))
+            Icon(
+                imageVector = when (done) {
+                    true -> Icons.Rounded.Check
+                    false -> Icons.Rounded.PriorityHigh
+                    null -> Icons.Rounded.Tune
+                },
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(15.dp),
+            )
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = OzTypography.cardTitle, color = OzColors.TextPrimary)

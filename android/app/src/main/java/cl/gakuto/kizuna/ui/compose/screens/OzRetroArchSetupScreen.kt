@@ -272,17 +272,23 @@ private fun SetupProgressHeader(checks: List<SetupCheck>) {
 private fun SetupStepCard(number: Int, check: SetupCheck, onFix: (SetupFix) -> Unit) {
     val accent by animateColorAsState(stateColor(check.state), label = "oz-setup-accent")
     val shape = RoundedCornerShape(14.dp)
+    val isOk = check.state == SetupCheckState.OK
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(OzColors.Surface)
-            .border(1.dp, accent.copy(alpha = if (check.state == SetupCheckState.OK) 0.35f else 0.6f), shape)
+            .then(
+                if (check.state == SetupCheckState.MISSING) Modifier.border(1.2.dp, accent.copy(alpha = 0.65f), shape) else Modifier,
+            )
             .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(if (isOk) 10.dp else 14.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isOk) 4.dp else 8.dp),
     ) {
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             SetupStateBadge(check.state, accent)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -300,16 +306,28 @@ private fun SetupStepCard(number: Int, check: SetupCheck, onFix: (SetupFix) -> U
                         )
                     }
                 }
-                Text(check.why, style = OzTypography.body.copy(fontSize = 13.sp), color = OzColors.TextSecondary)
+                if (!isOk) {
+                    Text(check.why, style = OzTypography.body.copy(fontSize = 13.sp), color = OzColors.TextSecondary)
+                }
                 Text(
                     text = stateLabel(check.state) + " · " + check.detail,
-                    style = OzTypography.body.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                    style = OzTypography.body.copy(fontSize = if (isOk) 12.sp else 13.sp, fontWeight = FontWeight.SemiBold),
                     color = accent,
-                    modifier = Modifier.padding(top = 2.dp),
+                    modifier = Modifier.padding(top = 1.dp),
+                )
+            }
+            val fix = check.fix
+            val label = check.fixLabel
+            if (isOk && fix != null && label != null) {
+                OzHudButton(
+                    text = label,
+                    primary = false,
+                    compact = true,
+                    onClick = { onFix(fix) },
                 )
             }
         }
-        if (check.state != SetupCheckState.OK && check.howTo.isNotEmpty()) {
+        if (!isOk && check.howTo.isNotEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -328,13 +346,13 @@ private fun SetupStepCard(number: Int, check: SetupCheck, onFix: (SetupFix) -> U
         }
         val fix = check.fix
         val label = check.fixLabel
-        if (fix != null && label != null) {
+        if (!isOk && fix != null && label != null) {
             OzHudButton(
                 text = label,
-                primary = check.state != SetupCheckState.OK,
+                primary = true,
                 compact = true,
                 onClick = { onFix(fix) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
             )
         }
     }
@@ -350,14 +368,13 @@ private fun SetupStateBadge(state: SetupCheckState, accent: Color) {
     }
     Box(
         modifier = Modifier
-            .size(32.dp)
+            .size(30.dp)
             .graphicsLayer {
                 scaleX = pop.value
                 scaleY = pop.value
             }
             .clip(CircleShape)
-            .background(accent.copy(alpha = 0.18f))
-            .border(1.5.dp, accent, CircleShape),
+            .background(accent.copy(alpha = 0.16f)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

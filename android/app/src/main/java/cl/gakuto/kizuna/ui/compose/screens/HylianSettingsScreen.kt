@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -105,7 +106,7 @@ import cl.gakuto.kizuna.ui.compose.theme.OzTypography
 private enum class SettingsCategory(val label: String, val icon: ImageVector) {
     APPEARANCE("Apariencia", Icons.Rounded.Palette),
     CONTROLS("Mando y Controles", Icons.Rounded.SportsEsports),
-    EMULATORS("Emuladores", Icons.Rounded.SportsEsports),
+    EMULATORS("Emuladores", Icons.Rounded.Memory),
     MINERVA("MiNERVA", Icons.Rounded.CloudDownload),
     APIS("Arte y APIs", Icons.Rounded.Key),
     STORAGE("Bóveda y LAN", Icons.Rounded.Storage),
@@ -163,7 +164,7 @@ fun HylianSettingsScreen(
                 onOpenInternetArchiveLogin = {
                     viewModel.preferences.onboardingCompleted = true
                     showTutorialReplay = false
-                    activeCategory = SettingsCategory.MINERVA
+                    activeCategory = SettingsCategory.APIS
                 },
             )
         }
@@ -332,11 +333,12 @@ fun HylianSettingsScreen(
                             val activeLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
                             val strings = LocalOzStrings.current
                             SettingsFieldLabel(strings.languageFieldLabel)
-                            LazyRow(
+                            androidx.compose.foundation.layout.FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                items(AppLanguage.entries) { lang ->
+                                AppLanguage.entries.forEach { lang ->
                                     OzHudChip(
                                         label = lang.nativeName,
                                         selected = activeLanguage == lang,
@@ -1546,14 +1548,16 @@ private fun ThemeSwatchCard(
         modifier = modifier
             .clip(shape)
             .background(OzColors.SurfaceElevated.copy(alpha = 0.6f))
-            .border(
-                width = if (selected || focused) 2.dp else 1.dp,
-                color = when {
-                    focused -> OzColors.TextPrimary
-                    selected -> OzColors.AccentPrimary
-                    else -> OzColors.Border
+            .then(
+                if (selected || focused) {
+                    Modifier.border(
+                        width = 2.dp,
+                        color = if (focused) OzColors.TextPrimary else OzColors.AccentPrimary,
+                        shape = shape,
+                    )
+                } else {
+                    Modifier
                 },
-                shape = shape,
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)

@@ -101,11 +101,16 @@ fun OzOverlayLauncherButton(
                     ),
                 ),
             )
-            .border(2.dp, OzColors.AccentPrimary.copy(alpha = if (dragging) 1f else 0.75f), CircleShape)
+            .border(2.dp, OzColors.AccentPrimary.copy(alpha = if (dragging) 1f else 0.78f), CircleShape)
             .semantics { contentDescription = "Abrir menú OZ" }
             .clickable(interactionSource = interaction, indication = null, onClick = onOpen),
         contentAlignment = Alignment.Center,
     ) {
-        OzBrandEmblem(size = 30.dp, circular = true, glow = false)
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(id = cl.gakuto.kizuna.R.drawable.oz_brand_mascot),
+            contentDescription = "OZ Retro ROM",
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.size(34.dp).clip(CircleShape),
+        )
     }
 }

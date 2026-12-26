@@ -365,7 +365,7 @@ fun FtpConfigModal(
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                         OzHudButton(
-                            text = "+ PS4 GoldHEN",
+                            text = "+ PS4",
                             primary = false,
                             compact = true,
                             onClick = { editable = editable + FtpTargetConfig.ps4GoldhenPreset(newFtpId(editable)) },
@@ -690,6 +690,7 @@ fun FtpFolderPickerDialog(
     title: String,
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
+    displayEndpointOverride: String? = null,
 ) {
     var path by remember { mutableStateOf(normalizeFtpPath(startPath)) }
     var folders by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -721,7 +722,7 @@ fun FtpFolderPickerDialog(
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            OzModalHeader(title = title, subtitle = "${target.host}:${target.port} · $path", onDismiss = onDismiss)
+            OzModalHeader(title = title, subtitle = "${displayEndpointOverride ?: "${target.host}:${target.port}"} · $path", onDismiss = onDismiss)
             ModalTextField(
                 value = path,
                 onValueChange = { path = it },
@@ -987,7 +988,7 @@ private fun ModalTextField(
     modifier: Modifier = Modifier,
     keyboardType: KeyboardType = KeyboardType.Text,
 ) {
-    val container = if (OzColors.isLightTheme) OzColors.Bg else OzColors.Bg.copy(alpha = 0.65f)
+    val container = if (OzColors.isLightTheme) OzColors.SurfaceTonal.copy(alpha = 0.45f) else OzColors.Bg.copy(alpha = 0.65f)
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,

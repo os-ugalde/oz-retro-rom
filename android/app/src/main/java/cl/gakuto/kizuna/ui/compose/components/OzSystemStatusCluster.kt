@@ -118,6 +118,8 @@ fun OzSystemStatusCluster(
     modifier: Modifier = Modifier,
     /** Battery cell + clock only, for tight corners. */
     compact: Boolean = false,
+    /** Optional fixed clock label for deterministic tests / screenshots. */
+    clockOverride: String? = null,
 ) {
     val context = LocalContext.current
     var snapshot by remember { mutableStateOf(readSystemStatus(context)) }
@@ -165,8 +167,9 @@ fun OzSystemStatusCluster(
         lowBattery -> OzColors.Error
         else -> OzColors.TextPrimary.copy(alpha = 0.86f)
     }
+    val displayClock = clockOverride ?: snapshot.clockText
     val statusDescription = buildString {
-        append("Hora ${snapshot.clockText}")
+        append("Hora $displayClock")
         append(
             when (snapshot.link) {
                 OzLinkKind.WIFI -> ", Wi-Fi conectado"
@@ -221,7 +224,7 @@ fun OzSystemStatusCluster(
             }
         }
         Text(
-            text = snapshot.clockText,
+            text = displayClock,
             style = OzTypography.section.copy(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,

@@ -31,6 +31,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
@@ -489,7 +491,7 @@ private fun IaPrimaryButton(text: String, enabled: Boolean, onClick: () -> Unit)
     var focused by remember { mutableStateOf(false) }
     val accent = OzColors.AccentPrimary
     val shape = RoundedCornerShape(14.dp)
-    val onAccent = if (accent.luminance() > 0.45f) Color(0xFF0A0B14) else Color.White
+    val onAccent = if (accent.luminance() > 0.179f) Color(0xFF0A0B14) else Color.White
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -548,11 +550,11 @@ private fun IaConnected(text: String) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .clip(RoundedCornerShape(5.dp))
-                .background(OzColors.Positive),
+        androidx.compose.material3.Icon(
+            imageVector = androidx.compose.material.icons.Icons.Rounded.Check,
+            contentDescription = "Conectado",
+            tint = OzColors.Positive,
+            modifier = Modifier.size(32.dp),
         )
         Text(text, style = OzTypography.section.copy(fontSize = 18.sp), color = OzColors.Positive, textAlign = TextAlign.Center)
         Text("Volviendo a OZ…", style = OzTypography.meta, color = OzColors.TextSecondary)

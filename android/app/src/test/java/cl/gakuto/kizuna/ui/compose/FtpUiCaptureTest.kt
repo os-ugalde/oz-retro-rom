@@ -111,6 +111,7 @@ class FtpUiCaptureTest {
                     title = "Carpeta de juegos",
                     onPick = {},
                     onDismiss = {},
+                    displayEndpointOverride = "127.0.0.1:2121",
                 )
             }
             composeRule.waitUntil(10_000) {
@@ -127,7 +128,7 @@ class FtpUiCaptureTest {
     fun capture_settings_storage_with_ftp() {
         viewModel.saveFtpTargets(listOf(ps4, FtpTargetConfig.ps4GoldhenPreset("target-2").copy(name = "PS4 pieza")))
         show { HylianSettingsScreen(viewModel = viewModel, onOpenFtpConfig = {}) }
-        runCatching { composeRule.onAllNodesWithText("FTP", substring = true)[0].performClick() }
+        runCatching { composeRule.onAllNodesWithText("Bóveda y LAN", substring = true)[0].performClick() }
         composeRule.mainClock.advanceTimeBy(400)
         composeRule.waitForIdle()
         captureScreenRoboImage(file("settings_storage_ftp_portrait"))

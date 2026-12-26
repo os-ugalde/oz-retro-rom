@@ -121,7 +121,19 @@ fun OzAchievementToast(
                     color = goldAccent,
                 )
                 if (hardcore) {
-                    OzHudTag(text = "+$points PTS", accent = iceCyan)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(iceCyan.copy(alpha = 0.20f))
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = "+$points PTS",
+                            style = OzTypography.hudTag.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                            color = iceCyan,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
             Text(
@@ -140,28 +152,20 @@ fun OzAchievementToast(
             )
         }
 
-        // Achievement photo/badge on the right
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF1E293B))
-                .border(1.dp, iceCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (!badgeUrl.isNullOrBlank()) {
+        // Achievement photo/badge on the right — collapse cleanly when there is no image URL
+        if (!badgeUrl.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF1E293B)),
+                contentAlignment = Alignment.Center,
+            ) {
                 AsyncImage(
                     model = ImageRequest.Builder(context).data(badgeUrl).crossfade(120).build(),
                     contentDescription = title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.EmojiEvents,
-                    contentDescription = null,
-                    tint = goldAccent,
-                    modifier = Modifier.size(24.dp),
                 )
             }
         }

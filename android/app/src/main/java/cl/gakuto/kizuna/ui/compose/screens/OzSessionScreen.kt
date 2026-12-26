@@ -257,7 +257,11 @@ private fun SessionDetails(state: SessionScreenState, accent: Color, compact: Bo
         }
         if (state.helperText.isShown) {
             Spacer(Modifier.height(10.dp))
-            Text(text = state.helperText.text.toString(), style = OzTypography.body, color = OzColors.TextSecondary)
+            Text(
+                text = cl.gakuto.kizuna.ui.compose.components.OzDownloadCopy.friendlyStage(state.helperText.text.toString()),
+                style = OzTypography.body,
+                color = OzColors.TextSecondary,
+            )
         }
     }
 }

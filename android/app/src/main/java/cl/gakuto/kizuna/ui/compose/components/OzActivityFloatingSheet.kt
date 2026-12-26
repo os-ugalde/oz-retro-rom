@@ -137,7 +137,9 @@ fun OzActivityFloatingSheet(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 6.dp)
-            .ozNeonGlow(OzColors.AccentPrimary, radius = 14.dp, alpha = if (isLight) 0.16f else 0.24f)
+            .then(
+                if (focused) Modifier.ozNeonGlow(OzColors.AccentPrimary, radius = 12.dp, alpha = if (isLight) 0.22f else 0.34f) else Modifier,
+            )
             .clip(shape)
             .background(
                 if (isLight) OzColors.Surface.copy(alpha = 0.96f)
@@ -262,7 +264,7 @@ fun OzActivityFloatingSheet(
                     val prog = if (downloadUi.total > 0) downloadUi.completed.toFloat() / downloadUi.total else 0f
                     ActivityProgressRow(
                         title = "Descarga: ${downloadUi.gameTitle}",
-                        subtitle = "${downloadUi.stage} · ${downloadUi.completed}/${downloadUi.total}",
+                        subtitle = "${OzDownloadCopy.friendlyStage(downloadUi.stage)} · ${downloadUi.completed}/${downloadUi.total}",
                         progress = prog,
                         accent = OzColors.AccentPrimary,
                     )
