@@ -65,24 +65,34 @@ object RetroAchievementsClient {
         "gba" -> 5
         "gbc" -> 6
         "nes", "fds" -> 7
-        "pce", "pcengine" -> 8
-        "segacd" -> 9
-        "32x" -> 10
-        "sms", "mastersystem" -> 11
+        "pce", "pcengine", "pc-engine" -> 8
+        "pc-engine-cd", "pcecd", "tgcd" -> 76
+        "pc-fx", "pcfx" -> 49
+        "segacd", "sega-cd" -> 9
+        "32x", "sega-32x" -> 10
+        "sms", "mastersystem", "master-system" -> 11
         "ps1", "psx" -> 12
-        "lynx" -> 13
+        "lynx", "atari-lynx" -> 13
         "ngp", "ngpc" -> 14
-        "gamegear", "gg" -> 15
+        "gamegear", "gg", "game-gear" -> 15
         "gc", "gamecube" -> 16
-        "jaguar" -> 17
+        "jaguar", "atari-jaguar" -> 17
         "nds", "ds" -> 18
+        "dsi" -> 78
         "wii" -> 19
         "wiiu" -> 20
         "ps2" -> 21
-        "psp" -> 41
-        "dc", "dreamcast" -> 40
+        "pokemon-mini", "pokemini" -> 24
+        "atari-2600", "atari2600" -> 25
+        "arcade", "arcade-fbneo", "fbneo", "mame", "neogeo" -> 27
+        "virtual-boy", "virtualboy", "vb" -> 28
+        "msx", "msx2" -> 29
         "saturn" -> 39
-        "arcade", "fbneo", "mame", "neogeo" -> 27
+        "dc", "dreamcast" -> 40
+        "psp" -> 41
+        "colecovision" -> 44
+        "atari-7800", "atari7800" -> 51
+        "wonderswan", "wonderswan-color", "ws", "wsc" -> 53
         "3ds" -> 62
         else -> null
     }
