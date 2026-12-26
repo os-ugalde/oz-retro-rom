@@ -373,7 +373,8 @@ fun GameDetailScreen(
         )
     }
 
-    val consoleVisual = remember(currentGame.systemId) { ConsolePalette.forSystem(currentGame.systemId) }
+    val isLight = OzColors.isLightTheme
+    val consoleVisual = remember(currentGame.systemId, isLight) { ConsolePalette.forSystem(currentGame.systemId, isLightTheme = isLight) }
     val displayTitle = remember(currentGame.title) { CatalogFilters.displayTitle(currentGame.title).ifBlank { currentGame.title } }
     val isFavorite = remember(currentGame.id, favorites) { favorites.any { it.id == currentGame.id } }
     val sagaRef = remember(currentGame.id, currentGame.title) { viewModel.sagaForGame(currentGame) }
@@ -588,17 +589,7 @@ fun GameDetailScreen(
                             .fillMaxWidth(if (naturalCoverRatio >= 1.15f) 0.96f else 0.78f)
                             .heightIn(max = 220.dp)
                             .aspectRatio(naturalCoverRatio)
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(
-                                1.2.dp,
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.28f),
-                                        ambientPalette.primaryGlow.copy(alpha = 0.45f),
-                                    ),
-                                ),
-                                RoundedCornerShape(12.dp),
-                            ),
+                            .clip(RoundedCornerShape(12.dp)),
                     ) {
                         OzCoverImage(
                             candidates = artworkCandidates,
@@ -814,17 +805,7 @@ fun GameDetailScreen(
                             modifier = Modifier
                                 .width(if (naturalCoverRatio >= 1.15f) 144.dp else 118.dp)
                                 .aspectRatio(naturalCoverRatio)
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(
-                                    1.2.dp,
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = 0.28f),
-                                            ambientPalette.primaryGlow.copy(alpha = 0.48f),
-                                        ),
-                                    ),
-                                    RoundedCornerShape(12.dp),
-                                ),
+                                .clip(RoundedCornerShape(12.dp)),
                         ) {
                             OzCoverImage(
                                 candidates = artworkCandidates,
@@ -832,7 +813,8 @@ fun GameDetailScreen(
                                 systemId = currentGame.systemId,
                                 contentScale = ContentScale.Crop,
                                 adaptiveBlur = false,
-                                showTitleOnFallback = true,
+                                showTitleOnFallback = false,
+                                consoleCardOnFallback = true,
                                 onLoadedUrl = { url ->
                                     loadedCoverUrl = url
                                     ArtworkResolver.recordLoadedUrl(currentGame.id, url)
@@ -1073,7 +1055,9 @@ private fun RaAchievementInteractiveCard(
                 if (achievement.isUnlocked) OzColors.Surface.copy(alpha = 0.85f)
                 else OzColors.Surface.copy(alpha = 0.45f),
             )
-            .border(1.dp, borderColor, cardShape)
+            .then(
+                if (expanded) Modifier.border(1.2.dp, accent.copy(alpha = 0.85f), cardShape) else Modifier,
+            )
             .clickable(onClick = onClick)
             .animateContentSize()
             .padding(10.dp),

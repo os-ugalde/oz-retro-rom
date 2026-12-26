@@ -225,7 +225,8 @@ fun OzCoverImage(
     onLoadedUrl: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val consoleVisual = remember(systemId) { ConsolePalette.forSystem(systemId) }
+    val isLight = OzColors.isLightTheme
+    val consoleVisual = remember(systemId, isLight) { ConsolePalette.forSystem(systemId, isLightTheme = isLight) }
     val cleanTitle = remember(title) { CatalogFilters.displayTitle(title).ifBlank { title } }
     val baseKey = remember(systemId, cleanTitle) { OzCoverRuntimeCache.key(systemId, cleanTitle) }
     val cacheKey = remember(systemId, cleanTitle, candidates) {
@@ -498,7 +499,8 @@ fun HylianGameCard(
     onStart: () -> Unit = onOpen,
 ) {
     val context = LocalContext.current
-    val consoleVisual = remember(game.systemId) { ConsolePalette.forSystem(game.systemId) }
+    val isLight = OzColors.isLightTheme
+    val consoleVisual = remember(game.systemId, isLight) { ConsolePalette.forSystem(game.systemId, isLightTheme = isLight) }
     val displayTitle = remember(game.title) { CatalogFilters.displayTitle(game.title).ifBlank { game.title } }
     val candidates = remember(
         context,
@@ -582,7 +584,7 @@ fun HylianGameCard(
                 systemId = game.systemId,
                 contentScale = ContentScale.Crop,
                 adaptiveBlur = false,
-                showTitleOnFallback = true,
+                showTitleOnFallback = false,
                 modifier = Modifier.fillMaxSize(),
             )
             if (onToggleFavorite != null || isFavorite) {
@@ -619,13 +621,15 @@ fun HylianGameCard(
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.Start),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OzHudTag(
                     text = consoleVisual.shortLabel,
                     accent = consoleVisual.accent,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                Spacer(Modifier.weight(0.01f))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -795,7 +799,7 @@ fun OzFourCoverMosaic(
  */
 @Composable
 private fun OzConsoleFallbackCard(visual: cl.gakuto.kizuna.ui.compose.theme.ConsoleVisual) {
-    Box(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
@@ -810,23 +814,33 @@ private fun OzConsoleFallbackCard(visual: cl.gakuto.kizuna.ui.compose.theme.Cons
                 drawPath(path, visual.accent.copy(alpha = 0.22f))
             },
     ) {
+        val compactCard = maxWidth <= 68.dp || maxHeight <= 68.dp
         Column(
-            modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+            modifier = Modifier
+                .align(if (compactCard) Alignment.Center else Alignment.TopStart)
+                .padding(if (compactCard) 4.dp else 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalAlignment = if (compactCard) Alignment.CenterHorizontally else Alignment.Start,
         ) {
             Text(
                 text = visual.shortLabel,
-                style = OzTypography.section.copy(fontSize = 18.sp, letterSpacing = 0.6.sp),
+                style = OzTypography.section.copy(
+                    fontSize = if (compactCard) 11.sp else 18.sp,
+                    letterSpacing = if (compactCard) 0.2.sp else 0.6.sp,
+                ),
                 color = visual.accent,
                 maxLines = 1,
+                softWrap = false,
             )
-            Text(
-                text = visual.fullName,
-                style = OzTypography.meta.copy(fontSize = 10.sp),
-                color = OzColors.TextSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (!compactCard) {
+                Text(
+                    text = visual.fullName,
+                    style = OzTypography.meta.copy(fontSize = 10.sp),
+                    color = OzColors.TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

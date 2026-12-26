@@ -297,7 +297,7 @@ fun OzHomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 items(platformSystems, key = { it.systemId }) { sys ->
-                                    val meta = ConsolePalette.forSystem(sys.systemId)
+                                    val meta = ConsolePalette.forSystem(sys.systemId, isLightTheme = OzColors.isLightTheme)
                                     OzHudChip(
                                         label = "${meta.shortLabel} · ${sys.count}",
                                         selected = false,
@@ -373,6 +373,32 @@ fun OzHomeScreen(
             }
         }
 
+        if (yourSagas.isNotEmpty()) {
+            item(key = "your-sagas") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OzHudSectionHeader(
+                        title = "Tus sagas",
+                        actionLabel = "Ver todas",
+                        onAction = onOpenExplore,
+                        modifier = Modifier.padding(horizontal = horizontalPad),
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = horizontalPad, vertical = OZ_HOME_FOCUS_ROOM),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(yourSagas, key = { "portrait-saga-${it.id}" }) { saga ->
+                            SagaBannerCard(
+                                saga = saga,
+                                onClick = { onOpenSaga(saga.id) },
+                                compact = true,
+                                modifier = Modifier.width(if (isDesktop) 248.dp else 212.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         if (platformSystems.isNotEmpty()) {
             item(key = "collections") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -387,7 +413,7 @@ fun OzHomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(platformSystems, key = { it.systemId }) { sys ->
-                            val meta = ConsolePalette.forSystem(sys.systemId)
+                            val meta = ConsolePalette.forSystem(sys.systemId, isLightTheme = OzColors.isLightTheme)
                             OzHudChip(
                                 label = "${meta.shortLabel} · ${sys.count}",
                                 selected = false,
@@ -501,7 +527,8 @@ private fun OzHomeHeroBanner(
     ) {
         ArtworkResolver.tileCandidates(context, preferences, game)
     }
-    val consoleVisual = remember(game.systemId) { ConsolePalette.forSystem(game.systemId) }
+    val isLight = OzColors.isLightTheme
+    val consoleVisual = remember(game.systemId, isLight) { ConsolePalette.forSystem(game.systemId, isLightTheme = isLight) }
     val displayTitle = remember(game.title) { CatalogFilters.displayTitle(game.title).ifBlank { game.title } }
     val playtimeLabel = remember(game.playtimeSeconds, game.sessionCount) {
         cl.gakuto.kizuna.ui.compose.components.formatPlaytimeShort(game.playtimeSeconds, game.sessionCount)

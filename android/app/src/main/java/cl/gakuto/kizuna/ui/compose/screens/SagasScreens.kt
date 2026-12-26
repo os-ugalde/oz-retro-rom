@@ -278,11 +278,15 @@ fun SagasGalleryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    SagaScopeRow(scope = scope, onSelect = { scope = it })
+                    SagaScopeRow(
+                        scope = scope,
+                        onSelect = { scope = it },
+                        modifier = Modifier.weight(1f),
+                    )
                     SagaSearchInput(
                         value = query,
                         onValueChange = { query = it },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.widthIn(min = 210.dp).weight(0.95f),
                     )
                 }
                 Spacer(Modifier.height(6.dp))
@@ -423,8 +427,9 @@ private fun SagaSearchInput(
 private fun SagaScopeRow(
     scope: SagasFilterScope?,
     onSelect: (SagasFilterScope?) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(SagasFilterScope.entries) { entry ->
             OzHudChip(
                 label = entry.label,
@@ -687,6 +692,8 @@ private fun SagaSpotlightCard(
                                     contentScale = ContentScale.Crop,
                                     adaptiveBlur = false,
                                     showTitleOnFallback = false,
+                                    showConsoleBadgeOnFallback = false,
+                                    consoleCardOnFallback = false,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
@@ -776,15 +783,24 @@ fun SagaBannerCard(
             modifier = Modifier.fillMaxSize().sagaKenBurns(focused),
         )
 
+        val isLightBanner = OzColors.isLightTheme
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.34f to Color(0xFF0A0D18).copy(alpha = 0.40f + 0.16f * focusProgress),
-                        1f to Color(0xFF0A0D18).copy(alpha = 0.95f),
-                    ),
+                    if (isLightBanner) {
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.36f to OzColors.SurfaceElevated.copy(alpha = 0.55f + 0.12f * focusProgress),
+                            1f to OzColors.SurfaceElevated.copy(alpha = 0.96f),
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.34f to Color(0xFF0A0D18).copy(alpha = 0.40f + 0.16f * focusProgress),
+                            1f to Color(0xFF0A0D18).copy(alpha = 0.95f),
+                        )
+                    },
                 ),
         )
         Box(
@@ -848,7 +864,7 @@ fun SagaBannerCard(
                     fontSize = if (compact) 12.5.sp else 14.sp,
                     lineHeight = if (compact) 16.sp else 18.sp,
                 ),
-                color = Color.White,
+                color = if (OzColors.isLightTheme) OzColors.TextPrimary else Color.White,
                 maxLines = if (focused) 1 else 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -870,7 +886,7 @@ fun SagaBannerCard(
                 Text(
                     "${saga.localOwnedCount} de ${saga.totalCount} en tu bóveda",
                     style = OzTypography.hudTag.copy(fontSize = 10.sp),
-                    color = Color.White.copy(alpha = 0.86f),
+                    color = if (OzColors.isLightTheme) OzColors.TextSecondary else Color.White.copy(alpha = 0.86f),
                     maxLines = 1,
                 )
             }
@@ -878,7 +894,7 @@ fun SagaBannerCard(
                 // The bar fills from 0 together with the chronology when the saga gets focus.
                 progress = { if (focused) progress * reveal else progress },
                 color = accent,
-                trackColor = Color.White.copy(alpha = 0.18f),
+                trackColor = if (OzColors.isLightTheme) OzColors.SurfaceTonal else Color.White.copy(alpha = 0.18f),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(if (focused) 4.dp else 3.dp)
@@ -1604,7 +1620,7 @@ private fun SagaHeroHeader(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 saga.consoles.forEach { sys ->
-                    val meta = ConsolePalette.forSystem(sys)
+                    val meta = ConsolePalette.forSystem(sys, isLightTheme = OzColors.isLightTheme)
                     OzHudTag(text = meta.shortLabel, accent = meta.accent)
                 }
             }
@@ -1731,7 +1747,8 @@ private fun SagaMilestoneInspectorCard(
     onOpenFullDetail: () -> Unit,
 ) {
     val owned = entry.localOwned
-    val consoleVisual = remember(entry.consoleKey) { ConsolePalette.forSystem(entry.consoleKey) }
+    val isLight = OzColors.isLightTheme
+    val consoleVisual = remember(entry.consoleKey, isLight) { ConsolePalette.forSystem(entry.consoleKey, isLightTheme = isLight) }
     val playtimeLabel = remember(entry.game?.playtimeSeconds, entry.game?.sessionCount) {
         cl.gakuto.kizuna.ui.compose.components.formatPlaytimeShort(
             entry.game?.playtimeSeconds ?: 0L,
@@ -1763,16 +1780,6 @@ private fun SagaMilestoneInspectorCard(
             .background(
                 if (OzColors.isLightTheme) OzColors.Surface.copy(alpha = 0.94f)
                 else OzColors.PanelRaised.copy(alpha = 0.90f),
-            )
-            .border(
-                1.1.dp,
-                Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = if (OzColors.isLightTheme) 0.45f else 0.18f),
-                        accent.copy(alpha = 0.48f),
-                    ),
-                ),
-                shape,
             )
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -2082,7 +2089,7 @@ private fun SagaEraCoverCard(
                 title = entry.title,
                 systemId = entry.consoleKey,
                 contentScale = ContentScale.Crop,
-                showTitleOnFallback = true,
+                showTitleOnFallback = false,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(

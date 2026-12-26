@@ -139,7 +139,7 @@ private fun cleanConsoleChipLabel(systemId: String): String {
         else -> null
     }
     if (explicit != null) return explicit
-    val meta = ConsolePalette.forSystem(key)
+    val meta = ConsolePalette.forSystem(key, isLightTheme = false)
     val fallbackCut = key.uppercase(Locale.ROOT).take(10)
     return if (meta.shortLabel != fallbackCut || key.length <= 10) {
         meta.shortLabel
@@ -369,7 +369,7 @@ fun OzLibraryScreen(
                         )
                     }
                     items(consoleChips, key = { it.systemId }) { sys ->
-                        val meta = ConsolePalette.forSystem(sys.systemId)
+                        val meta = ConsolePalette.forSystem(sys.systemId, isLightTheme = OzColors.isLightTheme)
                         OzHudChip(
                             label = "${cleanConsoleChipLabel(sys.systemId)} · ${sys.count}",
                             selected = activePlatform == sys.systemId,
@@ -426,7 +426,6 @@ fun OzLibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OzHudTag(text = "${games.itemCount}", accent = OzColors.AccentPrimary)
                     OzGridListToggle(
                         isGridView = isGridView,
                         onToggle = { isGridView = it },
@@ -473,7 +472,7 @@ fun OzLibraryScreen(
                     )
                 }
                 items(consoleChips, key = { it.systemId }) { sys ->
-                    val meta = ConsolePalette.forSystem(sys.systemId)
+                    val meta = ConsolePalette.forSystem(sys.systemId, isLightTheme = OzColors.isLightTheme)
                     OzHudChip(
                         label = "${cleanConsoleChipLabel(sys.systemId)} · ${sys.count}",
                         selected = activePlatform == sys.systemId,
@@ -539,21 +538,21 @@ fun OzLibraryScreen(
                 )
             }
 
+            val headerCountText = if (localGames.isNotEmpty()) {
+                "${games.itemCount} juegos · ${localGames.size} locales"
+            } else {
+                "${games.itemCount} juegos"
+            }
             // 5. Discreet single-line vault counter
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = hPad + 2.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.Start,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "${games.itemCount} JUEGOS",
-                    style = OzTypography.meta.copy(fontSize = 10.sp),
-                    color = OzColors.AccentPrimary,
-                )
-                Text(
-                    text = "${localGames.size} EN BÓVEDA LOCAL",
+                    text = headerCountText.uppercase(),
                     style = OzTypography.meta.copy(fontSize = 10.sp),
                     color = OzColors.TextSecondary,
                 )
@@ -647,6 +646,17 @@ fun OzLibraryScreen(
                                     style = OzTypography.body,
                                     color = OzColors.TextSecondary,
                                 )
+                                if (!activePlatform.isNullOrBlank() || query.isNotBlank()) {
+                                    OzHudButton(
+                                        text = "Limpiar filtros",
+                                        onClick = {
+                                            viewModel.setLibraryPlatform(null)
+                                            viewModel.setLibraryQuery("")
+                                        },
+                                        primary = false,
+                                        compact = true,
+                                    )
+                                }
                             }
                         }
                     }
@@ -657,13 +667,16 @@ fun OzLibraryScreen(
                     columns = GridCells.Fixed(cols),
                     contentPadding = PaddingValues(
                         horizontal = contentHPad,
-                        vertical = if (isLandscape) 4.dp else 6.dp,
+                        vertical = if (isLandscape) 10.dp else 12.dp,
                     ),
-                    horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 10.dp else 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isLandscape) 10.dp else 12.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(games.itemCount) { idx ->
+                    items(
+                        count = games.itemCount,
+                        key = { idx -> games.peek(idx)?.id ?: "lib-slot-$idx" },
+                    ) { idx ->
                         val game = games[idx]
                         if (game != null) {
                             HylianGameCard(
@@ -697,7 +710,10 @@ fun OzLibraryScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(games.itemCount) { idx ->
+                    items(
+                        count = games.itemCount,
+                        key = { idx -> games.peek(idx)?.id ?: "lib-row-$idx" },
+                    ) { idx ->
                         val game = games[idx]
                         if (game != null) {
                             OzLibraryListRow(
@@ -964,16 +980,25 @@ private fun OzLibraryListRow(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val meta = remember(game.systemId) { ConsolePalette.forSystem(game.systemId) }
+    val isLight = OzColors.isLightTheme
+    val meta = remember(game.systemId, isLight) { ConsolePalette.forSystem(game.systemId, isLightTheme = isLight) }
     val displayTitle = remember(game.title) { CatalogFilters.displayTitle(game.title).ifBlank { game.title } }
-    val candidates = remember(game.id) { ArtworkResolver.tileCandidates(context, viewModel.preferences, game) }
+    val candidates = remember(
+        context,
+        game.id,
+        game.title,
+        game.thumbnailRepo,
+        game.contentUri,
+        viewModel.preferences.artworkMode,
+        viewModel.preferences.customArtworkUrl(game.id),
+        viewModel.preferences.syncedArtworkLocalUri(game.id),
+    ) { ArtworkResolver.tileCandidates(context, viewModel.preferences, game) }
     var focused by remember { mutableStateOf(false) }
-    val rowShape = remember { RoundedCornerShape(8.dp) }
 
     OzHudCard(
         cut = 8.dp,
+        focused = focused,
         modifier = modifier
-            .then(if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), rowShape) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable(onClick = onOpen),
