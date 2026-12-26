@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FilterList
@@ -181,6 +182,13 @@ fun OzSearchAddScreen(
                             onClick = { romFolderPicker.launch(viewModel.preferences.globalRomTreeUri) },
                         )
                         OzHudButton(
+                            text = "Catálogo y listas",
+                            leadingVector = Icons.Rounded.AutoStories,
+                            primary = false,
+                            compact = true,
+                            onClick = onOpenFullCatalog,
+                        )
+                        OzHudButton(
                             text = "Actualizar catálogo",
                             leadingVector = Icons.Rounded.Refresh,
                             primary = false,
@@ -208,8 +216,8 @@ fun OzSearchAddScreen(
                 item {
                     OzHudSectionHeader(
                         title = "BUSCAR Y EXPLORAR",
-                        actionLabel = "Actualizar catálogo",
-                        onAction = { viewModel.prepareCompleteCatalog() },
+                        actionLabel = "Catálogo y listas",
+                        onAction = onOpenFullCatalog,
                     )
                 }
 

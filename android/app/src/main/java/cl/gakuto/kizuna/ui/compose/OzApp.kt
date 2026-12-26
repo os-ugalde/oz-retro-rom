@@ -60,6 +60,9 @@ import androidx.compose.material.icons.rounded.LocalLibrary
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import cl.gakuto.kizuna.ui.InternetArchiveLoginActivity
 import androidx.compose.material3.Icon
@@ -408,7 +411,26 @@ fun OzApp(
                             }
                         }
                     }
-                    Box(Modifier.fillMaxSize()) {
+                    // Scroll-aware floating status pill (Context7 NestedScrollConnection + AnimatedVisibility pattern):
+                    // retracts softly when scrolling down so covers and headers stay unobstructed.
+                    var statusPillVisible by remember { mutableStateOf(true) }
+                    LaunchedEffect(currentRoute) { statusPillVisible = true }
+                    val statusPillScrollConnection = remember {
+                        object : NestedScrollConnection {
+                            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                                when {
+                                    available.y < -12f -> statusPillVisible = false
+                                    available.y > 12f -> statusPillVisible = true
+                                }
+                                return Offset.Zero
+                            }
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .nestedScroll(statusPillScrollConnection),
+                    ) {
                         // Fullscreen 100% content layer
                         Column(Modifier.fillMaxSize()) {
                             navHostContent(Modifier.weight(1f).fillMaxWidth())
@@ -438,19 +460,24 @@ fun OzApp(
                                 r == "setup-retroarch"
                         } == true
                         AnimatedVisibility(
-                            visible = !handheldHudVisible && !routeHasOwnBack,
-                            enter = fadeIn(tween(180)),
-                            exit = fadeOut(tween(120)),
+                            visible = !handheldHudVisible && !routeHasOwnBack && statusPillVisible,
+                            enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { -it / 2 },
+                            exit = fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 2 },
                             modifier = Modifier.align(Alignment.TopStart),
                         ) {
                             val stripShape = remember { RoundedCornerShape(999.dp) }
                             Row(
                                 modifier = Modifier
-                                    .padding(top = 12.dp, start = 12.dp)
+                                    .padding(top = 10.dp, start = 10.dp)
                                     .clip(stripShape)
                                     .background(
-                                        if (OzColors.isLightTheme) OzColors.Surface.copy(alpha = 0.86f)
-                                        else OzColors.SurfaceElevated.copy(alpha = 0.78f),
+                                        if (OzColors.isLightTheme) OzColors.Surface.copy(alpha = 0.72f)
+                                        else OzColors.SurfaceElevated.copy(alpha = 0.58f),
+                                    )
+                                    .border(
+                                        width = 0.5.dp,
+                                        color = OzColors.Outline.copy(alpha = if (OzColors.isLightTheme) 0.25f else 0.18f),
+                                        shape = stripShape,
                                     )
                                     .semantics { contentDescription = "Abrir menú superior de OZ" }
                                     .clickable {
@@ -458,13 +485,32 @@ fun OzApp(
                                         hudTriggerCount += 1
                                         handheldHudVisible = true
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    .padding(horizontal = 9.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
                             ) {
-                                OzBrandEmblem(size = 18.dp, circular = true, glow = false)
+                                OzBrandEmblem(size = 16.dp, circular = true, glow = false)
                                 OzSystemStatusCluster()
                             }
+                        }
+
+                        // Discrete top-left tap target to pull the HUD back when the status pill is masked.
+                        if (!handheldHudVisible && !routeHasOwnBack && !statusPillVisible) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .size(width = 140.dp, height = 22.dp)
+                                    .semantics { contentDescription = "Mostrar barra superior de OZ" }
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) {
+                                        statusPillVisible = true
+                                        hudTrigger = OzHudTrigger.TOUCH
+                                        hudTriggerCount += 1
+                                        handheldHudVisible = true
+                                    },
+                            )
                         }
 
                         // Auto-hidden console top HUD overlay

@@ -562,6 +562,7 @@ private fun SagaSpotlightCard(
             contentScale = ContentScale.Crop,
             adaptiveBlur = false,
             showTitleOnFallback = false,
+            showConsoleBadgeOnFallback = false,
             modifier = Modifier.matchParentSize().sagaKenBurns(focused),
         )
         Box(
@@ -734,7 +735,8 @@ fun SagaBannerCard(
             systemId = primaryConsole,
             contentScale = ContentScale.Crop,
             adaptiveBlur = false,
-            showTitleOnFallback = true,
+            showTitleOnFallback = false,
+            showConsoleBadgeOnFallback = false,
             modifier = Modifier.fillMaxSize().sagaKenBurns(focused),
         )
 

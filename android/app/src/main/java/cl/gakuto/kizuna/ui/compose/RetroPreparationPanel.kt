@@ -731,17 +731,46 @@ private fun LoadingMediaStage(
                     size = mediaSize,
                     modifier = Modifier.align(Alignment.CenterEnd),
                 )
-                RetroMediaKind.CARTRIDGE -> OzLoadingCartridge(
-                    visual = visual,
-                    accent = accent,
+                RetroMediaKind.CARTRIDGE -> Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .size(width = coverWidth * 0.86f, height = height * 0.78f)
-                        .graphicsLayer {
-                            // Slides toward the cover, like a cartridge going into the slot.
-                            translationX = -peek.toPx() * 0.35f * insert
-                        },
-                )
+                        .size(width = coverWidth * 0.88f, height = height * 0.90f),
+                ) {
+                    // Subtle vertical seat-in motion into the console slot at the bottom.
+                    val seatOffset = (1f - insert) * -14f
+                    OzLoadingCartridge(
+                        visual = visual,
+                        accent = accent,
+                        sheenProgress = insert,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(height * 0.78f)
+                            .graphicsLayer {
+                                translationY = seatOffset.dp.toPx() * 0.45f
+                                rotationZ = 1.5f * (1f - insert)
+                            },
+                    )
+                    // Dark console slot lip + subtle glowing slit that brightens as the cartridge seats.
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 2.dp)
+                            .fillMaxWidth(0.96f)
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(if (OzColors.isLightTheme) Color(0xFF28223A) else Color(0xFF0A0D16)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.84f)
+                                .height(2.5.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(accent.copy(alpha = 0.25f + 0.60f * insert)),
+                        )
+                    }
+                }
             }
         }
         Box(
@@ -817,50 +846,138 @@ private fun LoadingConsoleCover(visual: ConsoleVisual, accent: Color) {
     }
 }
 
-/** A generic cartridge silhouette: shell, label in the console color, grip ridges. */
+/** Crafted retro cartridge silhouette: stepped shell, grip ribs, recessed label, sheen, gold PCB pins. */
 @Composable
-fun OzLoadingCartridge(visual: ConsoleVisual, accent: Color, modifier: Modifier = Modifier) {
+fun OzLoadingCartridge(
+    visual: ConsoleVisual,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    sheenProgress: Float = 0.5f,
+) {
     val isLight = OzColors.isLightTheme
-    val shell = if (isLight) Color(0xFFC9C3D6) else Color(0xFF2A2F3D)
-    val shellEdge = if (isLight) Color(0xFFAFA7C2) else Color(0xFF3B4254)
+    val shellTop = if (isLight) Color(0xFFD8D2E6) else Color(0xFF3C4256)
+    val shellMid = if (isLight) Color(0xFFBFB7D2) else Color(0xFF262B3A)
+    val shellDark = if (isLight) Color(0xFF9F96B8) else Color(0xFF191D28)
+    val grooveColor = if (isLight) Color(0xFFABA2C4) else Color(0xFF151822)
+    val shellShape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
+    val labelShape = RoundedCornerShape(6.dp)
+    val goldTop = Color(0xFFE9C96E)
+    val goldBottom = Color(0xFFB5892E)
+
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 18.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
-            .background(Brush.verticalGradient(listOf(shellEdge, shell)))
-            .border(1.dp, shellEdge, RoundedCornerShape(topStart = 6.dp, topEnd = 18.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
-            .padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 8.dp),
+            .shadow(10.dp, shellShape)
+            .clip(shellShape)
+            .background(Brush.verticalGradient(listOf(shellTop, shellMid, shellDark)))
+            .border(1.dp, Color.White.copy(alpha = if (isLight) 0.45f else 0.14f), shellShape),
     ) {
-        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.85f), accent.copy(alpha = 0.45f))))
-                    .padding(8.dp),
-                // The left part of the cartridge sits behind the cover: keep the label text visible.
-                contentAlignment = Alignment.TopEnd,
-            ) {
-                Text(
-                    text = visual.shortLabel,
-                    style = OzTypography.cardTitle.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                    maxLines = 1,
+        // Top grip bar / bevel line
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(10.dp)
+                .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.Transparent))),
+        )
+        // Side molded grip ribs (right edge always visible next to cover)
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 4.dp, top = 16.dp, bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            repeat(5) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 3.dp, height = 8.dp)
+                        .clip(RoundedCornerShape(1.5.dp))
+                        .background(grooveColor),
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        }
+        // Recessed label well + animated glossy sheen
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 10.dp, end = 12.dp, top = 14.dp, bottom = 18.dp)
+                .clip(labelShape)
+                .background(grooveColor)
+                .padding(2.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                accent.copy(alpha = 0.92f),
+                                accent.copy(alpha = 0.52f),
+                                shellDark.copy(alpha = 0.90f),
+                            ),
+                        ),
+                    ),
             ) {
-                repeat(6) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 3.dp, height = 10.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(shellEdge),
+                // Moving light glint across the cartridge label
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colorStops = arrayOf(
+                                    (sheenProgress - 0.35f).coerceIn(0f, 1f) to Color.Transparent,
+                                    sheenProgress.coerceIn(0f, 1f) to Color.White.copy(alpha = 0.24f),
+                                    (sheenProgress + 0.35f).coerceIn(0f, 1f) to Color.Transparent,
+                                ),
+                            ),
+                        ),
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    Text(
+                        text = visual.shortLabel,
+                        style = OzTypography.cardTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.ExtraBold),
+                        color = Color.White,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "CARTUCHO",
+                        style = OzTypography.hudTag.copy(fontSize = 7.5.sp, letterSpacing = 0.9.sp),
+                        color = Color.White.copy(alpha = 0.80f),
+                        maxLines = 1,
                     )
                 }
+                // Subtle down-arrow insert indicator centered at the bottom of the label
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .size(width = 18.dp, height = 3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color.White.copy(alpha = 0.45f)),
+                )
+            }
+        }
+        // Exposed metallic gold PCB edge connector pins along the bottom
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(0.76f)
+                .padding(bottom = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+        ) {
+            repeat(9) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(topStart = 1.dp, topEnd = 1.dp))
+                        .background(Brush.verticalGradient(listOf(goldTop, goldBottom))),
+                )
             }
         }
     }
