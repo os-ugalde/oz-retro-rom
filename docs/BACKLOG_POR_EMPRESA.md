@@ -50,3 +50,4 @@
 | ID | Consola | Descripción del error / decisión | Severidad | Estado |
 |---|---|---|---|---|
 | `GEN-B1` | General | **Botón Reanudar en la píldora requiere más de 1 toque:** reportado 2026-12-25. Revisar debounce/estado reactivo del botón Reanudar en la píldora de progreso (overlay/descarga) antes de parchar. | P2 | `ABIERTO` |
+| `GEN-B2` | Tests UI (Roborazzi) | **2 capturas no deterministas en `verifyRoborazziDebug` (S15):** `status_cluster.png` renderiza reloj real (`11:34` vs hora actual) y `ftp_folder_picker_portrait.png` renderiza puerto efímero de `FakeFtpServer` (`127.0.0.1:<port>`). Inyectar reloj/puerto fijo en test. Las otras 72/74 capturas dieron 0 diff con `DeterministicCoilImageLoader`. | P3 | `ABIERTO` |
