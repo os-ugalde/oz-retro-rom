@@ -278,6 +278,7 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
     private val _inlineDownloads = kotlinx.coroutines.flow.MutableStateFlow<Map<String, InlineDownloadUi>>(emptyMap())
     val inlineDownloads: StateFlow<Map<String, InlineDownloadUi>> = _inlineDownloads
     private val manualSourceSwitchRequested = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private val userCancelledDownloads = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
     fun startInlineDownload(
         game: GameEntity,
@@ -300,6 +301,7 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val localDb = (app as? OzApplication)?.database ?: OzDatabase.get(app)
             val cleanTitle = cl.gakuto.kizuna.util.CatalogFilters.displayTitle(game.title).ifBlank { game.title }
+            userCancelledDownloads.remove(game.id)
             update(InlineDownloadUi(gameId = game.id, gameTitle = cleanTitle, active = true, stage = "Buscando enlace directo…"))
             try {
                 // Ensure game exists in Room so BackgroundRomDownloadEngine can resolve it
@@ -362,9 +364,12 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                         ),
                     )
                     val existingSnap = store.get(game.id)
-                    if (!keepPartialOnNext &&
-                        existingSnap != null &&
+                    if (existingSnap != null &&
                         !existingSnap.isActive &&
+                        (
+                            !keepPartialOnNext ||
+                                existingSnap.source.value != source.value
+                            ) &&
                         (
                             existingSnap.status == cl.gakuto.kizuna.launch.RomDownloadStatus.FAILED ||
                                 existingSnap.status == cl.gakuto.kizuna.launch.RomDownloadStatus.CANCELLED ||
@@ -413,7 +418,12 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                     val speedSamples = ArrayDeque<Long>(24)
                     while (true) {
                         kotlinx.coroutines.delay(550L)
-                        val snap = store.get(game.id) ?: break
+                        val snap = store.get(game.id)
+                        if (snap == null) {
+                            android.util.Log.w("OzInlineDownload", "snapshot vanished for game=${game.id}")
+                            lastError = "Se perdió el registro de la descarga en curso. Vuelve a intentarlo."
+                            break
+                        }
                         val done = snap.status == cl.gakuto.kizuna.launch.RomDownloadStatus.SUCCESS
                         val failed = snap.status == cl.gakuto.kizuna.launch.RomDownloadStatus.FAILED
                         val cancelled = snap.status == cl.gakuto.kizuna.launch.RomDownloadStatus.CANCELLED
@@ -427,7 +437,12 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                             snap.stage.contains("Preparando ROM", ignoreCase = true)
                         val nowMs = System.currentTimeMillis()
                         if (!isPostTransferStage && cl.gakuto.kizuna.launch.RomDownloadTaskStore.isOrphaned(snap, nowMs)) {
-                            runCatching {
+                            android.util.Log.w(
+                                "OzInlineDownload",
+                                "orphaned task game=${game.id} stopReason=${snap.stopReason} (${snap.stopReasonLabel}) " +
+                                    "downloaded=${snap.downloaded}/${snap.total}; rescheduling",
+                            )
+                            val rescheduled = runCatching {
                                 cl.gakuto.kizuna.launch.RomDownloadScheduler.schedule(
                                     context = app,
                                     game = game,
@@ -436,6 +451,11 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                                     resolvedRegion = region,
                                     sourcePlan = sourcePlan,
                                 )
+                            }
+                            if (rescheduled.isFailure) {
+                                lastError = rescheduled.exceptionOrNull()?.message
+                                    ?: "No se pudo reanudar la descarga detenida por el sistema."
+                                break
                             }
                             lastProgressAt = nowMs
                             continue
@@ -632,7 +652,36 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                             }
                             return@launch
                         }
-                        if (cancelled) return@launch
+                        if (cancelled) {
+                            if (userCancelledDownloads.remove(game.id) == true) {
+                                return@launch
+                            }
+                            val reason = snap.stopReasonLabel?.let { "Descarga detenida por $it." }
+                                ?: snap.error
+                                ?: "La descarga se canceló inesperadamente."
+                            android.util.Log.w(
+                                "OzInlineDownload",
+                                "unexpected CANCELLED for game=${game.id} stopReason=${snap.stopReason} reason=$reason",
+                            )
+                            update(
+                                InlineDownloadUi(
+                                    gameId = game.id,
+                                    gameTitle = cleanTitle,
+                                    active = false,
+                                    stage = "Descarga detenida",
+                                    downloaded = snap.downloaded,
+                                    total = snap.total,
+                                    isTorrent = isTorrentSource,
+                                    sourceLabel = activeSourceLabel,
+                                    candidateIndex = idx,
+                                    candidateCount = candidates.size,
+                                    error = reason,
+                                    completed = false,
+                                ),
+                            )
+                            messages.emit(reason)
+                            return@launch
+                        }
                     }
                     idx = nextIdx ?: if (failoverTriggered) idx + 1 else break
                 }
@@ -657,6 +706,7 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun cancelInlineDownload(gameId: String) {
+        userCancelledDownloads[gameId] = true
         manualSourceSwitchRequested.remove(gameId)
         cl.gakuto.kizuna.launch.RomDownloadScheduler.cancel(getApplication(), gameId, keepPartial = false)
         _inlineDownloads.value = _inlineDownloads.value.toMutableMap().apply { remove(gameId) }

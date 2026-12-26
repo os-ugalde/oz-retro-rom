@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.app.job.JobParameters
 import android.app.job.JobService
 import android.os.Build
+import android.util.Log
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -60,6 +61,7 @@ class RomDownloadJobService : JobService() {
                 acquired = true
             }
             val initial = store.markRunning(snapshot.gameId) ?: snapshot
+            Log.i(TAG, "onStartJob task=$taskId game=${initial.gameId} file=${initial.fileName} downloaded=${initial.downloaded}/${initial.total}")
             if (!initial.isActive) {
                 if (acquired) runSlot.release()
                 jobs.remove(taskId)
@@ -93,6 +95,7 @@ class RomDownloadJobService : JobService() {
                 // JobScheduler may stop and later restart the transfer; partial file stays for resume.
                 throw cancelled
             } catch (error: Throwable) {
+                Log.e(TAG, "download failed task=$taskId game=${initial.gameId} file=${initial.fileName}", error)
                 val failed = store.markFailed(initial.gameId, error.message ?: error.javaClass.simpleName) ?: initial
                 manager?.notify(
                     RomDownloadNotification.resultId(failed),
@@ -115,12 +118,30 @@ class RomDownloadJobService : JobService() {
 
     override fun onStopJob(params: JobParameters): Boolean {
         val taskId = params.extras.getString(RomDownloadScheduler.EXTRA_TASK_ID)
+        val stopReason = params.stopReason
+        val reasonLabel = romDownloadStopReasonLabel(stopReason)
         taskId?.let {
             jobs.remove(it)?.cancel()
             engines.remove(it)
         }
-        val snapshot = taskId?.let { RomDownloadTaskStore(this).findByTaskId(it) }
-        return snapshot?.isActive == true
+        val store = RomDownloadTaskStore(this)
+        val snapshot = taskId?.let { store.findByTaskId(it) }
+        val willRetry = snapshot?.isActive == true && romDownloadShouldRetry(stopReason)
+        Log.w(
+            TAG,
+            "onStopJob task=$taskId game=${snapshot?.gameId} stopReason=$stopReason ($reasonLabel) " +
+                "downloaded=${snapshot?.downloaded}/${snapshot?.total} willRetry=$willRetry",
+        )
+        if (snapshot != null && snapshot.isActive) {
+            store.markStopped(
+                gameId = snapshot.gameId,
+                stopReason = stopReason,
+                stopReasonLabel = reasonLabel,
+                message = romDownloadStoppedMessage(stopReason, willRetry),
+                willRetry = willRetry,
+            )
+        }
+        return willRetry
     }
 
     override fun onDestroy() {
@@ -135,6 +156,7 @@ class RomDownloadJobService : JobService() {
         snapshot.storedDisplayName?.takeIf { it.isNotBlank() } ?: fallback
 
     companion object {
+        private const val TAG = "OzDownloadJob"
         private val runSlot = Semaphore(1)
     }
 }

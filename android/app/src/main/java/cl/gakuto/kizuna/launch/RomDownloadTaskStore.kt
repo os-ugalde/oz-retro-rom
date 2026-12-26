@@ -55,6 +55,8 @@ data class RomDownloadTaskSnapshot(
     ),
     val httpRecoveries: List<HttpCandidateRecovery> = emptyList(),
     val unsafeLegacyPartial: Boolean = false,
+    val stopReason: Int = 0,
+    val stopReasonLabel: String? = null,
 ) {
     init {
         require(sourcePlan.selectedSource == source) {
@@ -136,6 +138,8 @@ class RomDownloadTaskStore(context: Context) {
             },
             httpRecoveries = if (canResume) previous!!.httpRecoveries else emptyList(),
             unsafeLegacyPartial = canResume && previous!!.unsafeLegacyPartial,
+            stopReason = 0,
+            stopReasonLabel = null,
         )
         save(next)
         next
@@ -187,6 +191,8 @@ class RomDownloadTaskStore(context: Context) {
             status = RomDownloadStatus.RUNNING,
             stage = stage,
             error = null,
+            stopReason = 0,
+            stopReasonLabel = null,
             updatedAt = System.currentTimeMillis(),
         )
         save(next)
@@ -206,19 +212,45 @@ class RomDownloadTaskStore(context: Context) {
             error = null,
             storedUri = uri,
             storedDisplayName = displayName,
+            stopReason = 0,
+            stopReasonLabel = null,
             updatedAt = System.currentTimeMillis(),
         )
         save(next)
         next
     }
 
-    fun markFailed(gameId: String, message: String): RomDownloadTaskSnapshot? = synchronized(STORE_LOCK) {
+    fun markFailed(gameId: String, message: String, stopReason: Int = 0, stopReasonLabel: String? = null): RomDownloadTaskSnapshot? = synchronized(STORE_LOCK) {
         val current = get(gameId) ?: return null
         val next = current.copy(
             status = RomDownloadStatus.FAILED,
             stage = "Descarga interrumpida",
             bytesPerSecond = 0L,
             error = message.take(600),
+            stopReason = stopReason,
+            stopReasonLabel = stopReasonLabel,
+            updatedAt = System.currentTimeMillis(),
+        )
+        save(next)
+        next
+    }
+
+    fun markStopped(
+        gameId: String,
+        stopReason: Int,
+        stopReasonLabel: String,
+        message: String,
+        willRetry: Boolean,
+    ): RomDownloadTaskSnapshot? = synchronized(STORE_LOCK) {
+        val current = get(gameId) ?: return null
+        if (!current.isActive) return current
+        val next = current.copy(
+            status = if (willRetry) RomDownloadStatus.QUEUED else RomDownloadStatus.FAILED,
+            stage = message.take(240),
+            bytesPerSecond = 0L,
+            error = if (willRetry) null else message.take(600),
+            stopReason = stopReason,
+            stopReasonLabel = stopReasonLabel,
             updatedAt = System.currentTimeMillis(),
         )
         save(next)
@@ -232,6 +264,8 @@ class RomDownloadTaskStore(context: Context) {
             stage = "Descarga cancelada",
             bytesPerSecond = 0L,
             error = null,
+            stopReason = 0,
+            stopReasonLabel = null,
             updatedAt = System.currentTimeMillis(),
         )
         save(next)
@@ -458,6 +492,8 @@ class RomDownloadTaskStore(context: Context) {
         put("storedDisplayName", snapshot.storedDisplayName ?: JSONObject.NULL)
         put("startedAt", snapshot.startedAt)
         put("updatedAt", snapshot.updatedAt)
+        put("stopReason", snapshot.stopReason)
+        put("stopReasonLabel", snapshot.stopReasonLabel ?: JSONObject.NULL)
     }
 
     private fun decode(raw: String): RomDownloadTaskSnapshot? = runCatching {
@@ -520,6 +556,8 @@ class RomDownloadTaskStore(context: Context) {
                 ),
             httpRecoveries = parseHttpRecoveries(json.optJSONArray("httpRecoveries")),
             unsafeLegacyPartial = if (schema < 6) true else json.optBoolean("unsafeLegacyPartial", false),
+            stopReason = json.optInt("stopReason", 0),
+            stopReasonLabel = nullableString(json, "stopReasonLabel"),
         )
     }.getOrNull()
 
