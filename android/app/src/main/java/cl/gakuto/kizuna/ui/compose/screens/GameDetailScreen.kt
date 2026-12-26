@@ -1,5 +1,6 @@
 package cl.gakuto.kizuna.ui.compose.screens
 
+import cl.gakuto.kizuna.ui.compose.components.OzDownloadCopy
 import cl.gakuto.kizuna.ui.compose.components.ozFocusProgress
 import cl.gakuto.kizuna.ui.compose.components.ozFocusHalo
 import android.content.Context
@@ -1353,7 +1354,7 @@ private fun InlineDownloadProgressCard(
                     accent = if (state.isTorrent) OzColors.Warning else OzColors.AccentPrimary,
                 )
                 Text(
-                    text = state.error ?: state.stage.ifBlank { if (state.isTorrent) "Obteniendo metadatos del torrent…" else "Descargando ROM…" },
+                    text = state.error ?: OzDownloadCopy.friendlyStage(state.stage),
                     style = OzTypography.cardTitle.copy(fontSize = 12.5.sp),
                     color = if (state.error != null) Color(0xFFEF4444) else OzColors.TextPrimary,
                     maxLines = 2,

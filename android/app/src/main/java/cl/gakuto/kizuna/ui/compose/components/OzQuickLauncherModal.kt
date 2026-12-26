@@ -216,7 +216,7 @@ fun OzQuickLauncherModal(
                         ) {
                             Icon(Icons.Rounded.Downloading, contentDescription = null, tint = OzColors.AccentPrimary, modifier = Modifier.size(16.dp))
                             Text(
-                                text = "${activeDownload.gameTitle}: $pctLabel${activeDownload.stage}",
+                                text = "${activeDownload.gameTitle}: $pctLabel${OzDownloadCopy.friendlyStage(activeDownload.stage)}",
                                 style = OzTypography.meta.copy(fontSize = 11.sp),
                                 color = OzColors.TextPrimary,
                                 maxLines = 1,

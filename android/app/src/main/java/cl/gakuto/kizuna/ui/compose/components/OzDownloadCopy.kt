@@ -10,18 +10,31 @@ object OzDownloadCopy {
         "internet archive",
         "archive.org",
         "torrent",
+        "metadatos",
         "minerva",
         "myrient",
         "romgi",
         "servidor",
+        "servidores",
+        "reanudando desde",
+        "descargando desde",
+        "http://",
+        "https://",
+        "ftp://",
+        "magnet:",
         "peers",
         "pares",
         "fuente:",
     )
 
+    private val hostLikeRegex = Regex(
+        """\b(?:[a-z0-9-]+\.)+(?:org|com|net|me|io|edu|gov|info|biz|cc|to|ru|eu|de|fr|uk|cl)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
     fun isTechnicalSourceText(raw: String): Boolean {
         val low = raw.lowercase()
-        return technicalSourceTokens.any { it in low }
+        return technicalSourceTokens.any { it in low } || hostLikeRegex.containsMatchIn(low)
     }
 
     fun friendlyStage(raw: String): String {
@@ -36,6 +49,7 @@ object OzDownloadCopy {
             "cancel" in low -> "Preparación cancelada"
             "complet" in low || "listo" in low -> "¡Listo para jugar!"
             "buscando" in low || "resolviendo" in low || "consultando" in low -> "Localizando tu juego…"
+            "reanudando desde" in low -> "Reanudando descarga…"
             isTechnicalSourceText(trimmed) || "descargando" in low -> "Preparando tu juego…"
             else -> trimmed
         }

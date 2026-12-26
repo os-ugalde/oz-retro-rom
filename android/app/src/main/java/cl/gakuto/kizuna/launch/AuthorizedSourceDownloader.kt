@@ -521,7 +521,7 @@ class AuthorizedSourceDownloader internal constructor(
                             output = output,
                             total = total,
                             fileName = displayName,
-                            stage = if (canAppend) "Reanudando desde ${currentUrl.host}" else "Descargando desde ${currentUrl.host}",
+                            stage = if (canAppend) "Reanudando descarga…" else "Preparando tu juego…",
                             onProgress = onProgress,
                             initialDownloaded = if (canAppend) resumeOffset else 0L,
                             resetDownloadedBaseline = resumeWasRequested && !canAppend || resetForQuarantinedPartial,

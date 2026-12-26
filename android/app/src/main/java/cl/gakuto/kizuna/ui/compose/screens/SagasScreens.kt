@@ -1,5 +1,7 @@
 package cl.gakuto.kizuna.ui.compose.screens
 
+import cl.gakuto.kizuna.ui.compose.components.OzDownloadCopy
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -1830,7 +1832,7 @@ private fun SagaMilestoneInspectorCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Coloreando lámina${pct?.let { " · ${(it * 100).toInt()}%" }.orEmpty()} — ${activeDownload.stage}",
+                        text = "Coloreando lámina${pct?.let { " · ${(it * 100).toInt()}%" }.orEmpty()} — ${OzDownloadCopy.friendlyStage(activeDownload.stage)}",
                         style = OzTypography.meta.copy(fontSize = 10.5.sp),
                         color = accent,
                         maxLines = 1,

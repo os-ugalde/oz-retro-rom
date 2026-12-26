@@ -630,7 +630,7 @@ class OzViewModel(application: Application) : AndroidViewModel(application) {
                                 gameId = game.id,
                                 gameTitle = cleanTitle,
                                 active = !done && !cancelled,
-                                stage = snap.stage.ifBlank { if (isTorrentSource) "Descargando torrent…" else "Descargando…" },
+                                stage = cl.gakuto.kizuna.ui.compose.components.OzDownloadCopy.friendlyStage(snap.stage),
                                 downloaded = snap.downloaded,
                                 total = snap.total,
                                 bytesPerSecond = snap.bytesPerSecond,

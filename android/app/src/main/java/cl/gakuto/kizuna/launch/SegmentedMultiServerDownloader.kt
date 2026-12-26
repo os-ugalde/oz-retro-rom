@@ -1040,7 +1040,7 @@ internal class SegmentedMultiServerDownloader(
         val eta = if (bps > 0L && total > safeDownloaded) (total - safeDownloaded) / bps else null
         onProgress(
             AuthorizedSourceDownloader.Progress(
-                stage = "Descargando ($activeServers ${if (activeServers == 1) "servidor" else "servidores"})",
+                stage = "Descargando…",
                 downloaded = safeDownloaded,
                 total = total,
                 fileName = fileName,
