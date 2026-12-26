@@ -141,7 +141,7 @@ data class OzInGameOverlayState(
     val gameTitle: String = "Chrono Trigger",
     val systemId: String = "snes",
     val coreName: String = "snes9x",
-    val activeSlot: Int = 1,
+    val activeSlot: Int = 0,
     val openPanel: OzOverlayPanel? = null,
     /** General message that doesn't belong to one button (e.g. RetroArch not answering). */
     val statusBanner: String? = null,
@@ -163,8 +163,8 @@ data class OzInGameOverlayState(
     val saveSlots: List<OzSaveSlotUi> = defaultSaveSlots(),
 ) {
     companion object {
-        fun defaultSaveSlots(): List<OzSaveSlotUi> = (1..4).map { slot ->
-            OzSaveSlotUi(slot = slot, label = "Slot $slot", timestampLabel = "Vacío", occupied = false)
+        fun defaultSaveSlots(): List<OzSaveSlotUi> = (0..3).map { slot ->
+            OzSaveSlotUi(slot = slot, label = "Slot ${slot + 1}", timestampLabel = "Vacío", occupied = false)
         }
     }
 }

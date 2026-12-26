@@ -18,10 +18,17 @@ import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -89,6 +96,8 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
     private var activeRomBaseName: String = ""
     private val lastUdpDispatchMs = mutableMapOf<OzOverlayAction, Long>()
     private val uiState = MutableStateFlow(OzInGameOverlayState())
+    private val activeAchievementToast = MutableStateFlow<OzAchievementToastUi?>(null)
+    private var achievementToastJob: kotlinx.coroutines.Job? = null
     private val udpClient = DefaultRetroArchUdpClient()
     private val coordinator = OverlayCommandCoordinator(udpClient)
     private var shaderApplyJob: kotlinx.coroutines.Job? = null
@@ -128,6 +137,22 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
                     setExpanded(!expanded.value)
                 } else {
                     stopSelf()
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_SHOW_ACHIEVEMENT -> {
+                val title = intent.getStringExtra(EXTRA_ACH_TITLE)?.trim().orEmpty()
+                if (title.isNotBlank()) {
+                    showAchievementToast(
+                        OzAchievementToastUi(
+                            title = title,
+                            points = intent.getIntExtra(EXTRA_ACH_POINTS, 0),
+                            gameTitle = intent.getStringExtra(EXTRA_GAME_TITLE)?.takeIf { it.isNotBlank() }
+                                ?: uiState.value.gameTitle,
+                            badgeUrl = intent.getStringExtra(EXTRA_ACH_BADGE_URL)?.takeIf { it.isNotBlank() },
+                            hardcore = intent.getBooleanExtra(EXTRA_ACH_HARDCORE, true),
+                        ),
+                    )
                 }
                 return START_NOT_STICKY
             }
@@ -263,48 +288,65 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
             setContent {
                 val isExpanded by expanded.collectAsState()
                 val state by uiState.collectAsState()
+                val toast by activeAchievementToast.collectAsState()
                 OzTheme(
                     themeMode = prefs.appThemeMode,
                     themePreset = prefs.appThemePreset,
                 ) {
-                    if (isExpanded) {
-                        OzInGameMenuContent(
-                            state = state,
-                            onResume = { setExpanded(false) },
-                            onOpenPanel = { panel -> uiState.update { it.copy(openPanel = panel) } },
-                            onQuickSave = { slot -> handleQuickSave(slot) },
-                            onQuickLoad = { slot -> handleQuickLoad(slot) },
-                            onScreenshot = { handleScreenshot() },
-                            onExitToOz = { handleExitToOz() },
-                            onBackdropOpacityChange = { alpha ->
-                                prefs.overlayBackdropOpacity = alpha
-                                uiState.update { it.copy(backdropOpacity = alpha) }
-                            },
-                            onToggleAutoPause = { enabled ->
-                                prefs.overlayAutoPause = enabled
-                                uiState.update { it.copy(autoPauseOnMenu = enabled) }
-                            },
-                            onToggleFastForward = { enabled ->
-                                sendWithFeedback(OzOverlayAction.FAST_FORWARD, RetroArchNetworkCommands.FAST_FORWARD) {
-                                    it.copy(fastForwardEnabled = enabled)
-                                }
-                            },
-                            onToggleMute = { muted ->
-                                sendWithFeedback(OzOverlayAction.MUTE, RetroArchNetworkCommands.MUTE) {
-                                    it.copy(audioMuted = muted)
-                                }
-                            },
-                            onSelectLiveShader = { option -> handleLiveShader(option) },
-                        )
-                    } else {
-                        val tick by touchTick.collectAsState()
-                        val isDragging by dragging.collectAsState()
-                        OzOverlayLauncherButton(
-                            onOpen = { setExpanded(true) },
-                            idleAlpha = prefs.overlayButtonIdleAlpha,
-                            touchTick = tick,
-                            dragging = isDragging,
-                        )
+                    Box(modifier = if (isExpanded) Modifier.fillMaxSize() else Modifier) {
+                        if (isExpanded) {
+                            OzInGameMenuContent(
+                                state = state,
+                                onResume = { setExpanded(false) },
+                                onOpenPanel = { panel -> uiState.update { it.copy(openPanel = panel) } },
+                                onQuickSave = { slot -> handleQuickSave(slot) },
+                                onQuickLoad = { slot -> handleQuickLoad(slot) },
+                                onScreenshot = { handleScreenshot() },
+                                onExitToOz = { handleExitToOz() },
+                                onBackdropOpacityChange = { alpha ->
+                                    prefs.overlayBackdropOpacity = alpha
+                                    uiState.update { it.copy(backdropOpacity = alpha) }
+                                },
+                                onToggleAutoPause = { enabled ->
+                                    prefs.overlayAutoPause = enabled
+                                    uiState.update { it.copy(autoPauseOnMenu = enabled) }
+                                },
+                                onToggleFastForward = { enabled ->
+                                    sendWithFeedback(OzOverlayAction.FAST_FORWARD, RetroArchNetworkCommands.FAST_FORWARD) {
+                                        it.copy(fastForwardEnabled = enabled)
+                                    }
+                                },
+                                onToggleMute = { muted ->
+                                    sendWithFeedback(OzOverlayAction.MUTE, RetroArchNetworkCommands.MUTE) {
+                                        it.copy(audioMuted = muted)
+                                    }
+                                },
+                                onSelectLiveShader = { option -> handleLiveShader(option) },
+                            )
+                        } else {
+                            val tick by touchTick.collectAsState()
+                            val isDragging by dragging.collectAsState()
+                            OzOverlayLauncherButton(
+                                onOpen = { setExpanded(true) },
+                                idleAlpha = prefs.overlayButtonIdleAlpha,
+                                touchTick = tick,
+                                dragging = isDragging,
+                            )
+                        }
+                        if (toast != null) {
+                            val currentToast = toast!!
+                            OzAchievementToast(
+                                title = currentToast.title,
+                                points = currentToast.points,
+                                gameTitle = currentToast.gameTitle,
+                                badgeUrl = currentToast.badgeUrl,
+                                hardcore = currentToast.hardcore,
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 18.dp, start = 16.dp, end = 16.dp)
+                                    .widthIn(max = 420.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -660,7 +702,17 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
         }
     }
 
+    private fun showAchievementToast(toast: OzAchievementToastUi) {
+        achievementToastJob?.cancel()
+        activeAchievementToast.value = toast
+        achievementToastJob = serviceScope.launch {
+            kotlinx.coroutines.delay(ACHIEVEMENT_TOAST_MS)
+            activeAchievementToast.value = null
+        }
+    }
+
     override fun onDestroy() {
+        achievementToastJob?.cancel()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
@@ -688,6 +740,12 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
         const val ACTION_START = "cl.gakuto.kizuna.overlay.ACTION_START"
         const val ACTION_TOGGLE = "cl.gakuto.kizuna.overlay.ACTION_TOGGLE"
         const val ACTION_STOP = "cl.gakuto.kizuna.overlay.ACTION_STOP"
+        const val ACTION_SHOW_ACHIEVEMENT = "cl.gakuto.kizuna.overlay.ACTION_SHOW_ACHIEVEMENT"
+        const val EXTRA_ACH_TITLE = "extra_ach_title"
+        const val EXTRA_ACH_POINTS = "extra_ach_points"
+        const val EXTRA_ACH_BADGE_URL = "extra_ach_badge_url"
+        const val EXTRA_ACH_HARDCORE = "extra_ach_hardcore"
+        private const val ACHIEVEMENT_TOAST_MS = 4_500L
         const val EXTRA_GAME_ID = "extra_game_id"
         const val EXTRA_GAME_TITLE = "extra_game_title"
         const val EXTRA_SYSTEM_ID = "extra_system_id"
@@ -753,6 +811,26 @@ class OzInGameOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, S
             if (!canDrawOverlays(context)) return
             val intent = Intent(context, OzInGameOverlayService::class.java).apply {
                 action = ACTION_TOGGLE
+            }
+            runCatching { context.startService(intent) }
+        }
+
+        fun showAchievement(
+            context: Context,
+            title: String,
+            points: Int,
+            gameTitle: String,
+            badgeUrl: String? = null,
+            hardcore: Boolean = true,
+        ) {
+            if (!canDrawOverlays(context)) return
+            val intent = Intent(context, OzInGameOverlayService::class.java).apply {
+                action = ACTION_SHOW_ACHIEVEMENT
+                putExtra(EXTRA_ACH_TITLE, title)
+                putExtra(EXTRA_ACH_POINTS, points)
+                putExtra(EXTRA_GAME_TITLE, gameTitle)
+                badgeUrl?.takeIf { it.isNotBlank() }?.let { putExtra(EXTRA_ACH_BADGE_URL, it) }
+                putExtra(EXTRA_ACH_HARDCORE, hardcore)
             }
             runCatching { context.startService(intent) }
         }

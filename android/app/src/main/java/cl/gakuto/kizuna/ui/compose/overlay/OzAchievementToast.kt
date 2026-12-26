@@ -34,6 +34,14 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 
+data class OzAchievementToastUi(
+    val title: String,
+    val points: Int,
+    val gameTitle: String,
+    val badgeUrl: String? = null,
+    val hardcore: Boolean = true,
+)
+
 /**
  * Console-style floating RetroAchievements Trophy Toast displayed over gameplay when an achievement unlocks:
  * - Left: Glowing Trophy emblem

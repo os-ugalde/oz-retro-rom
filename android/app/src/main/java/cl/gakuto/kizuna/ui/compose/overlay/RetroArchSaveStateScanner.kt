@@ -25,12 +25,15 @@ object RetroArchSaveStateScanner {
         val coreDirName = RetroArchConfigBuilder.coreOverrideDirectoryName(coreName)
         val coreStatesDir = File(externalRoot, "RetroArch/states/$coreDirName")
         val rootStatesDir = File(externalRoot, "RetroArch/states")
-        val targetDir = when {
-            coreStatesDir.isDirectory -> coreStatesDir
-            rootStatesDir.isDirectory -> rootStatesDir
-            else -> return emptySlots(maxSlots)
+        if (coreStatesDir.isDirectory) {
+            val fromCore = scanDirectory(coreStatesDir, cleanBase, maxSlots)
+            if (fromCore.any { it.occupied || it.thumbnailPath != null }) return fromCore
         }
-        return scanDirectory(targetDir, cleanBase, maxSlots)
+        return if (rootStatesDir.isDirectory) {
+            scanDirectory(rootStatesDir, cleanBase, maxSlots)
+        } else {
+            emptySlots(maxSlots)
+        }
     }
 
     internal fun scanDirectory(
