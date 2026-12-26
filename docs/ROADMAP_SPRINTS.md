@@ -10,7 +10,7 @@
 2. **Solo lectura sobre Claude (`oz-claude-bridge`):** Prohibido editar, commitear o cambiar ramas en `F:\OzretroRom - Claude version`. Todo port se adapta hacia ramas `ag/*` en `F:\OzretroRom`.
 3. **Micro-commits atómicos:** Nunca usar `git add -A` ni `git add .`. Stage archivo por archivo y commit en verde antes de pasar al siguiente punto.
 4. **Regla Anti-Vueltas (2-Strike):** Si un bug falla 2 intentos seguidos, detenerse, capturar log real (`logcat`, traza FTP/HTTP o `pytest`) y cambiar de estrategia desde la causa raíz.
-5. **Gate de salida:** Reportar comando ejecutado y resultado real (`PASS` / `FAIL` / `NOT RUN`). Si un sprint se alarga, usar `/compact`.
+5. **Gate de salida (OBLIGATORIO desde S13):** Reportar comando ejecutado y resultado real (`PASS` / `FAIL` / `NOT RUN`). Compilar APK, subirla renombrada + su `.md` de cambios a Google Drive (`1gF7B4CunoN60QSTlilGbfSmVp6wULXQ1` → `APK-Sprints/Sprint<N>-<Tema>/`), enumerar los cambios a revisar y registrar errores detectados en `docs/BACKLOG_POR_EMPRESA.md`. Si un sprint se alarga, usar `/compact`.
 
 ---
 
@@ -20,10 +20,11 @@
 |---|---|---|---|---|
 | **S11 (Cierre)** | Micro-commits de los 21 archivos locales, sync `origin/main` y limpieza de ramas en GitHub | `ag/s11-antigravity-evolution` | `testDebugUnitTest` + `assembleDebug` + push limpio | `PENDIENTE` |
 | **S12** | Paridad **Sony** (`CoverCopy`/`LibretroSymlink`, `ExternalEntryChooser` ARMSX2/NetherSX2/PPSSPP, `StoredGameDeletePlan`, `BiosNotice`) + eval `fix/ftp-velocidad` | `ag/s12-sony-parity` | Tests portados en verde + `assembleDebug` + prueba Sony Xiaomi 14T | `PENDIENTE` |
-| **S13** | Paridad **Nintendo** (`group=No-Intro` + nombres MiNERVA GB/GBC/GBA, `.info` formatos, `StoredGameSize`/`spacePreflight`, avisos 3DS/DSi/Dolphin `Sys`) | `ag/s13-nintendo-parity` | Tests portados en verde + `assembleDebug` + Tandas 1–3 en teléfono | `PENDIENTE` |
-| **S14** | **Emulación & RA**: IDs `RetroAchievementsClient`, conectar `OzAchievementToast`, retirar XML legacy en `SessionActivity`, `SY18` y `stopReason` (`SY20`) | `ag/s14-emulation-ra` | Tests RA + prueba GameSir X5 Lite + UDP `55355` | `PENDIENTE` |
-| **S15** | **UI & Roborazzi**: auditoría `oz-ui-auditor` + `unslop-anything`, render determinista y re-baseline de capturas | `ag/s15-ui-polish-unslop` | `recordRoborazziDebug` / `verifyRoborazziDebug` PASS | `PENDIENTE` |
-| **S16** | **PC Hub, Seguridad & Release**: `pytest`, sincronía 3x `sagas_catalog.json`, `oz-security-privacy`, `lint`, `assembleRelease` y merge a `main` | `ag/s16-hub-security-release` | `pytest` + `assembleRelease` + merge limpio + Drive | `PENDIENTE` |
+| **S13** | Paridad **Nintendo** (`group=No-Intro` + nombres MiNERVA GB/GBC/GBA, `.info` formatos, `StoredGameSize`/`spacePreflight`, avisos 3DS/DSi/Dolphin `Sys`) | `ag/s13-nintendo-parity` | Tests portados en verde + `assembleDebug` + APK en Drive | `DONE (55b05c4)` |
+| **S14** | **Emulación & RA + Diagnóstico `SY-B0`**: IDs `RetroAchievementsClient`, conectar `OzAchievementToast`, retirar XML legacy en `SessionActivity`, `SY18` y `stopReason` (`SY20`) para diagnosticar cortes silenciosos de descargas PS1 | `ag/s14-emulation-ra` | Tests RA + `stopReason` + `assembleDebug` + APK en Drive | `PENDIENTE` |
+| **S15** | **UI & Roborazzi**: auditoría `oz-ui-auditor` + `unslop-anything`, render determinista y re-baseline de capturas | `ag/s15-ui-polish-unslop` | `recordRoborazziDebug` / `verifyRoborazziDebug` PASS + APK en Drive | `PENDIENTE` |
+| **S16** | **PC Hub, Seguridad & Release**: `pytest`, sincronía 3x `sagas_catalog.json`, `oz-security-privacy`, `lint`, `assembleRelease` y merge a `main` | `ag/s16-hub-security-release` | `pytest` + `assembleRelease` + merge limpio + APK en Drive | `PENDIENTE` |
+| **S17** | **Cierre Backlog por Empresa**: resolver errores registrados en `docs/BACKLOG_POR_EMPRESA.md` (Sony → Nintendo → Sega → Arcade → Atari → NEC/SNK/Bandai → Computadoras/Otros) | `ag/s17-backlog-fixes` | Regresión tests + prueba dispositivo + APK final en Drive | `PENDIENTE` |
 
 ---
 
