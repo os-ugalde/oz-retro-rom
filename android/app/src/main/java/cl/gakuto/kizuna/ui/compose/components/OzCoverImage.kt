@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -595,6 +596,7 @@ fun HylianGameCard(
                         .size(26.dp)
                         .clip(CircleShape)
                         .background(OzColors.Bg.copy(alpha = 0.45f))
+                        .focusProperties { canFocus = false }
                         .let { if (onToggleFavorite != null) it.clickable { onToggleFavorite() } else it },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -609,7 +611,7 @@ fun HylianGameCard(
         }
 
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
@@ -621,17 +623,19 @@ fun HylianGameCard(
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.Start),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OzHudTag(
                     text = consoleVisual.shortLabel,
                     accent = consoleVisual.accent,
-                    modifier = Modifier.weight(1f, fill = false),
+                    compact = true,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .padding(end = 3.dp),
                 )
-                Spacer(Modifier.weight(0.01f))
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     when {
@@ -639,21 +643,22 @@ fun HylianGameCard(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = "ROM local",
                             tint = OzColors.Positive,
-                            modifier = Modifier.size(13.dp),
+                            modifier = Modifier.size(12.dp),
                         )
                         isRemoteHubOnly -> OzCloudVectorGlyph(
                             tint = OzColors.AccentPrimary,
-                            modifier = Modifier.size(13.dp),
+                            modifier = Modifier.size(12.dp),
                         )
                         else -> OzDownloadVectorGlyph(
                             tint = OzColors.TextSecondary,
-                            modifier = Modifier.size(13.dp),
+                            modifier = Modifier.size(12.dp),
                         )
                     }
                     Box(
                         modifier = Modifier
-                            .size(20.dp)
+                            .size(16.dp)
                             .clip(OzChamferShape(4.dp))
+                            .focusProperties { canFocus = false }
                             .clickable { onStart() },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -661,7 +666,7 @@ fun HylianGameCard(
                             imageVector = Icons.Rounded.MoreVert,
                             contentDescription = "Opciones",
                             tint = OzColors.TextSecondary,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(13.dp),
                         )
                     }
                 }

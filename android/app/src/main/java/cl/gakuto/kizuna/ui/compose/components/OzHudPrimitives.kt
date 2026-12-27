@@ -414,6 +414,7 @@ fun OzHudTag(
     modifier: Modifier = Modifier,
     accent: Color = OzColors.AccentPrimary,
     cut: Dp = 5.dp,
+    compact: Boolean = false,
 ) {
     val shape = remember(cut) { RoundedCornerShape(cut) }
     val isLight = OzColors.isLightTheme
@@ -434,12 +435,18 @@ fun OzHudTag(
         modifier = modifier
             .clip(shape)
             .background(bgColor)
-            .padding(horizontal = 7.dp, vertical = 2.dp),
+            .padding(
+                horizontal = if (compact) 4.dp else 7.dp,
+                vertical = if (compact) 1.5.dp else 2.dp,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            style = OzTypography.hudTag.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+            style = OzTypography.hudTag.copy(
+                fontSize = if (compact) 8.5.sp else 9.5.sp,
+                fontWeight = FontWeight.Bold,
+            ),
             color = labelColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

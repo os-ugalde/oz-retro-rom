@@ -72,6 +72,7 @@ import cl.gakuto.kizuna.ui.compose.components.OzHudCard
 import cl.gakuto.kizuna.ui.compose.components.OzHudChip
 import cl.gakuto.kizuna.ui.compose.components.OzHudSectionHeader
 import cl.gakuto.kizuna.ui.compose.components.OzHudTag
+import cl.gakuto.kizuna.ui.compose.components.OzShelfBackdrop
 import cl.gakuto.kizuna.ui.compose.components.ozHudBorderBrush
 import cl.gakuto.kizuna.ui.compose.components.ozNeonGlow
 import cl.gakuto.kizuna.ui.compose.domain.QuickResumeHero
@@ -747,26 +748,33 @@ private fun OzHomeCarousel(
             onAction = onViewAll,
             modifier = Modifier.padding(horizontal = horizontalPad),
         )
-        LazyRow(
-            modifier = Modifier.onFocusChanged { rowHasFocus = it.hasFocus },
-            // Vertical room so the focus ring, lift and glow are never clipped by the row.
-            contentPadding = PaddingValues(horizontal = horizontalPad, vertical = OZ_HOME_FOCUS_ROOM),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        OzShelfBackdrop(
+            horizontalPad = horizontalPad,
+            bottomOffset = OZ_HOME_FOCUS_ROOM,
+            shelfHeight = 12.dp,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            items(games, key = { it.id }) { game ->
-                HylianGameCard(
-                    game = game,
-                    preferences = preferences,
-                    isFavorite = game.id in favoriteIds,
-                    artworkSyncVersion = artworkSyncVersion,
-                    onToggleFavorite = { onToggleFavorite(game.id) },
-                    onFocused = { focusedId = game.id },
-                    dimmed = rowHasFocus && focusedId != null && focusedId != game.id,
-                    showFocusHint = showFocusHint,
-                    onOpen = { onOpen(game.id) },
-                    onStart = { onStart(game) },
-                    modifier = Modifier.width(cardWidth),
-                )
+            LazyRow(
+                modifier = Modifier.onFocusChanged { rowHasFocus = it.hasFocus },
+                // Vertical room so the focus ring, lift and glow are never clipped by the row.
+                contentPadding = PaddingValues(horizontal = horizontalPad, vertical = OZ_HOME_FOCUS_ROOM),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(games, key = { it.id }) { game ->
+                    HylianGameCard(
+                        game = game,
+                        preferences = preferences,
+                        isFavorite = game.id in favoriteIds,
+                        artworkSyncVersion = artworkSyncVersion,
+                        onToggleFavorite = { onToggleFavorite(game.id) },
+                        onFocused = { focusedId = game.id },
+                        dimmed = rowHasFocus && focusedId != null && focusedId != game.id,
+                        showFocusHint = showFocusHint,
+                        onOpen = { onOpen(game.id) },
+                        onStart = { onStart(game) },
+                        modifier = Modifier.width(cardWidth),
+                    )
+                }
             }
         }
     }
