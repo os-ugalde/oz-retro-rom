@@ -30,6 +30,7 @@ import cl.gakuto.kizuna.ui.compose.components.OzOnboardingTutorial
 import cl.gakuto.kizuna.ui.compose.overlay.OzAchievementToast
 import cl.gakuto.kizuna.ui.compose.overlay.OzInGameMenuContent
 import cl.gakuto.kizuna.ui.compose.overlay.OzInGameOverlayState
+import cl.gakuto.kizuna.ui.compose.screens.CatalogHubScreen
 import cl.gakuto.kizuna.ui.compose.screens.GameDetailScreen
 import cl.gakuto.kizuna.ui.compose.screens.HylianSettingsScreen
 import cl.gakuto.kizuna.ui.compose.screens.OzHomeScreen
@@ -37,6 +38,7 @@ import cl.gakuto.kizuna.ui.compose.screens.OzLibraryScreen
 import cl.gakuto.kizuna.ui.compose.screens.OzSearchAddScreen
 import cl.gakuto.kizuna.ui.compose.screens.SagaDetailScreen
 import cl.gakuto.kizuna.ui.compose.screens.SagasGalleryScreen
+import cl.gakuto.kizuna.ui.compose.screens.SmartListDetailScreen
 import cl.gakuto.kizuna.ui.compose.theme.LocalOzShellLayout
 import cl.gakuto.kizuna.ui.compose.theme.OzShellLayout
 import cl.gakuto.kizuna.ui.compose.theme.OzTheme
@@ -1445,5 +1447,84 @@ class OzUiCaptureTest {
         composeRule.mainClock.advanceTimeBy(400)
         composeRule.waitForIdle()
         composeRule.onRoot().captureRoboImage(captureFile("loading_screen_landscape"))
+    }
+
+    private fun renderCatalogHub(
+        captureName: String,
+        themeMode: AppThemeMode = AppThemeMode.DARK,
+        openTab: String? = null,
+    ) {
+        runBlocking {
+            withTimeoutOrNull(4_000L) {
+                viewModel.dynamicSmartLists.first { it.isNotEmpty() }
+            }
+        }
+        composeRule.setContent {
+            OzTheme(themeMode = themeMode, themePreset = AppThemePreset.CYBER_VAULT) {
+                CompositionLocalProvider(LocalOzShellLayout provides OzShellLayout.LANDSCAPE_HANDHELD) {
+                    CatalogHubScreen(
+                        viewModel = viewModel,
+                        onOpenGame = {},
+                        onPlayGame = {},
+                        onOpenCollection = {},
+                        onOpenSmartList = {},
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        if (openTab != null) {
+            composeRule.onAllNodesWithText(openTab)[0].performClick()
+            composeRule.waitForIdle()
+        }
+        composeRule.mainClock.advanceTimeBy(450)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile(captureName))
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
+    fun capture_catalog_hub_discover() {
+        renderCatalogHub("catalog_hub_discover", themeMode = AppThemeMode.DARK, openTab = null)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
+    fun capture_catalog_hub_consoles() {
+        renderCatalogHub("catalog_hub_consoles", themeMode = AppThemeMode.DARK, openTab = "Consolas")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
+    fun capture_catalog_hub_light() {
+        renderCatalogHub("catalog_hub_light", themeMode = AppThemeMode.LIGHT, openTab = "Consolas")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w915dp-h411dp-xxhdpi")
+    fun capture_smart_list_detail() {
+        val listId = runBlocking {
+            withTimeoutOrNull(4_000L) {
+                viewModel.dynamicSmartLists.first { it.isNotEmpty() }
+            }?.firstOrNull()?.id.orEmpty()
+        }
+        composeRule.setContent {
+            OzTheme(themeMode = AppThemeMode.DARK, themePreset = AppThemePreset.CYBER_VAULT) {
+                CompositionLocalProvider(LocalOzShellLayout provides OzShellLayout.LANDSCAPE_HANDHELD) {
+                    SmartListDetailScreen(
+                        viewModel = viewModel,
+                        listId = listId,
+                        onBack = {},
+                        onGame = {},
+                        onStartGame = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(450)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(captureFile("smart_list_detail"))
     }
 }
