@@ -17,6 +17,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -193,10 +201,34 @@ fun SagaLettersIntroOverlay(
     }
     val neonOutline = remember(accent) { Color(0xFFFF8A2B) }
 
+    val skipFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { skipFocus.requestFocus() }
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF05070D).copy(alpha = 0.94f))
+            .focusRequester(skipFocus)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && event.key in setOf(
+                        Key.ButtonA,
+                        Key.ButtonB,
+                        Key.ButtonStart,
+                        Key.Enter,
+                        Key.DirectionCenter,
+                        Key.Spacebar,
+                        Key.Escape,
+                        Key.Back,
+                    )
+                ) {
+                    onDone()
+                    true
+                } else {
+                    false
+                }
+            }
             .clickable(onClick = onDone),
         contentAlignment = Alignment.Center,
     ) {

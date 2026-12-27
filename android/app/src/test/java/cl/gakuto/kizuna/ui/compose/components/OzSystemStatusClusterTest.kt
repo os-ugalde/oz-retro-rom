@@ -46,10 +46,10 @@ class OzSystemStatusClusterTest {
     }
 
     @Test
-    fun landscapeHudPolicyMatchesModeMenuAndSelectKeysOnly() {
+    fun landscapeHudPolicyMatchesModeAndMenuKeysOnly() {
         assertTrue(OzLandscapeHudPolicy.isHudToggleKey(Key.ButtonMode))
         assertTrue(OzLandscapeHudPolicy.isHudToggleKey(Key.Menu))
-        assertTrue(OzLandscapeHudPolicy.isHudToggleKey(Key.ButtonSelect))
+        assertFalse(OzLandscapeHudPolicy.isHudToggleKey(Key.ButtonSelect))
         assertFalse(OzLandscapeHudPolicy.isHudToggleKey(Key.ButtonA))
         assertFalse(OzLandscapeHudPolicy.isHudToggleKey(Key.ButtonB))
         assertFalse(OzLandscapeHudPolicy.isHudToggleKey(Key.ButtonStart))

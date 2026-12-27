@@ -46,7 +46,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import cl.gakuto.kizuna.ui.compose.components.ozFocusHalo
+import cl.gakuto.kizuna.ui.compose.components.ozFocusProgress
+import cl.gakuto.kizuna.ui.compose.components.ozHudBorderBrush
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -109,6 +120,12 @@ fun OzSearchAddScreen(
     LaunchedEffect(Unit) {
         if (moodPicks.isEmpty()) viewModel.rollMoodPicks(GameMood.QUICK, 0)
     }
+    LaunchedEffect(focusCommand) {
+        if (focusCommand > 0) {
+            kotlinx.coroutines.delay(60)
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
 
     val romFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -156,12 +173,14 @@ fun OzSearchAddScreen(
             verticalArrangement = Arrangement.spacedBy(if (isLandscape) 10.dp else 14.dp),
         ) {
             if (isLandscape) {
-                // Sleek 44dp top action bar: Search + Import ROM + Filter + Full Catalog
+                // Landscape top action bar: 3 controls cleared past the floating status pill.
+                // "Actualizar catálogo" lives in Ajustes › MiNERVA.
                 item {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp),
+                            .height(44.dp)
+                            .padding(start = 118.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -175,13 +194,6 @@ fun OzSearchAddScreen(
                             modifier = Modifier.weight(1f),
                         )
                         OzHudButton(
-                            text = "Importar ROM",
-                            leadingVector = Icons.Rounded.FolderOpen,
-                            primary = true,
-                            compact = true,
-                            onClick = { romFolderPicker.launch(viewModel.preferences.globalRomTreeUri) },
-                        )
-                        OzHudButton(
                             text = "Catálogo y listas",
                             leadingVector = Icons.Rounded.AutoStories,
                             primary = false,
@@ -189,27 +201,12 @@ fun OzSearchAddScreen(
                             onClick = onOpenFullCatalog,
                         )
                         OzHudButton(
-                            text = "Actualizar catálogo",
-                            leadingVector = Icons.Rounded.Refresh,
-                            primary = false,
+                            text = "Importar ROM",
+                            leadingVector = Icons.Rounded.FolderOpen,
+                            primary = true,
                             compact = true,
-                            onClick = { viewModel.prepareCompleteCatalog() },
+                            onClick = { romFolderPicker.launch(viewModel.preferences.globalRomTreeUri) },
                         )
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (showPlatformRow) OzColors.AccentPrimary.copy(alpha = 0.20f) else OzColors.Surface)
-                                .clickable { showPlatformRow = !showPlatformRow },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FilterList,
-                                contentDescription = "Filtrar plataformas",
-                                tint = if (showPlatformRow) OzColors.AccentPrimary else OzColors.TextSecondary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
                     }
                 }
             } else {
@@ -399,9 +396,14 @@ fun OzSearchAddScreen(
                                     Text("RECOMENDADOS PARA TI", style = OzTypography.section.copy(fontSize = 13.5.sp), color = OzColors.AccentPrimary)
                                     OzHudTag(text = "CURADO", accent = OzColors.AccentSecondary)
                                 }
+                                var changeFocused by remember { mutableStateOf(false) }
+                                val changeShape = remember { RoundedCornerShape(7.dp) }
                                 Row(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(7.dp))
+                                        .ozFocusHalo(ozFocusProgress(changeFocused), corner = 7.dp, scale = 1.05f, lift = 1.dp, glow = 8.dp)
+                                        .clip(changeShape)
+                                        .then(if (changeFocused) Modifier.border(1.4.dp, ozHudBorderBrush(0.95f), changeShape) else Modifier)
+                                        .onFocusChanged { changeFocused = it.isFocused }
                                         .clickable {
                                             moodRollOffset += 1
                                             val mood = GameMood.entries[moodRollOffset % GameMood.entries.size]
@@ -498,7 +500,22 @@ private fun SearchHorizontalRow(
     onActionClick: () -> Unit,
     onToggleFav: (() -> Unit)? = null,
 ) {
-    OzHudCard(cut = 10.dp) {
+    var focused by remember { mutableStateOf(false) }
+    OzHudCard(
+        cut = 10.dp,
+        focused = focused,
+        modifier = Modifier
+            .ozFocusHalo(ozFocusProgress(focused), corner = 10.dp, scale = 1.015f, lift = 1.dp, glow = 8.dp)
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && event.key == Key.ButtonStart) {
+                    onActionClick()
+                    true
+                } else {
+                    false
+                }
+            }
+            .onFocusChanged { focused = it.isFocused },
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -542,6 +559,7 @@ private fun SearchHorizontalRow(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(RoundedCornerShape(8.dp))
+                        .focusProperties { canFocus = false }
                         .clickable(onClick = onToggleFav),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -558,6 +576,7 @@ private fun SearchHorizontalRow(
                     .size(34.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(OzColors.AccentPrimary.copy(alpha = 0.16f))
+                    .focusProperties { canFocus = false }
                     .clickable(onClick = onActionClick),
                 contentAlignment = Alignment.Center,
             ) {

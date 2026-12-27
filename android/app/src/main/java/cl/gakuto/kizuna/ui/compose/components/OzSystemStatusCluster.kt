@@ -91,17 +91,17 @@ object OzSystemStatusFormatter {
     }
 }
 
-/** What brought the landscape bar up: a touch / Select, or an L1/R1 section change. */
+/** What brought the landscape bar up: a touch / Mode / Menu, or an L1/R1 section change. */
 enum class OzHudTrigger { TOUCH, SHOULDER }
 
 /** Pure-Kotlin key policy for toggling the auto-hidden landscape console HUD. */
 object OzLandscapeHudPolicy {
     fun isHudToggleKey(key: Key): Boolean =
-        key == Key.ButtonMode || key == Key.Menu || key == Key.ButtonSelect
+        key == Key.ButtonMode || key == Key.Menu
 
     /**
      * How long the landscape bar stays after it appears: a quick glance when L1/R1 brought it
-     * up (it's just showing where you moved), longer when opened on purpose by touch or Select.
+     * up (it's just showing where you moved), longer when opened on purpose by touch or Mode/Menu.
      */
     fun autoHideDelayMs(trigger: OzHudTrigger): Long = when (trigger) {
         OzHudTrigger.SHOULDER -> 1_500L

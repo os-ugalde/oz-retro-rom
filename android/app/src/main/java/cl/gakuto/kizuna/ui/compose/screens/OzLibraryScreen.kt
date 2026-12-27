@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -104,8 +105,9 @@ private val LIBRARY_SECTIONS = listOf(
     LibrarySection.DOWNLOADED,
     LibrarySection.PLATFORM,
 )
+private val LIBRARY_SECTIONS_LANDSCAPE = LIBRARY_SECTIONS.filter { it != LibrarySection.PLATFORM }
 
-private val LIBRARY_SECTION_SHORT_LABELS = listOf("Todos", "Favoritos", "Recientes", "En bóveda", "Consolas")
+private val LIBRARY_SECTION_SHORT_LABELS = listOf("Todos", "Favoritos", "Recientes", "En bóveda")
 private val LIBRARY_SECTION_PORTRAIT_LABELS = listOf("Todos", "Favoritos", "Recientes", "En bóveda", "Consolas")
 
 private val LIBRARY_SORT_OPTIONS = listOf(
@@ -224,14 +226,16 @@ fun OzLibraryScreen(
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
 
-    val selectedSectionIndex = LIBRARY_SECTIONS.indexOf(section).coerceAtLeast(0)
+    val isLandscape = shellLayout == OzShellLayout.LANDSCAPE_HANDHELD
+    val activeSections = if (isLandscape) LIBRARY_SECTIONS_LANDSCAPE else LIBRARY_SECTIONS
+    val selectedSectionIndex = activeSections.indexOf(section).coerceAtLeast(0)
     // Only consoles that really have games in the vault, with their count.
     val librarySystemCounts by viewModel.librarySystemCounts.collectAsStateWithLifecycle()
     val consoleChips = remember(librarySystemCounts) { librarySystemCounts.filter { it.count > 0 } }
-    val isLandscape = shellLayout == OzShellLayout.LANDSCAPE_HANDHELD
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
     val targetFocusRequester = remember { FocusRequester() }
+    var restoredInitialFocus by remember { mutableStateOf(false) }
 
     val visibleIds = List(games.itemCount) { idx -> games.peek(idx)?.id }
     val targetFocusIndex = resolveLibraryFocusTargetIndex(
@@ -241,9 +245,9 @@ fun OzLibraryScreen(
     )
 
     val shiftSection: (Int) -> Unit = { delta ->
-        val next = nextLibrarySectionIndex(selectedSectionIndex, delta, LIBRARY_SECTIONS.size)
+        val next = nextLibrarySectionIndex(selectedSectionIndex, delta, activeSections.size)
         if (next != selectedSectionIndex) {
-            viewModel.setLibrarySection(LIBRARY_SECTIONS[next])
+            viewModel.setLibrarySection(activeSections[next])
         }
     }
     val currentShiftSection by androidx.compose.runtime.rememberUpdatedState(shiftSection)
@@ -257,9 +261,11 @@ fun OzLibraryScreen(
         }
     }
 
-    LaunchedEffect(isGridView, games.itemCount, section, activePlatform) {
+    // Restore focus only once when entering Library or returning from GameDetail — never steal focus on filter clicks.
+    LaunchedEffect(isGridView, games.itemCount) {
         val searchActive = cl.gakuto.kizuna.ui.compose.components.GamepadImeGuard.searchFieldFocused || query.isNotBlank()
-        if (!searchActive && games.itemCount > 0 && targetFocusIndex in 0 until games.itemCount) {
+        if (!restoredInitialFocus && !searchActive && games.itemCount > 0 && targetFocusIndex in 0 until games.itemCount) {
+            restoredInitialFocus = true
             if (isGridView) {
                 runCatching { gridState.scrollToItem(targetFocusIndex) }
             } else {
@@ -276,11 +282,11 @@ fun OzLibraryScreen(
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
                     when (event.key) {
-                        Key.ButtonL2, Key.ButtonL1 -> {
+                        Key.ButtonL2 -> {
                             shiftSection(-1)
                             true
                         }
-                        Key.ButtonR2, Key.ButtonR1 -> {
+                        Key.ButtonR2 -> {
                             shiftSection(+1)
                             true
                         }
@@ -290,22 +296,22 @@ fun OzLibraryScreen(
                     false
                 }
             }
-            .padding(top = if (isLandscape) 4.dp else 6.dp),
+            .padding(top = if (isLandscape) 10.dp else 6.dp),
     ) {
         if (isLandscape) {
-            // LANDSCAPE_HANDHELD: 2 compact rows (~72dp total), no "OZ LIBRARY" title (rail shows active tab)
+            // LANDSCAPE_HANDHELD: 2 compact rows, cleared past the floating status pill (start = 128.dp).
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 38.dp)
-                    .padding(horizontal = 12.dp),
+                    .padding(start = 128.dp, end = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OzHudSegmentedBar(
                     items = LIBRARY_SECTION_SHORT_LABELS,
                     selectedIndex = selectedSectionIndex,
-                    onSelect = { idx -> viewModel.setLibrarySection(LIBRARY_SECTIONS[idx]) },
+                    onSelect = { idx -> viewModel.setLibrarySection(activeSections[idx]) },
                     scrollable = true,
                     compact = true,
                     modifier = Modifier.weight(1.45f),
@@ -318,29 +324,22 @@ fun OzLibraryScreen(
                     onClear = { viewModel.setLibraryQuery("") },
                     modifier = Modifier
                         .weight(0.85f)
-                        .widthIn(min = 120.dp),
+                        .widthIn(min = 110.dp),
                 )
-                OzSortIconButton(
-                    expanded = showSortMenu,
-                    onExpandedChange = { showSortMenu = it },
-                    onSelectSort = viewModel::setLibrarySort,
-                    size = 34.dp,
-                )
-                OzGridListToggle(
+                OzLibraryConsolidatedOptionsButton(
+                    expanded = showOverflowMenu,
+                    onExpandedChange = { showOverflowMenu = it },
                     isGridView = isGridView,
-                    onToggle = { next ->
+                    onToggleGridView = { next ->
                         isGridView = next
                         LibraryFocusMemory.lastIsGridView = next
                     },
-                    height = 34.dp,
-                )
-                OzLibraryOverflowButton(
-                    expanded = showOverflowMenu,
-                    onExpandedChange = { showOverflowMenu = it },
+                    currentSort = sort,
+                    onSelectSort = viewModel::setLibrarySort,
                     onSyncArtwork = viewModel::syncAllArtwork,
                     onPrepareCatalog = viewModel::prepareCompleteCatalog,
                     onOpenSettings = onOpenSettings,
-                    size = 34.dp,
+                    height = 34.dp,
                 )
             }
 
@@ -806,6 +805,102 @@ private fun OzSortDropdownMenu(
 }
 
 @Composable
+private fun OzLibraryConsolidatedOptionsButton(
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    isGridView: Boolean,
+    onToggleGridView: (Boolean) -> Unit,
+    currentSort: CatalogSort,
+    onSelectSort: (CatalogSort) -> Unit,
+    onSyncArtwork: () -> Unit,
+    onPrepareCatalog: () -> Unit,
+    onOpenSettings: () -> Unit,
+    height: Dp,
+) {
+    val btnShape = remember { RoundedCornerShape(8.dp) }
+    var focused by remember { mutableStateOf(false) }
+    val active = expanded || focused
+    Box {
+        Row(
+            modifier = Modifier
+                .heightIn(min = maxOf(height, 34.dp))
+                .clip(btnShape)
+                .background(if (active) OzColors.AccentPrimary.copy(alpha = 0.2f) else OzColors.Surface)
+                .then(if (active) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), btnShape) else Modifier)
+                .onFocusChanged { focused = it.isFocused }
+                .clickable { onExpandedChange(true) }
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            OzSortVectorGlyph(tint = OzColors.AccentPrimary, modifier = Modifier.size(13.dp))
+            Text(
+                text = "Ordenar / Vista",
+                style = OzTypography.meta.copy(fontSize = 11.sp),
+                color = OzColors.TextPrimary,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { onExpandedChange(false) },
+            containerColor = OzColors.SurfaceElevated,
+        ) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        if (isGridView) "Cambiar a vista Lista" else "Cambiar a vista Cuadrícula",
+                        style = OzTypography.body,
+                        color = OzColors.AccentPrimary,
+                    )
+                },
+                onClick = {
+                    onExpandedChange(false)
+                    onToggleGridView(!isGridView)
+                },
+            )
+            LIBRARY_SORT_OPTIONS.forEach { opt ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (opt == currentSort) "✓ ${opt.label}" else opt.label,
+                            style = OzTypography.body,
+                            color = if (opt == currentSort) OzColors.AccentPrimary else OzColors.TextPrimary,
+                        )
+                    },
+                    onClick = {
+                        onExpandedChange(false)
+                        onSelectSort(opt)
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text("Sincronizar carátulas", style = OzTypography.body, color = OzColors.TextSecondary) },
+                onClick = {
+                    onExpandedChange(false)
+                    onSyncArtwork()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Escanear catálogo", style = OzTypography.body, color = OzColors.TextSecondary) },
+                onClick = {
+                    onExpandedChange(false)
+                    onPrepareCatalog()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Abrir Ajustes", style = OzTypography.body, color = OzColors.TextSecondary) },
+                onClick = {
+                    onExpandedChange(false)
+                    onOpenSettings()
+                },
+            )
+        }
+    }
+}
+
+@Composable
 private fun OzLibraryOverflowButton(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
@@ -999,6 +1094,14 @@ private fun OzLibraryListRow(
         cut = 8.dp,
         focused = focused,
         modifier = modifier
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && event.key == Key.ButtonStart) {
+                    onMore()
+                    true
+                } else {
+                    false
+                }
+            }
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable(onClick = onOpen),
@@ -1049,6 +1152,7 @@ private fun OzLibraryListRow(
                 modifier = Modifier
                     .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(OzChamferShape(5.dp))
+                    .focusProperties { canFocus = false }
                     .clickable(onClick = onToggleFavorite),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1063,6 +1167,7 @@ private fun OzLibraryListRow(
                 modifier = Modifier
                     .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(OzChamferShape(5.dp))
+                    .focusProperties { canFocus = false }
                     .clickable(onClick = onMore),
                 contentAlignment = Alignment.Center,
             ) {

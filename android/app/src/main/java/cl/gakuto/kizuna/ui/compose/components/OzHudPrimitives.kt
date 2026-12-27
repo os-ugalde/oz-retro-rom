@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -636,6 +637,7 @@ fun OzHudToggle(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    focusable: Boolean = true,
 ) {
     val trackShape = remember { RoundedCornerShape(999.dp) }
     val knobSize = 20.dp
@@ -657,7 +659,8 @@ fun OzHudToggle(
             .alpha(if (enabled) 1f else 0.45f)
             .clip(trackShape)
             .background(trackColor)
-            .focusable(enabled = enabled)
+            .focusProperties { canFocus = focusable && enabled }
+            .then(if (focusable) Modifier.focusable(enabled = enabled) else Modifier)
             .toggleable(
                 value = checked,
                 enabled = enabled,
@@ -682,6 +685,7 @@ fun OzHudSectionHeader(
     title: String,
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
+    actionFocusable: Boolean = true,
     onAction: (() -> Unit)? = null,
 ) {
     Row(
@@ -717,6 +721,7 @@ fun OzHudSectionHeader(
                         if (OzColors.isLightTheme) OzColors.LightLilacWash.copy(alpha = 0.65f)
                         else OzColors.SurfaceElevated.copy(alpha = 0.65f),
                     )
+                    .then(if (!actionFocusable) Modifier.focusProperties { canFocus = false } else Modifier)
                     .clickable(onClick = onAction)
                     .padding(horizontal = 9.dp, vertical = 4.dp),
             )

@@ -86,7 +86,12 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import cl.gakuto.kizuna.ui.compose.components.ozFocusHalo
+import cl.gakuto.kizuna.ui.compose.components.ozFocusProgress
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -581,7 +586,7 @@ fun GameDetailScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        OzBackPill(onClick = onBack)
+                        OzBackPill(onClick = onBack, focusable = false)
                         OzHudTag(text = consoleVisual.shortLabel, accent = consoleVisual.accent)
                     }
                     Box(
@@ -632,6 +637,22 @@ fun GameDetailScreen(
                 // L2/R2 switch tabs because L1/R1 are the app-wide section switches.
                 var detailTab by androidx.compose.runtime.saveable.rememberSaveable(currentGame.id) { mutableStateOf(0) }
                 val detailTabs = listOf("Jugar", "Info", "Logros", "Opciones")
+                val playCtaFocus = remember { FocusRequester() }
+                val infoFocus = remember { FocusRequester() }
+                val achievementsFocus = remember { FocusRequester() }
+                val optionsFocus = remember { FocusRequester() }
+                val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current.inputMode
+                LaunchedEffect(detailTab, inputMode) {
+                    if (inputMode == androidx.compose.ui.input.InputMode.Keyboard) {
+                        kotlinx.coroutines.delay(90)
+                        when (detailTab) {
+                            0 -> runCatching { playCtaFocus.requestFocus() }
+                            1 -> runCatching { infoFocus.requestFocus() }
+                            2 -> runCatching { achievementsFocus.requestFocus() }
+                            else -> runCatching { optionsFocus.requestFocus() }
+                        }
+                    }
+                }
                 Column(
                     modifier = Modifier
                         .weight(0.68f)
@@ -683,7 +704,9 @@ fun GameDetailScreen(
                                         leadingVector = Icons.Rounded.PlayArrow,
                                         primary = true,
                                         onClick = { launchGame(false, patchedRom?.path) },
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .focusRequester(playCtaFocus),
                                     )
                                 }
                                 if (activeDownload != null && (activeDownload.active || activeDownload.error != null)) {
@@ -698,7 +721,9 @@ fun GameDetailScreen(
                                         leadingVector = Icons.Rounded.PlayArrow,
                                         primary = patchedRom == null,
                                         onClick = { triggerDownloadOrPlay(false) },
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .then(if (patchedRom == null) Modifier.focusRequester(playCtaFocus) else Modifier),
                                     )
                                 } else {
                                     Row(
@@ -710,7 +735,9 @@ fun GameDetailScreen(
                                             leadingVector = Icons.Rounded.PlayArrow,
                                             primary = true,
                                             onClick = { triggerDownloadOrPlay(false) },
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .then(if (patchedRom == null) Modifier.focusRequester(playCtaFocus) else Modifier),
                                         )
                                         OzHudButton(
                                             text = "Solo descargar",
@@ -721,29 +748,24 @@ fun GameDetailScreen(
                                         )
                                     }
                                 }
-                                GameSecondaryActionsRow(
-                                    hasLocal = hasLocal,
-                                    isFavorite = isFavorite,
-                                    group = DetailActionGroup.PLAY,
-                                    activeShaderShortLabel = remember(currentGame.id, currentGame.systemId, videoProfileRev) {
-                                        viewModel.preferences.resolveVideoProfile(currentGame.id, currentGame.systemId).shaderShortLabel
-                                    },
-                                    onOpenVideoPreset = { showVideoPresetDialog = true },
-                                    onDownloadOnly = { triggerDownloadOrPlay(true) },
-                                    onSearchTranslation = { showTranslateDialog = true },
-                                    onOpenFtp = {
-                                        usePatchedForFtp = patchedRom != null
-                                        showFtpDialog = true
-                                    },
-                                    onToggleFavorite = { viewModel.toggleFavorite(currentGame.id) },
-                                    onDeleteLocal = { showDeleteConfirmDialog = true },
+                                DetailActionChip(
+                                    icon = Icons.Rounded.Tune,
+                                    label = "Shader: ${remember(currentGame.id, currentGame.systemId, videoProfileRev) { viewModel.preferences.resolveVideoProfile(currentGame.id, currentGame.systemId).shaderShortLabel }}",
+                                    tint = OzColors.AccentPrimary,
+                                    onClick = { showVideoPresetDialog = true },
                                 )
                                 if (sagaRef != null) {
                                     SagaLinkBanner(sagaRef = sagaRef, saga = sagaSnapshot, gameId = currentGame.id, onClick = { onOpenSaga(sagaRef.id) })
                                 }
                             }
                             // Long text may exceed one screen: this tab scrolls inside itself, never the whole screen.
-                            1 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            1 -> Column(
+                                Modifier
+                                    .fillMaxSize()
+                                    .focusRequester(infoFocus)
+                                    .focusable()
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
                                 GameHookSynopsisSection(
                                     game = currentGame,
                                     displayTitle = displayTitle,
@@ -754,6 +776,7 @@ fun GameDetailScreen(
                                 progress = raProgress,
                                 accent = consoleVisual.accent,
                                 scrollable = true,
+                                firstItemFocus = achievementsFocus,
                             )
                             else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
@@ -765,6 +788,8 @@ fun GameDetailScreen(
                                     hasLocal = hasLocal,
                                     isFavorite = isFavorite,
                                     group = DetailActionGroup.MANAGE,
+                                    includeFavoriteAndLanguageInManage = true,
+                                    firstItemFocus = optionsFocus,
                                     onDownloadOnly = { triggerDownloadOrPlay(true) },
                                     onSearchTranslation = { showTranslateDialog = true },
                                     onOpenFtp = {
@@ -792,7 +817,7 @@ fun GameDetailScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        OzBackPill(onClick = onBack)
+                        OzBackPill(onClick = onBack, focusable = false)
                         OzHudTag(text = consoleVisual.shortLabel, accent = consoleVisual.accent)
                     }
                 }
@@ -929,6 +954,7 @@ private fun RetroAchievementsPanel(
     progress: RaGameProgress?,
     accent: Color,
     scrollable: Boolean,
+    firstItemFocus: FocusRequester? = null,
 ) {
     val shape = remember { RoundedCornerShape(14.dp) }
     var selectedAchievementId by remember { mutableStateOf<String?>(null) }
@@ -1018,12 +1044,13 @@ private fun RetroAchievementsPanel(
                 val visibleList = remember(unlocked, locked) {
                     if (scrollable) unlocked + locked else (unlocked + locked).take(12)
                 }
-                visibleList.forEach { ach ->
+                visibleList.forEachIndexed { idx, ach ->
                     RaAchievementInteractiveCard(
                         achievement = ach,
                         accent = accent,
                         expanded = selectedAchievementId == ach.id,
                         context = context,
+                        modifier = if (idx == 0 && firstItemFocus != null) Modifier.focusRequester(firstItemFocus) else Modifier,
                         onClick = {
                             selectedAchievementId = if (selectedAchievementId == ach.id) null else ach.id
                         },
@@ -1040,25 +1067,30 @@ private fun RaAchievementInteractiveCard(
     accent: Color,
     expanded: Boolean,
     context: Context,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val cardShape = remember { RoundedCornerShape(11.dp) }
+    var focused by remember { mutableStateOf(false) }
     val borderColor = when {
+        focused -> accent.copy(alpha = 0.95f)
         expanded -> accent.copy(alpha = 0.85f)
         achievement.isUnlocked -> OzColors.Positive.copy(alpha = 0.45f)
         else -> OzColors.TextSecondary.copy(alpha = 0.2f)
     }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .ozFocusHalo(ozFocusProgress(focused), corner = 11.dp, scale = 1.02f, lift = 1.dp, glow = 8.dp)
             .clip(cardShape)
             .background(
                 if (achievement.isUnlocked) OzColors.Surface.copy(alpha = 0.85f)
                 else OzColors.Surface.copy(alpha = 0.45f),
             )
             .then(
-                if (expanded) Modifier.border(1.2.dp, accent.copy(alpha = 0.85f), cardShape) else Modifier,
+                if (expanded || focused) Modifier.border(if (focused) 1.5.dp else 1.2.dp, borderColor, cardShape) else Modifier,
             )
+            .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .animateContentSize()
             .padding(10.dp),
@@ -1119,7 +1151,7 @@ private fun RaAchievementInteractiveCard(
 }
 
 @Composable
-private fun OzBackPill(onClick: () -> Unit) {
+private fun OzBackPill(onClick: () -> Unit, focusable: Boolean = true) {
     val shape = remember { RoundedCornerShape(10.dp) }
     var focused by remember { mutableStateOf(false) }
     Row(
@@ -1127,6 +1159,7 @@ private fun OzBackPill(onClick: () -> Unit) {
             .clip(shape)
             .background(OzColors.SurfaceElevated.copy(alpha = 0.86f))
             .then(if (focused) Modifier.border(1.2.dp, ozHudBorderBrush(0.95f), shape) else Modifier)
+            .focusProperties { canFocus = focusable }
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),
@@ -1446,6 +1479,8 @@ private fun GameSecondaryActionsRow(
     onOpenFtp: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDeleteLocal: () -> Unit,
+    includeFavoriteAndLanguageInManage: Boolean = false,
+    firstItemFocus: FocusRequester? = null,
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1453,10 +1488,20 @@ private fun GameSecondaryActionsRow(
     ) {
         val showPlay = group != DetailActionGroup.MANAGE
         val showManage = group != DetailActionGroup.PLAY
+        val showFavAndLang = showPlay || (showManage && includeFavoriteAndLanguageInManage)
+        var usedFirstFocus = false
+        fun nextFocusMod(): Modifier {
+            if (!usedFirstFocus && firstItemFocus != null) {
+                usedFirstFocus = true
+                return Modifier.focusRequester(firstItemFocus)
+            }
+            return Modifier
+        }
         if (showPlay) DetailActionChip(
             icon = androidx.compose.material.icons.Icons.Rounded.Tune,
             label = "Shader: $activeShaderShortLabel",
             tint = OzColors.AccentPrimary,
+            modifier = nextFocusMod(),
             onClick = onOpenVideoPreset,
         )
         if (showManage && !hasLocal) {
@@ -1464,25 +1509,29 @@ private fun GameSecondaryActionsRow(
                 icon = Icons.Rounded.Download,
                 label = "Solo descargar",
                 tint = OzColors.AccentPrimary,
+                modifier = nextFocusMod(),
                 onClick = onDownloadOnly,
             )
         }
-        if (showPlay) DetailActionChip(
+        if (showFavAndLang) DetailActionChip(
             icon = Icons.Rounded.Translate,
             label = LocalOzStrings.current.playInYourLanguage,
             tint = OzColors.AccentPrimary,
+            modifier = nextFocusMod(),
             onClick = onSearchTranslation,
         )
-        if (showPlay) DetailActionChip(
+        if (showFavAndLang) DetailActionChip(
             icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
             label = if (isFavorite) "Favorito" else "Añadir a fav",
             tint = if (isFavorite) OzColors.AccentSecondary else OzColors.TextSecondary,
+            modifier = nextFocusMod(),
             onClick = onToggleFavorite,
         )
         if (showManage) DetailActionChip(
             icon = Icons.Rounded.CloudUpload,
             label = "Enviar FTP",
             tint = OzColors.AccentPrimary,
+            modifier = nextFocusMod(),
             onClick = onOpenFtp,
         )
         if (showManage && hasLocal) {
@@ -1490,6 +1539,7 @@ private fun GameSecondaryActionsRow(
                 icon = Icons.Rounded.DeleteOutline,
                 label = "Borrar ROM",
                 tint = OzColors.Error,
+                modifier = nextFocusMod(),
                 onClick = onDeleteLocal,
             )
         }
@@ -1504,12 +1554,13 @@ private fun DetailActionChip(
     icon: ImageVector,
     label: String,
     tint: Color,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val shape = remember { RoundedCornerShape(9.dp) }
     var focused by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .clip(shape)
             .background(OzColors.SurfaceElevated.copy(alpha = 0.86f))
             .then(if (focused) Modifier.border(1.2.dp, ozHudBorderBrush(0.95f), shape) else Modifier)

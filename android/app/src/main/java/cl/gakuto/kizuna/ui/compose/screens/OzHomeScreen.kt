@@ -48,6 +48,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import cl.gakuto.kizuna.ui.compose.components.ozFocusProgress
 import cl.gakuto.kizuna.ui.compose.components.ozFocusHalo
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
@@ -146,7 +147,21 @@ fun OzHomeScreen(
         var activeTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
         val tabLabels = remember { listOf("Destacado", "Continuar", "Consolas") }
         val heroFocus = remember { FocusRequester() }
+        val continueTabFocus = remember { FocusRequester() }
+        val consolesTabFocus = remember { FocusRequester() }
         var homeHasFocus by remember { mutableStateOf(false) }
+        val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current.inputMode
+        androidx.compose.runtime.LaunchedEffect(activeTab, inputMode) {
+            if (inputMode == androidx.compose.ui.input.InputMode.Keyboard) {
+                kotlinx.coroutines.delay(100)
+                val target = when (activeTab) {
+                    0 -> heroFocus
+                    1 -> continueTabFocus
+                    else -> consolesTabFocus
+                }
+                runCatching { target.requestFocus() }
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -209,15 +224,6 @@ fun OzHomeScreen(
                                 onSearch = onOpenSearch,
                                 continueFocus = heroFocus,
                             )
-                            // With a gamepad (non-touch mode) and nothing focused yet, start on "Continuar";
-                            // D-pad down reaches the row. Touch users are left alone.
-                            val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current.inputMode
-                            androidx.compose.runtime.LaunchedEffect(inputMode) {
-                                if (inputMode == androidx.compose.ui.input.InputMode.Keyboard && !homeHasFocus) {
-                                    kotlinx.coroutines.delay(120)
-                                    runCatching { heroFocus.requestFocus() }
-                                }
-                            }
                             val quickPool = if (recentShelf.isNotEmpty()) recentShelf.take(10) else recommendedPool
                             if (quickPool.isNotEmpty()) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                                 OzHomeCarousel(
@@ -254,6 +260,7 @@ fun OzHomeScreen(
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 onViewAll = { onOpenLibraryPlatform("") },
                                 showFocusHint = true,
+                                firstCardFocus = continueTabFocus,
                             )
                         } else {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -262,29 +269,33 @@ fun OzHomeScreen(
                         }
                     }
                     else -> {
+                        // Compact 2-row layout in Landscape (411dp): no verticalScroll.
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
                                 .padding(horizontal = horizontalPad),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             if (yourSagas.isNotEmpty()) {
                                 OzHudSectionHeader(
                                     title = "Tus sagas",
                                     actionLabel = "Ver todas",
+                                    actionFocusable = false,
                                     onAction = onOpenExplore,
                                 )
                                 LazyRow(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     contentPadding = PaddingValues(vertical = OZ_HOME_FOCUS_ROOM, horizontal = 4.dp),
                                 ) {
-                                    items(yourSagas, key = { "your-saga-${it.id}" }) { saga ->
+                                    items(yourSagas.size, key = { "your-saga-${yourSagas[it].id}" }) { idx ->
+                                        val saga = yourSagas[idx]
                                         SagaBannerCard(
                                             saga = saga,
                                             onClick = { onOpenSaga(saga.id) },
                                             compact = true,
-                                            modifier = Modifier.width(236.dp),
+                                            modifier = Modifier
+                                                .width(236.dp)
+                                                .then(if (idx == 0) Modifier.focusRequester(consolesTabFocus) else Modifier),
                                         )
                                     }
                                 }
@@ -292,12 +303,14 @@ fun OzHomeScreen(
                             OzHudSectionHeader(
                                 title = "Consolas y colecciones",
                                 actionLabel = "Explorar Sagas",
+                                actionFocusable = false,
                                 onAction = onOpenExplore,
                             )
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                items(platformSystems, key = { it.systemId }) { sys ->
+                                items(platformSystems.size, key = { platformSystems[it].systemId }) { idx ->
+                                    val sys = platformSystems[idx]
                                     val meta = ConsolePalette.forSystem(sys.systemId, isLightTheme = OzColors.isLightTheme)
                                     OzHudChip(
                                         label = "${meta.shortLabel} · ${sys.count}",
@@ -305,23 +318,9 @@ fun OzHomeScreen(
                                         compact = false,
                                         accent = meta.accent,
                                         onClick = { onOpenLibraryPlatform(sys.systemId) },
+                                        modifier = if (yourSagas.isEmpty() && idx == 0) Modifier.focusRequester(consolesTabFocus) else Modifier,
                                     )
                                 }
-                            }
-                            if (recommendedPool.isNotEmpty()) {
-                                OzHomeCarousel(
-                                    title = if (favorites.isNotEmpty()) "Favoritos" else "En tu bóveda",
-                                    games = recommendedPool,
-                                    favoriteIds = favoriteIds,
-                                    preferences = viewModel.preferences,
-                                    artworkSyncVersion = artworkSyncVersion,
-                                    cardWidth = cardWidth,
-                                    horizontalPad = 0.dp,
-                                    onOpen = onOpenGame,
-                                    onStart = onStartGameMenu,
-                                    onToggleFavorite = viewModel::toggleFavorite,
-                                    onViewAll = { onOpenLibraryPlatform("") },
-                                )
                             }
                         }
                     }
@@ -602,11 +601,13 @@ private fun OzHomeHeroBanner(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Crisp 3:4 full-bleed cover thumbnail with clean 10.dp rounded corners (zero wireframe border)
+            // In Landscape D-pad navigation, keep Hero to a single focus stop ("Continuar").
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
                     .aspectRatio(OZ_IMMERSIVE_COVER_ASPECT_RATIO)
                     .clip(thumbShape)
+                    .then(if (isLandscape) Modifier.focusProperties { canFocus = false } else Modifier)
                     .clickable { onOpenGame(game) },
             ) {
                 OzCoverImage(
@@ -680,10 +681,19 @@ private fun OzHomeHeroBanner(
                         modifier = (if (isLandscape || isDesktop) Modifier.width(180.dp) else Modifier.weight(1f))
                             .then(if (continueFocus != null) Modifier.focusRequester(continueFocus) else Modifier),
                     )
-                    OzHeroOverflowButton(
-                        size = 48.dp,
-                        onClick = { onMoreActions(game) },
-                    )
+                    if (isLandscape) {
+                        Text(
+                            text = "START · Opciones",
+                            style = OzTypography.meta.copy(fontSize = 10.sp),
+                            color = OzColors.TextSecondary.copy(alpha = 0.8f),
+                            maxLines = 1,
+                        )
+                    } else {
+                        OzHeroOverflowButton(
+                            size = 48.dp,
+                            onClick = { onMoreActions(game) },
+                        )
+                    }
                 }
             }
         }
@@ -737,7 +747,9 @@ private fun OzHomeCarousel(
     onToggleFavorite: (String) -> Unit,
     onViewAll: () -> Unit,
     showFocusHint: Boolean = false,
+    firstCardFocus: FocusRequester? = null,
 ) {
+    val isLandscape = LocalOzShellLayout.current == OzShellLayout.LANDSCAPE_HANDHELD
     // Which card holds the gamepad focus, so the rest of the row can step back.
     var rowHasFocus by remember { mutableStateOf(false) }
     var focusedId by remember { mutableStateOf<String?>(null) }
@@ -745,6 +757,7 @@ private fun OzHomeCarousel(
         OzHudSectionHeader(
             title = title,
             actionLabel = "Ver todo",
+            actionFocusable = !isLandscape,
             onAction = onViewAll,
             modifier = Modifier.padding(horizontal = horizontalPad),
         )
@@ -760,7 +773,8 @@ private fun OzHomeCarousel(
                 contentPadding = PaddingValues(horizontal = horizontalPad, vertical = OZ_HOME_FOCUS_ROOM),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(games, key = { it.id }) { game ->
+                items(games.size, key = { games[it].id }) { idx ->
+                    val game = games[idx]
                     HylianGameCard(
                         game = game,
                         preferences = preferences,
@@ -772,7 +786,9 @@ private fun OzHomeCarousel(
                         showFocusHint = showFocusHint,
                         onOpen = { onOpen(game.id) },
                         onStart = { onStart(game) },
-                        modifier = Modifier.width(cardWidth),
+                        modifier = Modifier
+                            .width(cardWidth)
+                            .then(if (idx == 0 && firstCardFocus != null) Modifier.focusRequester(firstCardFocus) else Modifier),
                     )
                 }
             }

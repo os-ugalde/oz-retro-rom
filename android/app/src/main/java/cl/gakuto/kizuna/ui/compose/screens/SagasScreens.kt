@@ -77,12 +77,16 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import cl.gakuto.kizuna.ui.compose.components.ozFocusProgress
 import cl.gakuto.kizuna.ui.compose.components.ozFocusHalo
+import cl.gakuto.kizuna.ui.compose.components.ozHudBorderBrush
 import cl.gakuto.kizuna.ui.compose.components.ozPlasticCase
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.graphics.Brush
@@ -274,9 +278,11 @@ fun SagasGalleryScreen(
                 SagaScopeRow(scope = scope, onSelect = { scope = it })
                 Spacer(Modifier.height(8.dp))
             } else {
-                // Handheld landscape: single compact filter bar so sagas banners get maximum visual space
+                // Handheld landscape: single compact filter bar cleared past the floating status pill
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 118.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -925,6 +931,7 @@ fun SagaDetailScreen(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var onlyOwned by remember(sagaId) { mutableStateOf(false) }
     var ftpTargetGame by remember { mutableStateOf<GameEntity?>(null) }
+    var contextMenuEntry by remember { mutableStateOf<SagaEntryItem?>(null) }
 
     androidx.compose.runtime.LaunchedEffect(sagaId) {
         viewModel.clearSagaAudit()
@@ -1017,6 +1024,52 @@ fun SagaDetailScreen(
         }
     }
 
+    contextMenuEntry?.let { entry ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { contextMenuEntry = null },
+            containerColor = OzColors.SurfaceElevated,
+            title = { Text(entry.title, style = OzTypography.section, color = OzColors.TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (entry.localOwned) {
+                        OzHudButton(
+                            text = "Jugar ahora",
+                            primary = true,
+                            onClick = { contextMenuEntry = null; playEntryNow(entry) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        OzHudButton(
+                            text = "Colorear en bóveda",
+                            primary = true,
+                            onClick = { contextMenuEntry = null; downloadEntryInPlace(entry, false) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    OzHudButton(
+                        text = "Ver ficha",
+                        primary = false,
+                        onClick = { contextMenuEntry = null; openEntry(entry) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (entry.localOwned && entry.game != null) {
+                        OzHudButton(
+                            text = "Enviar por FTP",
+                            primary = false,
+                            onClick = { contextMenuEntry = null; ftpTargetGame = entry.game },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { contextMenuEntry = null }) {
+                    Text("Cerrar", color = OzColors.TextSecondary)
+                }
+            },
+        )
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(OzColors.DeepSpace)) {
         val isWide = maxWidth >= 760.dp || maxWidth > maxHeight
         val eraColumns = if (maxWidth >= 1040.dp) 4 else 3
@@ -1042,12 +1095,12 @@ fun SagaDetailScreen(
                     .padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // Gamepad-first landscape: the side panel never scrolls. The long history text
-                // moved to its own tab on the right ("Historia"), next to the eras.
+                // Left panel scrolls cleanly if content exceeds 411dp; long history stays in its own tab.
                 Column(
                     modifier = Modifier
                         .weight(0.40f)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
                 ) {
                     SagaHeroHeader(
                         saga = saga,
@@ -1138,6 +1191,7 @@ fun SagaDetailScreen(
                                     accent = accent,
                                     preferences = viewModel.preferences,
                                     activeDownload = entryDl,
+                                    focusable = false,
                                     onPlayNow = { playEntryNow(inspectedEntry) },
                                     onDownloadOnly = { downloadEntryInPlace(inspectedEntry, false) },
                                     onDownloadAndPlay = { downloadEntryInPlace(inspectedEntry, true) },
@@ -1170,6 +1224,7 @@ fun SagaDetailScreen(
                                 inspectedOrder = inspectedEntry?.order,
                                 revealFor = resolveRevealFor,
                                 onOpenEntry = selectOrOpenEntry,
+                                onStartEntry = { contextMenuEntry = it },
                                 onFocusEntry = {
                                     focusedEntry = it
                                     inspectedOrder = it.order
@@ -1387,7 +1442,7 @@ private fun SagaHeroHeader(
             systemId = primaryConsole,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(276.dp),
+                .height(if (compact) 176.dp else 276.dp),
             rotateMillis = 6_500L,
             fullBleedBottomMelt = true,
             blurRadius = 6.dp,
@@ -1403,6 +1458,7 @@ private fun SagaHeroHeader(
                     modifier = Modifier
                         .clip(actionShape)
                         .background(OzColors.SurfaceElevated.copy(alpha = 0.88f))
+                        .then(if (compact) Modifier.focusProperties { canFocus = false } else Modifier)
                         .clickable(onClick = onBack)
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1422,52 +1478,112 @@ private fun SagaHeroHeader(
                         softWrap = false,
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        modifier = Modifier
-                            .clip(actionShape)
-                            .background(OzColors.SurfaceElevated.copy(alpha = 0.90f))
-                            .clickable(enabled = !isSyncingCovers, onClick = syncSagaCoversNow)
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Sync,
-                            contentDescription = "Sincronizar carátulas de la saga",
-                            tint = OzColors.AccentPrimary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            syncCoverStatus ?: "Carátulas",
-                            style = OzTypography.meta.copy(fontSize = 10.sp),
-                            color = OzColors.AccentPrimary,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                if (compact) {
+                    var toolsExpanded by remember { mutableStateOf(false) }
+                    var toolsFocused by remember { mutableStateOf(false) }
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .clip(actionShape)
+                                .background(OzColors.SurfaceElevated.copy(alpha = 0.90f))
+                                .then(if (toolsFocused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), actionShape) else Modifier)
+                                .onFocusChanged { toolsFocused = it.isFocused }
+                                .clickable { toolsExpanded = true }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Sync,
+                                contentDescription = "Herramientas de saga",
+                                tint = OzColors.AccentPrimary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = syncCoverStatus ?: if (isAuditing) "ANALIZANDO…" else "Opciones",
+                                style = OzTypography.meta.copy(fontSize = 10.sp),
+                                color = OzColors.AccentPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        androidx.compose.material3.DropdownMenu(
+                            expanded = toolsExpanded,
+                            onDismissRequest = { toolsExpanded = false },
+                            containerColor = OzColors.SurfaceElevated,
+                        ) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(syncCoverStatus ?: "Sincronizar carátulas", style = OzTypography.body, color = OzColors.TextPrimary) },
+                                enabled = !isSyncingCovers,
+                                onClick = {
+                                    toolsExpanded = false
+                                    syncSagaCoversNow()
+                                },
+                            )
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(if (isAuditing) "Analizando con IA…" else "Revisar saga con IA", style = OzTypography.body, color = OzColors.TextPrimary) },
+                                enabled = !isAuditing,
+                                onClick = {
+                                    toolsExpanded = false
+                                    onAuditAi()
+                                },
+                            )
+                        }
                     }
-                    Row(
-                        modifier = Modifier
-                            .clip(actionShape)
-                            .background(OzColors.SurfaceElevated.copy(alpha = 0.90f))
-                            .clickable(enabled = !isAuditing, onClick = onAuditAi)
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FactCheck,
-                            contentDescription = "Revisar con IA",
-                            tint = OzColors.AccentPrimary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            if (isAuditing) "ANALIZANDO…" else "IA",
-                            style = OzTypography.meta.copy(fontSize = 10.sp),
-                            color = OzColors.AccentPrimary,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        var coversFocused by remember { mutableStateOf(false) }
+                        Row(
+                            modifier = Modifier
+                                .clip(actionShape)
+                                .background(OzColors.SurfaceElevated.copy(alpha = 0.90f))
+                                .then(if (coversFocused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), actionShape) else Modifier)
+                                .onFocusChanged { coversFocused = it.isFocused }
+                                .clickable(enabled = !isSyncingCovers, onClick = syncSagaCoversNow)
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Sync,
+                                contentDescription = "Sincronizar carátulas de la saga",
+                                tint = OzColors.AccentPrimary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                syncCoverStatus ?: "Carátulas",
+                                style = OzTypography.meta.copy(fontSize = 10.sp),
+                                color = OzColors.AccentPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        var aiFocused by remember { mutableStateOf(false) }
+                        Row(
+                            modifier = Modifier
+                                .clip(actionShape)
+                                .background(OzColors.SurfaceElevated.copy(alpha = 0.90f))
+                                .then(if (aiFocused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), actionShape) else Modifier)
+                                .onFocusChanged { aiFocused = it.isFocused }
+                                .clickable(enabled = !isAuditing, onClick = onAuditAi)
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FactCheck,
+                                contentDescription = "Revisar con IA",
+                                tint = OzColors.AccentPrimary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                if (isAuditing) "ANALIZANDO…" else "IA",
+                                style = OzTypography.meta.copy(fontSize = 10.sp),
+                                color = OzColors.AccentPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                 }
             }
@@ -1716,6 +1832,7 @@ private fun SagaHistoryBox(saga: SagaSnapshot, accent: Color) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .focusable()
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1747,6 +1864,7 @@ private fun SagaMilestoneInspectorCard(
     onDownloadAndPlay: () -> Unit,
     onCancelDownload: () -> Unit,
     onOpenFullDetail: () -> Unit,
+    focusable: Boolean = true,
 ) {
     val owned = entry.localOwned
     val isLight = OzColors.isLightTheme
@@ -1778,6 +1896,7 @@ private fun SagaMilestoneInspectorCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (!focusable) Modifier.focusProperties { canFocus = false } else Modifier)
             .clip(shape)
             .background(
                 if (OzColors.isLightTheme) OzColors.Surface.copy(alpha = 0.94f)
@@ -1985,6 +2104,7 @@ private fun SagaEraGridRow(
     inspectedOrder: Int? = null,
     revealFor: (SagaEntryItem) -> Float? = { null },
     onOpenEntry: (SagaEntryItem) -> Unit,
+    onStartEntry: (SagaEntryItem) -> Unit = {},
     onFocusEntry: (SagaEntryItem) -> Unit = {},
 ) {
     Row(
@@ -1999,6 +2119,7 @@ private fun SagaEraGridRow(
                 revealFraction = revealFor(entry),
                 modifier = Modifier.weight(1f),
                 onFocused = onFocusEntry,
+                onStart = { onStartEntry(entry) },
                 onClick = { onOpenEntry(entry) },
             )
         }
@@ -2016,6 +2137,7 @@ private fun SagaEraCoverCard(
     revealFraction: Float? = null,
     modifier: Modifier = Modifier,
     onFocused: (SagaEntryItem) -> Unit = {},
+    onStart: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     val coverCands = remember(entry.title, entry.coverUrl, entry.coverCandidates) {
@@ -2072,6 +2194,14 @@ private fun SagaEraCoverCard(
                     else -> OzColors.Surface.copy(alpha = 0.45f)
                 },
             )
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && event.key == Key.ButtonStart) {
+                    onStart()
+                    true
+                } else {
+                    false
+                }
+            }
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused(entry)

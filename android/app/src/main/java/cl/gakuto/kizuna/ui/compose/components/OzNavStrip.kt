@@ -44,6 +44,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -86,6 +89,8 @@ fun OzNavStrip(
     labelsBelow: Boolean = false,
     leftShoulderTick: Int = 0,
     rightShoulderTick: Int = 0,
+    focusable: Boolean = true,
+    activeTabFocusRequester: FocusRequester? = null,
     trailing: @Composable (() -> Unit)? = null,
 ) {
     Row(
@@ -129,13 +134,17 @@ fun OzNavStrip(
                 horizontalArrangement = Arrangement.spacedBy(if (labelsBelow) 0.dp else 2.dp),
             ) {
                 items.forEachIndexed { index, item ->
+                    val isFocusTarget = activeTabFocusRequester != null &&
+                        (index == selectedIndex || (selectedIndex < 0 && index == 0))
                     OzNavTab(
                         item = item,
                         selected = index == selectedIndex,
                         labelsBelow = labelsBelow,
+                        focusable = focusable,
                         onClick = { onSelect(index) },
                         modifier = Modifier
                             .then(if (labelsBelow) Modifier.weight(1f).fillMaxHeight() else Modifier)
+                            .then(if (isFocusTarget) Modifier.focusRequester(activeTabFocusRequester!!) else Modifier)
                             .onGloballyPositioned { coords ->
                                 with(density) {
                                     bounds[index] = SlotBounds(
@@ -160,6 +169,7 @@ private fun OzNavTab(
     labelsBelow: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    focusable: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -196,6 +206,7 @@ private fun OzNavTab(
             }
             .clip(shape)
             .then(if (focused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), shape) else Modifier)
+            .focusProperties { canFocus = focusable }
             .onFocusChanged { focused = it.isFocused }
             .semantics {
                 contentDescription = item.label
@@ -230,32 +241,32 @@ private fun OzNavTab(
                 )
             }
         } else {
+            // Stable widths in landscape top bar: keep short labels always visible so
+            // moving D-pad focus never shifts adjacent pills or recalculates bounds.
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
                     imageVector = item.icon,
                     contentDescription = null,
                     tint = tint,
-                    modifier = Modifier.size(22.dp).graphicsLayer {
+                    modifier = Modifier.size(20.dp).graphicsLayer {
                         scaleX = bounce.value
                         scaleY = bounce.value
                     },
                 )
-                AnimatedVisibility(
-                    visible = selected || focused,
-                    enter = expandHorizontally(spring(dampingRatio = 0.8f)) + fadeIn(),
-                    exit = shrinkHorizontally(tween(140)) + fadeOut(tween(100)),
-                ) {
-                    Text(
-                        text = item.label,
-                        style = OzTypography.meta.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
-                        color = tint,
-                        maxLines = 1,
-                        modifier = Modifier.padding(start = 6.dp),
-                    )
-                }
+                Text(
+                    text = item.label,
+                    style = OzTypography.meta.copy(
+                        fontSize = 12.sp,
+                        fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.SemiBold,
+                    ),
+                    color = tint,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
     }

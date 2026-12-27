@@ -60,6 +60,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -421,31 +426,19 @@ fun HylianSettingsScreen(
                         }
                     }
                     item {
-                        var cardFocused by remember { mutableStateOf(false) }
-                        val cardShape = remember { RoundedCornerShape(14.dp) }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(cardShape)
-                                .then(
-                                    if (cardFocused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), cardShape) else Modifier,
-                                )
-                                .onFocusChanged { cardFocused = it.isFocused }
-                                .focusable(),
+                        SettingsSectionBlock(
+                            title = "Atajos de Navegación y Overlay",
+                            subtitle = "Controles verificados en Biblioteca y menú in-game",
                         ) {
-                            SettingsSectionBlock(
-                                title = "Atajos de Navegación y Overlay",
-                                subtitle = "Controles verificados en Biblioteca y menú in-game",
-                            ) {
-                                Text(
-                                    text = "• D-Pad / Stick izquierdo: navegar entre juegos en Grid y Lista\n" +
-                                        "• L2 / R2 (o L1 / R1): cambiar pestaña de Biblioteca (Todos, Fav, Recientes, Local, Consolas)\n" +
-                                        "• A / Enter: abrir ficha o teclado en Buscar · 1er B cierra teclado, 2do B vuelve atrás\n" +
-                                        "• Overlay In-Game: toca la píldora o notificación para abrir; D-Pad navega, L1/R1 cambian pestaña y B cierra sin pausar el juego",
-                                    style = OzTypography.body,
-                                    color = OzColors.TextSecondary,
-                                )
-                            }
+                            Text(
+                                text = "• D-Pad / Stick izquierdo: navegar entre juegos en Grid y Lista\n" +
+                                    "• L1 / R1: cambiar sección global · L2 / R2: pestañas internas\n" +
+                                    "• A / Enter: abrir ficha · START: opciones · SELECT: lanzador rápido · Y: Buscar\n" +
+                                    "• 1er B cierra teclado, 2do B vuelve atrás\n" +
+                                    "• Overlay In-Game: toca la píldora o notificación; D-Pad navega, L1/R1 cambian panel y B reanuda",
+                                style = OzTypography.body,
+                                color = OzColors.TextSecondary,
+                            )
                         }
                     }
                 }
@@ -620,76 +613,115 @@ fun HylianSettingsScreen(
                                 }
                             }
 
-                            SettingsFieldLabel("OVERRIDE OPCIONAL POR CONSOLA")
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                items(videoConsoles, key = { it.first }) { (sysId, sysLabel) ->
-                                    val hasCustom = viewModel.preferences.platformShaderPreset(sysId) != null ||
+                            var showConsoleOverrideDialog by remember { mutableStateOf(false) }
+                            val customOverrideCount = remember(prefsRev, videoConsoles) {
+                                videoConsoles.count { (sysId, _) ->
+                                    viewModel.preferences.platformShaderPreset(sysId) != null ||
                                         viewModel.preferences.platformAspectPreset(sysId) != null
-                                    OzHudChip(
-                                        label = if (hasCustom) "$sysLabel •" else sysLabel,
-                                        selected = selectedConsoleForVideo == sysId,
-                                        compact = true,
-                                        onClick = { selectedConsoleForVideo = sysId },
-                                    )
                                 }
                             }
-
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                item(key = "plat-shader-default") {
-                                    OzHudChip(
-                                        label = "Shader: Usar global",
-                                        selected = platformShader == null,
-                                        compact = true,
-                                        onClick = {
-                                            viewModel.preferences.setPlatformShaderPreset(selectedConsoleForVideo, null)
-                                            prefsRev += 1
-                                        },
-                                    )
-                                }
-                                items(RetroShaderPreset.entries, key = { "plat-shader-${it.id}" }) { preset ->
-                                    OzHudChip(
-                                        label = preset.shortLabel,
-                                        selected = platformShader == preset,
-                                        compact = true,
-                                        onClick = {
-                                            viewModel.preferences.setPlatformShaderPreset(selectedConsoleForVideo, preset)
-                                            prefsRev += 1
-                                        },
-                                    )
-                                }
-                            }
-
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                item(key = "plat-aspect-default") {
-                                    OzHudChip(
-                                        label = "Aspecto: Usar global",
-                                        selected = platformAspect == null,
-                                        compact = true,
-                                        onClick = {
-                                            viewModel.preferences.setPlatformAspectPreset(selectedConsoleForVideo, null)
-                                            prefsRev += 1
-                                        },
-                                    )
-                                }
-                                items(RetroAspectPreset.entries, key = { "plat-aspect-${it.id}" }) { preset ->
-                                    OzHudChip(
-                                        label = preset.shortLabel,
-                                        selected = platformAspect == preset,
-                                        compact = true,
-                                        onClick = {
-                                            viewModel.preferences.setPlatformAspectPreset(selectedConsoleForVideo, preset)
-                                            prefsRev += 1
-                                        },
-                                    )
+                            SettingsFieldLabel("OVERRIDE OPCIONAL POR CONSOLA")
+                            OzHudButton(
+                                text = if (customOverrideCount > 0) "Configurar por consola ($customOverrideCount activos)" else "Configurar por consola",
+                                primary = false,
+                                compact = true,
+                                onClick = { showConsoleOverrideDialog = true },
+                            )
+                            if (showConsoleOverrideDialog) {
+                                Dialog(
+                                    onDismissRequest = { showConsoleOverrideDialog = false },
+                                    properties = DialogProperties(usePlatformDefaultWidth = false),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.90f)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(OzColors.SurfaceElevated)
+                                            .border(1.dp, OzColors.Outline.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                                            .padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Text("Override de video por consola", style = OzTypography.section, color = OzColors.TextPrimary)
+                                        LazyRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            items(videoConsoles, key = { it.first }) { (sysId, sysLabel) ->
+                                                val hasCustom = viewModel.preferences.platformShaderPreset(sysId) != null ||
+                                                    viewModel.preferences.platformAspectPreset(sysId) != null
+                                                OzHudChip(
+                                                    label = if (hasCustom) "$sysLabel •" else sysLabel,
+                                                    selected = selectedConsoleForVideo == sysId,
+                                                    compact = true,
+                                                    onClick = { selectedConsoleForVideo = sysId },
+                                                )
+                                            }
+                                        }
+                                        SettingsFieldLabel("SHADER")
+                                        LazyRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            item(key = "plat-shader-default") {
+                                                OzHudChip(
+                                                    label = "Usar global",
+                                                    selected = platformShader == null,
+                                                    compact = true,
+                                                    onClick = {
+                                                        viewModel.preferences.setPlatformShaderPreset(selectedConsoleForVideo, null)
+                                                        prefsRev += 1
+                                                    },
+                                                )
+                                            }
+                                            items(RetroShaderPreset.entries, key = { "plat-shader-${it.id}" }) { preset ->
+                                                OzHudChip(
+                                                    label = preset.shortLabel,
+                                                    selected = platformShader == preset,
+                                                    compact = true,
+                                                    onClick = {
+                                                        viewModel.preferences.setPlatformShaderPreset(selectedConsoleForVideo, preset)
+                                                        prefsRev += 1
+                                                    },
+                                                )
+                                            }
+                                        }
+                                        SettingsFieldLabel("ASPECTO")
+                                        LazyRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            item(key = "plat-aspect-default") {
+                                                OzHudChip(
+                                                    label = "Usar global",
+                                                    selected = platformAspect == null,
+                                                    compact = true,
+                                                    onClick = {
+                                                        viewModel.preferences.setPlatformAspectPreset(selectedConsoleForVideo, null)
+                                                        prefsRev += 1
+                                                    },
+                                                )
+                                            }
+                                            items(RetroAspectPreset.entries, key = { "plat-aspect-${it.id}" }) { preset ->
+                                                OzHudChip(
+                                                    label = preset.shortLabel,
+                                                    selected = platformAspect == preset,
+                                                    compact = true,
+                                                    onClick = {
+                                                        viewModel.preferences.setPlatformAspectPreset(selectedConsoleForVideo, preset)
+                                                        prefsRev += 1
+                                                    },
+                                                )
+                                            }
+                                        }
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                            OzHudButton(
+                                                text = "Listo",
+                                                primary = true,
+                                                compact = true,
+                                                onClick = { showConsoleOverrideDialog = false },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1337,18 +1369,30 @@ fun HylianSettingsScreen(
     }
 
     if (isWide) {
-        // 2-column Console Settings layout (sidebar + right panel)
+        // 2-column Console Settings layout (sidebar + right panel) with L2/R2 category cycling
+        val categories = SettingsCategory.entries
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .background(OzColors.Bg),
+                .background(OzColors.Bg)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val step = when (event.key) {
+                        Key.ButtonL2 -> -1
+                        Key.ButtonR2 -> 1
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    val idx = categories.indexOf(activeCategory).coerceAtLeast(0)
+                    activeCategory = categories[(idx + step + categories.size) % categories.size]
+                    true
+                },
         ) {
             LazyColumn(
                 modifier = Modifier
                     .weight(0.28f)
                     .fillMaxHeight()
                     .background(OzColors.Surface.copy(alpha = if (OzColors.isLightTheme) 0.92f else 0.72f)),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 40.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 item {
@@ -1526,6 +1570,7 @@ private fun SettingsToggleRow(
         OzHudToggle(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            focusable = false,
         )
     }
 }

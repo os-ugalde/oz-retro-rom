@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.focus.focusProperties
 import cl.gakuto.kizuna.ui.compose.components.OzHudSearchField
 import cl.gakuto.kizuna.ui.compose.components.OzHudTrigger
 import cl.gakuto.kizuna.ui.compose.components.OzLandscapeHudPolicy
@@ -286,6 +287,7 @@ fun OzApp(
     val rootFocusManager = androidx.compose.ui.platform.LocalFocusManager.current
     var handheldSearchExpanded by remember { mutableStateOf(false) }
     var handheldHudVisible by remember { mutableStateOf(false) }
+    var handheldHudHasFocus by remember { mutableStateOf(false) }
     var leftShoulderTick by remember { mutableStateOf(0) }
     var rightShoulderTick by remember { mutableStateOf(0) }
     var hudTrigger by remember { mutableStateOf(OzHudTrigger.TOUCH) }
@@ -395,10 +397,10 @@ fun OzApp(
             when (shellLayout) {
                 OzShellLayout.LANDSCAPE_HANDHELD -> {
                     val catalogQuery by viewModel.catalogQuery.collectAsStateWithLifecycle()
-                    LaunchedEffect(handheldHudVisible, handheldSearchExpanded, isImeVisible, themeMode, hudTriggerCount) {
-                        if (handheldHudVisible && !handheldSearchExpanded && !isImeVisible) {
+                    LaunchedEffect(handheldHudVisible, handheldSearchExpanded, isImeVisible, themeMode, hudTriggerCount, handheldHudHasFocus) {
+                        if (handheldHudVisible && !handheldSearchExpanded && !isImeVisible && !handheldHudHasFocus) {
                             kotlinx.coroutines.delay(OzLandscapeHudPolicy.autoHideDelayMs(hudTrigger))
-                            if (!handheldSearchExpanded && !isImeVisible) {
+                            if (!handheldSearchExpanded && !isImeVisible && !handheldHudHasFocus) {
                                 handheldHudVisible = false
                             }
                         }
@@ -472,6 +474,7 @@ fun OzApp(
                                         shape = stripShape,
                                     )
                                     .semantics { contentDescription = "Abrir menú superior de OZ" }
+                                    .focusProperties { canFocus = false }
                                     .clickable {
                                         hudTrigger = OzHudTrigger.TOUCH
                                         hudTriggerCount += 1
@@ -534,9 +537,11 @@ fun OzApp(
                                     leftShoulderTick = leftShoulderTick,
                                     rightShoulderTick = rightShoulderTick,
                                     sseConnected = pcHubSseConnected,
-                                    themeMode = themeMode,
                                     searchExpanded = handheldSearchExpanded,
                                     searchQuery = catalogQuery,
+                                    navFocusable = hudTrigger == OzHudTrigger.TOUCH,
+                                    requestInitialFocus = hudTrigger == OzHudTrigger.TOUCH && hudTriggerCount > 0,
+                                    onFocusChanged = { hasFocus -> handheldHudHasFocus = hasFocus },
                                     onToggleSearch = { next ->
                                         handheldSearchExpanded = next
                                     },
@@ -547,11 +552,6 @@ fun OzApp(
                                         }
                                     },
                                     onClearSearch = { viewModel.clearCatalogSearch() },
-                                    onToggleTheme = {
-                                        viewModel.setAppThemeMode(
-                                            if (themeMode == AppThemeMode.LIGHT) AppThemeMode.DARK else AppThemeMode.LIGHT,
-                                        )
-                                    },
                                     onOpenPcHub = {
                                         handheldSearchExpanded = false
                                         handheldHudVisible = false
@@ -907,6 +907,8 @@ private fun OzPcHubButton(
     onClick: () -> Unit,
     size: Dp,
     bordered: Boolean = true,
+    focusable: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
     val shape = remember { RoundedCornerShape(10.dp) }
     var focused by remember { mutableStateOf(false) }
@@ -916,7 +918,7 @@ private fun OzPcHubButton(
         else -> Color.Transparent
     }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .sizeIn(minWidth = maxOf(size, 48.dp), minHeight = maxOf(size, 48.dp))
             .semantics {
                 contentDescription = if (sseConnected) "PC Hub conectado" else "PC Hub desconectado"
@@ -924,8 +926,9 @@ private fun OzPcHubButton(
             .clip(shape)
             .background(bg)
             .then(if (focused) Modifier.border(1.4.dp, ozHudBorderBrush(0.95f), shape) else Modifier)
+            .focusProperties { canFocus = focusable }
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            .then(if (focusable) Modifier.focusable() else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -949,6 +952,8 @@ private fun OzSettingsButton(
     onClick: () -> Unit,
     size: Dp,
     bordered: Boolean = true,
+    focusable: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
     val shape = remember { RoundedCornerShape(10.dp) }
     var focused by remember { mutableStateOf(false) }
@@ -958,13 +963,14 @@ private fun OzSettingsButton(
         else -> Color.Transparent
     }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .sizeIn(minWidth = maxOf(size, 48.dp), minHeight = maxOf(size, 48.dp))
             .clip(shape)
             .background(bg)
             .then(if (focused) Modifier.border(1.4.dp, ozHudBorderBrush(0.95f), shape) else Modifier)
+            .focusProperties { canFocus = focusable }
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            .then(if (focusable) Modifier.focusable() else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -1153,13 +1159,14 @@ private fun OzHandheldTopBar(
     leftShoulderTick: Int,
     rightShoulderTick: Int,
     sseConnected: Boolean,
-    themeMode: AppThemeMode,
     searchExpanded: Boolean,
     searchQuery: String,
+    navFocusable: Boolean,
+    requestInitialFocus: Boolean,
+    onFocusChanged: (Boolean) -> Unit,
     onToggleSearch: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onClearSearch: () -> Unit,
-    onToggleTheme: () -> Unit,
     onOpenPcHub: () -> Unit,
     onOpenSettings: () -> Unit,
     onDismissHud: () -> Unit = {},
@@ -1180,6 +1187,7 @@ private fun OzHandheldTopBar(
     }
     val pillShape = remember { RoundedCornerShape(999.dp) }
     val searchFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val navFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 
     LaunchedEffect(searchExpanded) {
@@ -1188,15 +1196,30 @@ private fun OzHandheldTopBar(
             keyboardController?.show()
         }
     }
+    LaunchedEffect(requestInitialFocus, navFocusable) {
+        if (requestInitialFocus && navFocusable && !searchExpanded) {
+            kotlinx.coroutines.delay(60)
+            runCatching { navFocusRequester.requestFocus() }
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .background(OzColors.Surface.copy(alpha = 0.96f))
+            .onFocusChanged { onFocusChanged(it.hasFocus) }
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && !searchExpanded && event.key == Key.DirectionDown) {
+                    onDismissHud()
+                    true
+                } else {
+                    false
+                }
+            }
             .padding(horizontal = 10.dp, vertical = 2.dp),
     ) {
-        // Left zone: compact OZ brand emblem + Switch/Steam Deck system status cluster (HH:mm · Wi-Fi · Battery)
+        // Left zone: compact OZ brand emblem (touch-only; Home tab handles D-pad) + Switch/Steam Deck system status cluster
         Row(
             modifier = Modifier.align(Alignment.CenterStart),
             verticalAlignment = Alignment.CenterVertically,
@@ -1207,6 +1230,7 @@ private fun OzHandheldTopBar(
                     .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .semantics { contentDescription = "Inicio OZ Retro ROM" }
                     .clip(RoundedCornerShape(12.dp))
+                    .focusProperties { canFocus = false }
                     .clickable {
                         navController.navigateTop(TopDestination.Home.route)
                         onDismissHud()
@@ -1253,6 +1277,8 @@ private fun OzHandheldTopBar(
                     onSelect = { index -> navController.navigateTop(navDests[index].route) },
                     leftShoulderTick = leftShoulderTick,
                     rightShoulderTick = rightShoulderTick,
+                    focusable = navFocusable,
+                    activeTabFocusRequester = navFocusRequester,
                 )
             }
 
@@ -1273,6 +1299,7 @@ private fun OzHandheldTopBar(
                     .then(
                         if (searchBtnFocused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), pillShape) else Modifier,
                     )
+                    .focusProperties { canFocus = navFocusable }
                     .onFocusChanged { searchBtnFocused = it.isFocused }
                     .clickable { onToggleSearch(!searchExpanded) },
                 contentAlignment = Alignment.Center,
@@ -1286,34 +1313,23 @@ private fun OzHandheldTopBar(
             }
         }
 
-        // Right zone: system actions (PC Hub, Theme, Settings) anchored cleanly
+        // Right zone: system actions (PC Hub, Settings) — theme toggle lives in SELECT Quick Launcher & Settings
         Row(
             modifier = Modifier.align(Alignment.CenterEnd),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OzPcHubButton(sseConnected = sseConnected, onClick = onOpenPcHub, size = 48.dp)
-            var themeFocused by remember { mutableStateOf(false) }
-            val toggleShape = remember { RoundedCornerShape(10.dp) }
-            Box(
-                modifier = Modifier
-                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                    .semantics { contentDescription = "Cambiar tema" }
-                    .clip(toggleShape)
-                    .background(if (themeFocused) OzColors.SurfaceElevated else Color.Transparent)
-                    .then(if (themeFocused) Modifier.border(1.5.dp, ozHudBorderBrush(0.95f), toggleShape) else Modifier)
-                    .onFocusChanged { themeFocused = it.isFocused }
-                    .clickable(onClick = onToggleTheme),
-                contentAlignment = Alignment.Center,
-            ) {
-                OzThemeGlyph(
-                    light = themeMode == AppThemeMode.LIGHT,
-                    tint = OzColors.AccentPrimary,
-                    background = OzColors.Bg,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            OzSettingsButton(onClick = onOpenSettings, size = 48.dp)
+            OzPcHubButton(
+                sseConnected = sseConnected,
+                onClick = onOpenPcHub,
+                size = 48.dp,
+                focusable = navFocusable,
+            )
+            OzSettingsButton(
+                onClick = onOpenSettings,
+                size = 48.dp,
+                focusable = navFocusable,
+            )
         }
     }
 }
