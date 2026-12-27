@@ -41,7 +41,9 @@ class SessionProgressFormatterTest {
         assertNull(state.percentage)
         assertEquals("Calculando…", state.percentageText)
         assertEquals("05:00", state.elapsedText)
-        assertTrue(state.helperText.contains("metadatos"))
+        assertTrue(state.helperText.contains("confirmando"))
+        assertTrue(!state.helperText.contains("torrent", ignoreCase = true))
+        assertTrue(!state.helperText.contains("metadatos", ignoreCase = true))
     }
 
     @Test

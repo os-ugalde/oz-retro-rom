@@ -1396,14 +1396,10 @@ private fun InlineDownloadProgressCard(
                 )
             }
             val metaLine = buildList {
-                if (state.isTorrent) {
-                    val inMetadata = state.stage.contains("metadatos", ignoreCase = true) || (state.total <= 0L && state.downloaded <= 0L)
-                    if (inMetadata) add("Fase: Metadatos")
-                    add("${state.peers} pares")
-                    if (speedLabel.isNotBlank()) add(speedLabel) else add("0 KB/s")
-                } else {
-                    add("Descarga Directa HTTPS")
-                    if (speedLabel.isNotBlank()) add(speedLabel)
+                if (state.total <= 0L && state.downloaded <= 0L) {
+                    add("Preparando descarga")
+                } else if (speedLabel.isNotBlank()) {
+                    add(speedLabel)
                 }
                 add("Notificación activa")
             }.joinToString(" · ")

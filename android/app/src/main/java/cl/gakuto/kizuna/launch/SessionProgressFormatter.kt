@@ -88,11 +88,11 @@ object SessionProgressFormatter {
         AuthorizedSourceDownloader.Phase.CONNECTING ->
             "Inicializando la red y contactando fuentes disponibles."
         AuthorizedSourceDownloader.Phase.METADATA ->
-            "El torrent todavía no informa el tamaño del juego. El porcentaje aparecerá cuando lleguen los metadatos."
+            "El tamaño del juego aún se está confirmando. El porcentaje aparecerá en cuanto esté listo."
         AuthorizedSourceDownloader.Phase.SELECTING_FILE ->
-            "Los metadatos llegaron. Oz está identificando el archivo exacto que corresponde al juego."
+            "Oz está identificando el archivo exacto que corresponde al juego."
         AuthorizedSourceDownloader.Phase.DOWNLOADING ->
-            "La ROM se descarga de forma selectiva; los demás archivos del torrent se ignoran."
+            "Solo se descarga el archivo necesario para tu juego."
         AuthorizedSourceDownloader.Phase.VERIFYING ->
             "La descarga terminó y Oz está comprobando que el archivo esté completo."
         AuthorizedSourceDownloader.Phase.COPYING ->
